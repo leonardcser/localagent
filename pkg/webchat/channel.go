@@ -16,6 +16,7 @@ import (
 	"localagent/pkg/logger"
 	"localagent/pkg/session"
 	"localagent/pkg/todo"
+	"localagent/pkg/utils"
 )
 
 // webSessionKey is the single conversation the web UI shows.
@@ -136,14 +137,10 @@ func (ch *WebChatChannel) Send(ctx context.Context, msg bus.OutboundMessage) err
 	}
 
 	if ch.server != nil && ch.server.pushManager != nil && !ch.hasActiveClient() {
-		body := msg.Content
-		if len(body) > 200 {
-			body = body[:200] + "..."
-		}
 		go ch.server.pushManager.SendPush(PushMessage{
 			Type:  "chat",
 			Title: "localagent",
-			Body:  body,
+			Body:  utils.Truncate(msg.Content, 200),
 			URL:   "/",
 		})
 	}
