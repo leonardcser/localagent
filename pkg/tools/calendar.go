@@ -263,7 +263,7 @@ func (t *CalendarTool) listEvents(ctx context.Context, client *caldav.Client, ar
 
 	query := &caldav.CalendarQuery{
 		CompRequest: caldav.CalendarCompRequest{
-			Name:    ical.CompCalendar,
+			Name:     ical.CompCalendar,
 			AllProps: true,
 			Comps: []caldav.CalendarCompRequest{{
 				Name:     ical.CompEvent,

@@ -45,7 +45,6 @@ type AgentLoop struct {
 	running        atomic.Bool
 	mu             sync.Mutex // Serializes runAgentLoop to prevent races on shared tool state
 	summarizing    sync.Map   // Tracks which sessions are currently being summarized
-	stopCleanup    chan struct{}
 	database       *sql.DB
 	todoService    *todo.TodoService
 }
@@ -66,14 +65,14 @@ type processOptions struct {
 }
 
 // createToolRegistry creates a tool registry with common tools.
-// This is shared between main agent and subagents.
 func createToolRegistry(workspace string, cfg *config.Config, msgBus *bus.MessageBus, todoService *todo.TodoService, sessions *session.SessionManager) *tools.ToolRegistry {
 	registry := tools.NewToolRegistry()
 
-	// File system tools
-	registry.Register(tools.NewReadFileTool(workspace))
+	// File system tools: confined to the workspace, skills are readable too
+	globalSkills, builtinSkills := skillDirs()
+	registry.Register(tools.NewReadFileTool(workspace, globalSkills, builtinSkills))
 	registry.Register(tools.NewWriteFileTool(workspace))
-	registry.Register(tools.NewListDirTool(workspace))
+	registry.Register(tools.NewListDirTool(workspace, globalSkills, builtinSkills))
 	registry.Register(tools.NewEditFileTool(workspace))
 	registry.Register(tools.NewAppendFileTool(workspace))
 
@@ -127,7 +126,6 @@ func createToolRegistry(workspace string, cfg *config.Config, msgBus *bus.Messag
 func NewAgentLoop(cfg *config.Config, msgBus *bus.MessageBus, provider providers.LLMProvider) *AgentLoop {
 	workspace := cfg.WorkspacePath()
 	os.MkdirAll(workspace, 0755)
-	os.MkdirAll(filepath.Join(workspace, "media"), 0755)
 
 	// Open SQLite database and migrate
 	dbPath := filepath.Join(workspace, "localagent.db")
@@ -136,23 +134,12 @@ func NewAgentLoop(cfg *config.Config, msgBus *bus.MessageBus, provider providers
 		logger.Error("failed to open database: %v", err)
 		os.Exit(1)
 	}
-	// One-shot migration from old JSON file
-	jsonPath := filepath.Join(workspace, "todo", "tasks.json")
-	if err := db.MigrateFromJSON(database, jsonPath); err != nil {
-		logger.Warn("JSON migration: %v", err)
-	}
 	todoService := todo.NewTodoService(database)
 
 	sessionsManager := session.NewSessionManager(filepath.Join(workspace, "sessions"))
 
 	// Create tool registry for main agent
 	toolsRegistry := createToolRegistry(workspace, cfg, msgBus, todoService, sessionsManager)
-
-	// Create subagent manager with its own tool registry
-	subagentManager := tools.NewSubagentManager(provider, cfg.Agents.Defaults.Model, workspace, msgBus)
-	subagentTools := createToolRegistry(workspace, cfg, msgBus, todoService, sessionsManager)
-	// Subagent doesn't need spawn/subagent tools to avoid recursion
-	subagentManager.SetTools(subagentTools)
 
 	// Create state manager for atomic state persistence
 	stateManager := state.NewManager(workspace)
@@ -167,22 +154,6 @@ func NewAgentLoop(cfg *config.Config, msgBus *bus.MessageBus, provider providers
 		contextBuilder.SetSTTService(cfg.Tools.STT.URL, cfg.Tools.STT.ResolveAPIKey())
 	}
 
-	stopCleanup := make(chan struct{})
-	mediaDir := filepath.Join(workspace, "media")
-
-	go func() {
-		ticker := time.NewTicker(5 * time.Minute)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-stopCleanup:
-				return
-			case <-ticker.C:
-				utils.CleanOldMedia(mediaDir, 10*time.Minute)
-			}
-		}
-	}()
-
 	return &AgentLoop{
 		bus:            msgBus,
 		provider:       provider,
@@ -196,7 +167,6 @@ func NewAgentLoop(cfg *config.Config, msgBus *bus.MessageBus, provider providers
 		tools:          toolsRegistry,
 		activity:       activity.NopEmitter{},
 		summarizing:    sync.Map{},
-		stopCleanup:    stopCleanup,
 		database:       database,
 		todoService:    todoService,
 	}
@@ -255,11 +225,6 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 
 func (al *AgentLoop) Stop() {
 	al.running.Store(false)
-	select {
-	case <-al.stopCleanup:
-	default:
-		close(al.stopCleanup)
-	}
 	if al.database != nil {
 		al.database.Close()
 	}
@@ -350,12 +315,6 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 	}
 	logger.Info("processing message from %s:%s session=%s: %s", msg.Channel, msg.SenderID, msg.SessionKey, logContent)
 
-	// Route system messages to processSystemMessage
-	if msg.Channel == "system" {
-		return al.processSystemMessage(ctx, msg)
-	}
-
-	// Process as user message
 	return al.runAgentLoop(ctx, processOptions{
 		SessionKey:      msg.SessionKey,
 		Channel:         msg.Channel,
@@ -368,43 +327,6 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 		SendResponse:    false,
 		Persisted:       msg.Persisted,
 	})
-}
-
-func (al *AgentLoop) processSystemMessage(_ context.Context, msg bus.InboundMessage) (string, error) {
-	// Verify this is a system message
-	if msg.Channel != "system" {
-		return "", fmt.Errorf("processSystemMessage called with non-system message channel: %s", msg.Channel)
-	}
-
-	logger.Info("processing system message: sender=%s chat=%s", msg.SenderID, msg.ChatID)
-
-	// Parse origin channel from chat_id (format: "channel:chat_id")
-	var originChannel string
-	if idx := strings.Index(msg.ChatID, ":"); idx > 0 {
-		originChannel = msg.ChatID[:idx]
-	} else {
-		// Fallback
-		originChannel = "cli"
-	}
-
-	// Extract subagent result from message content
-	// Format: "Task 'label' completed.\n\nResult:\n<actual content>"
-	content := msg.Content
-	if idx := strings.Index(content, "Result:\n"); idx >= 0 {
-		content = content[idx+8:] // Extract just the result part
-	}
-
-	// Skip internal channels - only log, don't send to user
-	if constants.IsInternalChannel(originChannel) {
-		logger.Info("subagent completed (internal channel): sender=%s channel=%s content_len=%d", msg.SenderID, originChannel, len(content))
-		return "", nil
-	}
-
-	// Agent acts as dispatcher only - subagent handles user interaction via message tool
-	// Don't forward result here, subagent should use message tool to communicate with user
-	logger.Info("subagent completed: sender=%s channel=%s content_len=%d", msg.SenderID, originChannel, len(content))
-	// Agent only logs, does not respond to user
-	return "", nil
 }
 
 // runAgentLoop is the core message processing logic.
@@ -502,7 +424,6 @@ func (al *AgentLoop) runAgentLoop(ctx context.Context, opts processOptions) (str
 
 	// 8. Save final assistant message to session
 	al.sessions.AddMessage(opts.SessionKey, "assistant", finalContent)
-	al.sessions.Save(opts.SessionKey)
 
 	// 9. Optional: summarization
 	if opts.EnableSummary {
@@ -623,14 +544,7 @@ func (al *AgentLoop) runLLMIteration(ctx context.Context, messages []providers.M
 			argsPreview := utils.Truncate(string(argsJSON), 200)
 			logger.Info("tool call: %s(%s) iteration=%d", tc.Name, argsPreview, iteration)
 
-			// Create async callback for tools that implement AsyncTool
-			asyncCallback := func(_ context.Context, result *tools.ToolResult) {
-				if !result.Silent && result.ForUser != "" {
-					logger.Info("async tool completed: %s content_len=%d", tc.Name, len(result.ForUser))
-				}
-			}
-
-			toolResult := al.tools.ExecuteWithContext(ctx, tc.Name, tc.Arguments, opts.Channel, opts.ChatID, asyncCallback)
+			toolResult := al.tools.ExecuteWithContext(ctx, tc.Name, tc.Arguments, opts.Channel, opts.ChatID)
 
 			status := "success"
 			if toolResult.IsError {
@@ -675,16 +589,6 @@ func (al *AgentLoop) updateToolContexts(channel, chatID string) {
 	if tool, ok := al.tools.Get("message"); ok {
 		if mt, ok := tool.(tools.ContextualTool); ok {
 			mt.SetContext(channel, chatID)
-		}
-	}
-	if tool, ok := al.tools.Get("spawn"); ok {
-		if st, ok := tool.(tools.ContextualTool); ok {
-			st.SetContext(channel, chatID)
-		}
-	}
-	if tool, ok := al.tools.Get("subagent"); ok {
-		if st, ok := tool.(tools.ContextualTool); ok {
-			st.SetContext(channel, chatID)
 		}
 	}
 }
@@ -894,7 +798,6 @@ func (al *AgentLoop) summarizeSession(sessionKey string) {
 	if finalSummary != "" {
 		al.sessions.SetSummary(sessionKey, finalSummary)
 		al.sessions.TruncateHistory(sessionKey, 4)
-		al.sessions.Save(sessionKey)
 	}
 }
 

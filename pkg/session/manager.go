@@ -87,7 +87,6 @@ func NewSessionManager(storage string) *SessionManager {
 
 	if storage != "" {
 		os.MkdirAll(storage, 0755)
-		sm.migrateJSON()
 		sm.loadSessions()
 	}
 
@@ -125,10 +124,9 @@ func (sm *SessionManager) AddFullMessageWithMedia(sessionKey string, msg provide
 	now := time.Now()
 
 	sm.mu.Lock()
+	defer sm.mu.Unlock()
 	s := sm.getOrCreate(sessionKey)
 	s.messages = append(s.messages, storedMessage{Msg: msg, Ts: now, Media: media})
-	sm.mu.Unlock()
-
 	sm.appendRecord(sessionKey, msgRecord{
 		T:     recMsg,
 		Msg:   msg,
@@ -139,10 +137,9 @@ func (sm *SessionManager) AddFullMessageWithMedia(sessionKey string, msg provide
 
 func (sm *SessionManager) AddActivity(sessionKey string, evt activity.Event) {
 	sm.mu.Lock()
+	defer sm.mu.Unlock()
 	s := sm.getOrCreate(sessionKey)
 	s.Activity = append(s.Activity, evt)
-	sm.mu.Unlock()
-
 	sm.appendRecord(sessionKey, actRecord{
 		T:         recAct,
 		EventType: string(evt.Type),
@@ -232,13 +229,9 @@ func (sm *SessionManager) SetSummary(key string, summary string) {
 	now := time.Now()
 
 	sm.mu.Lock()
-	s, ok := sm.sessions[key]
-	if ok {
+	defer sm.mu.Unlock()
+	if s, ok := sm.sessions[key]; ok {
 		s.Summary = summary
-	}
-	sm.mu.Unlock()
-
-	if ok {
 		sm.appendRecord(key, sumRecord{
 			T:       recSum,
 			Content: summary,
@@ -277,11 +270,6 @@ func (sm *SessionManager) TruncateHistory(key string, keepLast int) {
 	sm.rewriteFile(key, s)
 }
 
-// Save is a no-op; writes are now immediate via append.
-func (sm *SessionManager) Save(key string) error {
-	return nil
-}
-
 // File I/O
 
 func sanitizeFilename(key string) string {
@@ -292,6 +280,8 @@ func validateFilename(filename string) bool {
 	return filename != "." && filepath.IsLocal(filename) && !strings.ContainsAny(filename, `/\`)
 }
 
+// appendRecord appends one record to the session file. Callers hold sm.mu,
+// which orders appends and keeps them from racing a rewriteFile.
 func (sm *SessionManager) appendRecord(key string, record any) {
 	if sm.storage == "" {
 		return
@@ -317,7 +307,9 @@ func (sm *SessionManager) appendRecord(key string, record any) {
 	}
 	defer f.Close()
 
-	f.Write(data)
+	if _, err := f.Write(data); err != nil {
+		logger.Warn("session: failed to append to %s: %v", path, err)
+	}
 }
 
 func (sm *SessionManager) rewriteFile(key string, s *Session) {
@@ -373,7 +365,11 @@ func (sm *SessionManager) rewriteFile(key string, s *Session) {
 		}
 	}
 
-	f.Close()
+	if err := f.Close(); err != nil {
+		logger.Warn("session: failed to write %s: %v", tmpPath, err)
+		os.Remove(tmpPath)
+		return
+	}
 
 	if err := os.Rename(tmpPath, path); err != nil {
 		logger.Warn("session: failed to rename temp file: %v", err)
@@ -454,60 +450,4 @@ func (sm *SessionManager) loadJSONL(path string) {
 	}
 
 	sm.sessions[key] = s
-}
-
-// Migration from old JSON format
-
-func (sm *SessionManager) migrateJSON() {
-	files, err := os.ReadDir(sm.storage)
-	if err != nil {
-		return
-	}
-
-	for _, file := range files {
-		if file.IsDir() || filepath.Ext(file.Name()) != ".json" {
-			continue
-		}
-
-		jsonPath := filepath.Join(sm.storage, file.Name())
-		data, err := os.ReadFile(jsonPath)
-		if err != nil {
-			continue
-		}
-
-		var old struct {
-			Key      string              `json:"key"`
-			Messages []providers.Message `json:"messages"`
-			Summary  string              `json:"summary,omitempty"`
-			Created  time.Time           `json:"created"`
-			Updated  time.Time           `json:"updated"`
-		}
-		if err := json.Unmarshal(data, &old); err != nil {
-			continue
-		}
-
-		s := &Session{
-			Key:     old.Key,
-			Summary: old.Summary,
-		}
-
-		// Distribute timestamps between Created and Updated
-		for i, msg := range old.Messages {
-			var ts time.Time
-			if len(old.Messages) == 1 {
-				ts = old.Updated
-			} else {
-				frac := float64(i) / float64(len(old.Messages)-1)
-				dur := old.Updated.Sub(old.Created)
-				ts = old.Created.Add(time.Duration(float64(dur) * frac))
-			}
-			s.messages = append(s.messages, storedMessage{Msg: msg, Ts: ts})
-		}
-
-		sm.sessions[old.Key] = s
-		sm.rewriteFile(old.Key, s)
-
-		os.Remove(jsonPath)
-		logger.Info("session: migrated %s from JSON to JSONL", old.Key)
-	}
 }

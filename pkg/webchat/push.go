@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
+	"time"
 
 	"localagent/pkg/logger"
 
@@ -49,9 +51,13 @@ func (pm *PushManager) AddSubscription(sub webpush.Subscription) error {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
 
-	for _, existing := range pm.subscriptions {
+	for i, existing := range pm.subscriptions {
 		if existing.Endpoint == sub.Endpoint {
-			return nil
+			if existing.Keys == sub.Keys {
+				return nil
+			}
+			pm.subscriptions[i] = sub
+			return pm.saveSubscriptions()
 		}
 	}
 
@@ -67,10 +73,13 @@ type PushMessage struct {
 	TaskID string `json:"taskId,omitempty"`
 }
 
+var pushClient = &http.Client{Timeout: 30 * time.Second}
+
+// SendPush delivers msg to every subscription and drops the ones the push
+// service reports as gone.
 func (pm *PushManager) SendPush(msg PushMessage) {
 	pm.mu.RLock()
-	subs := make([]webpush.Subscription, len(pm.subscriptions))
-	copy(subs, pm.subscriptions)
+	subs := slices.Clone(pm.subscriptions)
 	pm.mu.RUnlock()
 
 	if len(subs) == 0 {
@@ -79,9 +88,10 @@ func (pm *PushManager) SendPush(msg PushMessage) {
 
 	payload, _ := json.Marshal(msg)
 
-	var expired []int
-	for i, sub := range subs {
+	expired := map[string]bool{}
+	for _, sub := range subs {
 		resp, err := webpush.SendNotification(payload, &sub, &webpush.Options{
+			HTTPClient:      pushClient,
 			VAPIDPublicKey:  pm.vapid.Public,
 			VAPIDPrivateKey: pm.vapid.Private,
 			Subscriber:      "localagent@example.com",
@@ -93,8 +103,8 @@ func (pm *PushManager) SendPush(msg PushMessage) {
 			continue
 		}
 		resp.Body.Close()
-		if resp.StatusCode == http.StatusGone {
-			expired = append(expired, i)
+		if resp.StatusCode == http.StatusGone || resp.StatusCode == http.StatusNotFound {
+			expired[sub.Endpoint] = true
 		}
 	}
 
@@ -103,23 +113,13 @@ func (pm *PushManager) SendPush(msg PushMessage) {
 	}
 }
 
-func (pm *PushManager) removeExpired(indices []int) {
+func (pm *PushManager) removeExpired(endpoints map[string]bool) {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
 
-	removed := make(map[int]bool, len(indices))
-	for _, i := range indices {
-		removed[i] = true
-	}
-
-	filtered := pm.subscriptions[:0]
-	for i, sub := range pm.subscriptions {
-		if !removed[i] {
-			filtered = append(filtered, sub)
-		}
-	}
-	pm.subscriptions = filtered
-
+	pm.subscriptions = slices.DeleteFunc(pm.subscriptions, func(sub webpush.Subscription) bool {
+		return endpoints[sub.Endpoint]
+	})
 	if err := pm.saveSubscriptions(); err != nil {
 		logger.Error("push save subscriptions after cleanup: %v", err)
 	}
@@ -167,14 +167,19 @@ func (pm *PushManager) saveSubscriptions() error {
 	return atomicWrite(path, data)
 }
 
+// atomicWrite replaces path with data so readers never see a partial file.
 func atomicWrite(path string, data []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
+	defer os.Remove(tmp.Name())
+	_, err = tmp.Write(data)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
 		return err
 	}
-	return nil
+	return os.Rename(tmp.Name(), path)
 }

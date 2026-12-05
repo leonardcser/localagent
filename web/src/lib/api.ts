@@ -280,8 +280,9 @@ export async function uploadFile(
   if (type) form.append("type", type);
   try {
     const res = await fetch("/api/upload", { method: "POST", body: form });
+    if (!res.ok) return null;
     const data = await res.json();
-    return data.path;
+    return data.name;
   } catch {
     return null;
   }
@@ -417,6 +418,12 @@ const mockTasks: Task[] = [
   },
 ];
 
+// Serializes a patch so that fields set to undefined clear the value on the
+// server (sent as null) instead of being dropped.
+function patchBody(value: unknown): string {
+  return JSON.stringify(value, (_, v) => (v === undefined ? null : v));
+}
+
 export async function getTasks(status?: string, tag?: string): Promise<Task[]> {
   if (DEV)
     return mockTasks.filter(
@@ -475,7 +482,7 @@ export async function updateTask(
     const res = await fetch(`/api/tasks/${id}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
+      body: patchBody(patch),
     });
     if (!res.ok) return null;
     return res.json();
@@ -514,7 +521,7 @@ export async function batchUpdateTasks(
     const res = await fetch("/api/tasks/batch/update", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids, patch }),
+      body: patchBody({ ids, patch }),
     });
     if (!res.ok) return null;
     return res.json();

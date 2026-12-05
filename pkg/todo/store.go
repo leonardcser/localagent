@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -52,41 +53,85 @@ func NewTodoService(database *sql.DB) *TodoService {
 	}
 }
 
-func (s *TodoService) DB() *sql.DB                           { return s.db }
-func (s *TodoService) SetListener(fn func(TaskEvent))        { s.listener = fn }
-func (s *TodoService) SetBlockListener(fn func(BlockEvent))  { s.blockListener = fn }
-func (s *TodoService) SetLinkListener(fn func(LinkEvent))    { s.linkListener = fn }
-func (s *TodoService) notify(evt TaskEvent)                  { if s.listener != nil { s.listener(evt) } }
-func (s *TodoService) notifyBlock(evt BlockEvent)            { if s.blockListener != nil { s.blockListener(evt) } }
-func (s *TodoService) notifyLink(evt LinkEvent)              { if s.linkListener != nil { s.linkListener(evt) } }
+func (s *TodoService) DB() *sql.DB                          { return s.db }
+func (s *TodoService) SetListener(fn func(TaskEvent))       { s.listener = fn }
+func (s *TodoService) SetBlockListener(fn func(BlockEvent)) { s.blockListener = fn }
+func (s *TodoService) SetLinkListener(fn func(LinkEvent))   { s.linkListener = fn }
 
-// Load is a no-op for SQLite (kept for backward compat).
-func (s *TodoService) Load() error { return nil }
+func (s *TodoService) notify(evt TaskEvent) {
+	if s.listener != nil {
+		s.listener(evt)
+	}
+}
+
+func (s *TodoService) notifyBlock(evt BlockEvent) {
+	if s.blockListener != nil {
+		s.blockListener(evt)
+	}
+}
+
+func (s *TodoService) notifyLink(evt LinkEvent) {
+	if s.linkListener != nil {
+		s.linkListener(evt)
+	}
+}
+
+// inTx runs fn in a transaction, so read-modify-write updates cannot
+// interleave and lose each other's fields.
+func (s *TodoService) inTx(fn func(q *dbq.Queries) error) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	if err := fn(s.q.WithTx(tx)); err != nil {
+		tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
+func notFound(err error, what, id string) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("%s %s: %w", what, id, ErrNotFound)
+	}
+	return err
+}
+
+func deleted(res sql.Result, err error, what, id string) error {
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("%s %s: %w", what, id, ErrNotFound)
+	}
+	return nil
+}
+
+// --- Tasks ---
 
 // TaskQuery holds filter parameters for querying tasks.
 type TaskQuery struct {
-	ID       string // exact match by ID
-	Status   string // filter by status
-	Priority string // filter by priority
-	Tag      string // filter by tag (any single tag)
-	ParentID string // filter by parent ID ("none" = top-level only)
-	Search   string // full-text search in title + description
-	DueAfter string // due >= this date (YYYY-MM-DD)
+	ID        string // exact match by ID
+	Status    string // filter by status
+	Priority  string // filter by priority
+	Tag       string // filter by tag (any single tag)
+	ParentID  string // filter by parent ID ("none" = top-level only)
+	Search    string // full-text search in title + description
+	DueAfter  string // due >= this date (YYYY-MM-DD)
 	DueBefore string // due <= this date (YYYY-MM-DD)
-	Limit    int    // max results (0 = unlimited)
+	Limit     int    // max results (0 = unlimited)
 }
 
 // QueryTasks returns tasks matching the given filters.
 func (s *TodoService) QueryTasks(q TaskQuery) []Task {
 	ctx := context.Background()
 
-	// Single task lookup by ID
 	if q.ID != "" {
-		t := s.getTask(q.ID)
-		if t == nil {
+		t, err := s.GetTask(q.ID)
+		if err != nil {
 			return nil
 		}
-		return []Task{*t}
+		return []Task{t}
 	}
 
 	var rows []dbq.Task
@@ -116,11 +161,10 @@ func (s *TodoService) QueryTasks(q TaskQuery) []Task {
 		} else if q.ParentID != "" && q.ParentID != "none" && t.ParentID != q.ParentID {
 			continue
 		}
-		if search != "" {
-			if !strings.Contains(strings.ToLower(t.Title), search) &&
-				!strings.Contains(strings.ToLower(t.Description), search) {
-				continue
-			}
+		if search != "" &&
+			!strings.Contains(strings.ToLower(t.Title), search) &&
+			!strings.Contains(strings.ToLower(t.Description), search) {
+			continue
 		}
 		if q.DueAfter != "" && (t.Due == "" || dueDatePart(t.Due) < q.DueAfter) {
 			continue
@@ -137,9 +181,18 @@ func (s *TodoService) QueryTasks(q TaskQuery) []Task {
 	return tasks
 }
 
+// ListTasks returns tasks, optionally filtered by status and tag.
+func (s *TodoService) ListTasks(status, tag string) []Task {
+	return s.QueryTasks(TaskQuery{Status: status, Tag: tag})
+}
+
 // GetTask returns a single task by ID.
-func (s *TodoService) GetTask(id string) *Task {
-	return s.getTask(id)
+func (s *TodoService) GetTask(id string) (Task, error) {
+	row, err := s.q.GetTask(context.Background(), id)
+	if err != nil {
+		return Task{}, notFound(err, "task", id)
+	}
+	return dbTaskToTask(row), nil
 }
 
 // TagCount represents a tag and the number of tasks using it.
@@ -178,102 +231,68 @@ func (s *TodoService) ListTaskTags() []TagCount {
 	return out
 }
 
-// ListTasks returns tasks, optionally filtered by status and tag.
-func (s *TodoService) ListTasks(status string, tag string) []Task {
-	return s.QueryTasks(TaskQuery{Status: status, Tag: tag})
-}
-
-// BatchComplete completes multiple tasks by ID. Returns completed tasks and any errors.
-func (s *TodoService) BatchComplete(ids []string) ([]Task, []string) {
-	var completed []Task
-	var errors []string
-	for _, id := range ids {
-		t, err := s.CompleteTask(id)
-		if err != nil {
-			errors = append(errors, fmt.Sprintf("%s: %v", id, err))
-		} else {
-			completed = append(completed, *t)
+// checkTaskRef verifies that id names an existing task.
+func checkTaskRef(ctx context.Context, q *dbq.Queries, what, id string) error {
+	if _, err := q.GetTask(ctx, id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return invalid("%s %s does not exist", what, id)
 		}
+		return err
 	}
-	return completed, errors
+	return nil
 }
 
-// BatchUpdate applies the same patch to multiple tasks. Returns updated tasks and any errors.
-func (s *TodoService) BatchUpdate(ids []string, patch map[string]any) ([]Task, []string) {
-	var updated []Task
-	var errors []string
-	for _, id := range ids {
-		t, err := s.UpdateTask(id, patch)
-		if err != nil {
-			errors = append(errors, fmt.Sprintf("%s: %v", id, err))
-		} else {
-			updated = append(updated, *t)
-		}
+func checkParent(ctx context.Context, q *dbq.Queries, taskID, parentID string) error {
+	if parentID == "" {
+		return nil
 	}
-	return updated, errors
+	if parentID == taskID {
+		return invalid("a task cannot be its own parent")
+	}
+	return checkTaskRef(ctx, q, "parent task", parentID)
 }
 
-// BatchDelete removes multiple tasks by ID. Returns deleted IDs and any errors.
-func (s *TodoService) BatchDelete(ids []string) ([]string, []string) {
-	var deleted []string
-	var errors []string
-	for _, id := range ids {
-		if s.RemoveTask(id) {
-			deleted = append(deleted, id)
-		} else {
-			errors = append(errors, fmt.Sprintf("%s: not found", id))
-		}
-	}
-	return deleted, errors
-}
-
-func dueDatePart(due string) string {
-	if strings.Contains(due, "T") {
-		return strings.SplitN(due, "T", 2)[0]
-	}
-	return due
-}
-
+// AddTask validates and stores a new task. IDs, timestamps and order are
+// assigned by the service.
 func (s *TodoService) AddTask(task Task) (*Task, error) {
-	ctx := context.Background()
+	if err := normalizeTask(&task); err != nil {
+		return nil, err
+	}
 	now := time.Now().UnixMilli()
-
-	if task.ID == "" {
-		task.ID = utils.RandHex(8)
-	}
-	if task.Status == "" {
-		task.Status = "todo"
-	}
+	task.ID = utils.RandHex(8)
 	task.CreatedAtMS = now
 	task.UpdatedAtMS = now
+	task.DoneAtMS = nil
+	if task.Status == "done" {
+		task.DoneAtMS = &now
+	}
 
-	maxOrder, err := s.q.MaxTaskOrder(ctx)
-	if err == nil {
+	err := s.inTx(func(q *dbq.Queries) error {
+		ctx := context.Background()
+		if err := checkParent(ctx, q, task.ID, task.ParentID); err != nil {
+			return err
+		}
+		maxOrder, err := q.MaxTaskOrder(ctx)
+		if err != nil {
+			return err
+		}
 		task.Order = maxOrder + 1
-	} else {
-		task.Order = 1
-	}
-
-	var doneAt sql.NullInt64
-	if task.DoneAtMS != nil {
-		doneAt = sql.NullInt64{Int64: *task.DoneAtMS, Valid: true}
-	}
-
-	err = s.q.InsertTask(ctx, dbq.InsertTaskParams{
-		ID:          task.ID,
-		Title:       task.Title,
-		Description: task.Description,
-		Status:      task.Status,
-		Priority:    task.Priority,
-		Due:         task.Due,
-		Recurrence:  task.Recurrence,
-		Tags:        marshalTags(task.Tags),
-		Reminders:   marshalTags(task.Reminders),
-		ParentID:    task.ParentID,
-		SortOrder:   task.Order,
-		CreatedAtMs: task.CreatedAtMS,
-		UpdatedAtMs: task.UpdatedAtMS,
-		DoneAtMs:    doneAt,
+		return q.InsertTask(ctx, dbq.InsertTaskParams{
+			ID:          task.ID,
+			Title:       task.Title,
+			Description: task.Description,
+			Status:      task.Status,
+			Priority:    task.Priority,
+			Due:         task.Due,
+			Recurrence:  task.Recurrence,
+			Tags:        marshalTags(task.Tags),
+			Reminders:   marshalTags(task.Reminders),
+			ParentID:    task.ParentID,
+			SortOrder:   task.Order,
+			CreatedAtMs: task.CreatedAtMS,
+			UpdatedAtMs: task.UpdatedAtMS,
+			DoneAtMs:    nullMillis(task.DoneAtMS),
+		})
 	})
 	if err != nil {
 		return nil, err
@@ -283,59 +302,78 @@ func (s *TodoService) AddTask(task Task) (*Task, error) {
 	return &task, nil
 }
 
-func (s *TodoService) UpdateTask(taskID string, patch map[string]any) (*Task, error) {
-	var sets []string
-	var args []any
-
-	for key, val := range patch {
-		col := patchKeyToColumn(key)
-		if col == "" {
-			continue
+// UpdateTask applies a JSON-style patch (see patch) to a task. Moving a task
+// to "done" completes it, including spawning the next recurrence.
+func (s *TodoService) UpdateTask(taskID string, fields map[string]any) (*Task, error) {
+	var task Task
+	var completed bool
+	err := s.inTx(func(q *dbq.Queries) error {
+		ctx := context.Background()
+		row, err := q.GetTask(ctx, taskID)
+		if err != nil {
+			return notFound(err, "task", taskID)
 		}
-		if key == "tags" || key == "reminders" {
-			args = append(args, marshalTags(toStringSlice(val)))
-		} else {
-			args = append(args, val)
+		task = dbTaskToTask(row)
+		wasDone := task.Status == "done"
+		if err := patch(fields).applyTask(&task); err != nil {
+			return err
 		}
-		sets = append(sets, col+" = ?")
-	}
+		if err := normalizeTask(&task); err != nil {
+			return err
+		}
+		if err := checkParent(ctx, q, task.ID, task.ParentID); err != nil {
+			return err
+		}
 
-	if len(sets) == 0 {
-		return nil, fmt.Errorf("no fields to update")
-	}
-
-	now := time.Now().UnixMilli()
-	sets = append(sets, "updated_at_ms = ?")
-	args = append(args, now)
-	args = append(args, taskID)
-
-	query := fmt.Sprintf("UPDATE tasks SET %s WHERE id = ?", strings.Join(sets, ", "))
-	res, err := s.db.Exec(query, args...)
+		now := time.Now().UnixMilli()
+		task.UpdatedAtMS = now
+		switch {
+		case task.Status != "done":
+			task.DoneAtMS = nil
+		case !wasDone:
+			task.DoneAtMS = &now
+			completed = true
+		}
+		return q.UpdateTask(ctx, dbq.UpdateTaskParams{
+			ID:          task.ID,
+			Title:       task.Title,
+			Description: task.Description,
+			Status:      task.Status,
+			Priority:    task.Priority,
+			Due:         task.Due,
+			Recurrence:  task.Recurrence,
+			Tags:        marshalTags(task.Tags),
+			Reminders:   marshalTags(task.Reminders),
+			ParentID:    task.ParentID,
+			SortOrder:   task.Order,
+			UpdatedAtMs: task.UpdatedAtMS,
+			DoneAtMs:    nullMillis(task.DoneAtMS),
+		})
+	})
 	if err != nil {
 		return nil, err
 	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return nil, fmt.Errorf("task not found: %s", taskID)
-	}
 
-	task := s.getTask(taskID)
-	if task != nil {
-		s.notify(TaskEvent{Action: "updated", Task: *task})
+	s.notify(TaskEvent{Action: "updated", Task: task})
+	if completed {
+		s.spawnNextOccurrence(task)
 	}
-	return task, nil
+	return &task, nil
 }
 
+// CompleteTask marks a task done and, for recurring tasks, creates the next
+// occurrence. Completing a task that is already done changes nothing.
 func (s *TodoService) CompleteTask(taskID string) (*Task, error) {
-	ctx := context.Background()
-
-	task := s.getTask(taskID)
-	if task == nil {
-		return nil, fmt.Errorf("task not found: %s", taskID)
+	task, err := s.GetTask(taskID)
+	if err != nil {
+		return nil, err
+	}
+	if task.Status == "done" {
+		return &task, nil
 	}
 
 	now := time.Now().UnixMilli()
-	err := s.q.CompleteTask(ctx, dbq.CompleteTaskParams{
+	err = s.q.CompleteTask(context.Background(), dbq.CompleteTaskParams{
 		DoneAtMs:    sql.NullInt64{Int64: now, Valid: true},
 		UpdatedAtMs: now,
 		ID:          taskID,
@@ -347,47 +385,88 @@ func (s *TodoService) CompleteTask(taskID string) (*Task, error) {
 	task.DoneAtMS = &now
 	task.UpdatedAtMS = now
 
-	s.notify(TaskEvent{Action: "updated", Task: *task})
+	s.notify(TaskEvent{Action: "updated", Task: task})
+	s.spawnNextOccurrence(task)
+	return &task, nil
+}
 
-	if task.Recurrence != "" && task.Due != "" {
-		nextDue := computeNextDue(task.Due, task.Recurrence)
-		if nextDue != "" {
-			newTask := Task{
-				ID:          utils.RandHex(8),
-				Title:       task.Title,
-				Description: task.Description,
-				Status:      "todo",
-				Priority:    task.Priority,
-				Due:         nextDue,
-				Recurrence:  task.Recurrence,
-				Tags:        task.Tags,
-				Reminders:   task.Reminders,
-				CreatedAtMS: now,
-				UpdatedAtMS: now,
-			}
-			s.AddTask(newTask)
+func (s *TodoService) spawnNextOccurrence(task Task) {
+	if task.Recurrence == "" || task.Due == "" {
+		return
+	}
+	nextDue := computeNextDue(task.Due, task.Recurrence)
+	if nextDue == "" {
+		return
+	}
+	s.AddTask(Task{
+		Title:       task.Title,
+		Description: task.Description,
+		Priority:    task.Priority,
+		Due:         nextDue,
+		Recurrence:  task.Recurrence,
+		Tags:        task.Tags,
+		Reminders:   task.Reminders,
+		ParentID:    task.ParentID,
+	})
+}
+
+// RemoveTask deletes a task together with its subtasks and blocks.
+func (s *TodoService) RemoveTask(taskID string) error {
+	err := s.inTx(func(q *dbq.Queries) error {
+		ctx := context.Background()
+		if err := q.DeleteTaskChildren(ctx, taskID); err != nil {
+			return err
+		}
+		res, err := q.DeleteTask(ctx, taskID)
+		return deleted(res, err, "task", taskID)
+	})
+	if err != nil {
+		return err
+	}
+	s.notify(TaskEvent{Action: "deleted", Task: Task{ID: taskID}})
+	return nil
+}
+
+// BatchComplete completes multiple tasks by ID. Returns completed tasks and any errors.
+func (s *TodoService) BatchComplete(ids []string) ([]Task, []string) {
+	completed, errs := []Task{}, []string{}
+	for _, id := range ids {
+		if t, err := s.CompleteTask(id); err != nil {
+			errs = append(errs, err.Error())
+		} else {
+			completed = append(completed, *t)
 		}
 	}
-
-	return task, nil
+	return completed, errs
 }
 
-func (s *TodoService) RemoveTask(taskID string) bool {
-	ctx := context.Background()
-	s.q.DeleteTaskChildren(ctx, taskID)
-	res, err := s.q.DeleteTask(ctx, taskID)
-	if err != nil {
-		return false
+// BatchUpdate applies the same patch to multiple tasks. Returns updated tasks and any errors.
+func (s *TodoService) BatchUpdate(ids []string, fields map[string]any) ([]Task, []string) {
+	updated, errs := []Task{}, []string{}
+	for _, id := range ids {
+		if t, err := s.UpdateTask(id, fields); err != nil {
+			errs = append(errs, err.Error())
+		} else {
+			updated = append(updated, *t)
+		}
 	}
-	n, _ := res.RowsAffected()
-	if n > 0 {
-		s.notify(TaskEvent{Action: "deleted", Task: Task{ID: taskID}})
-		return true
-	}
-	return false
+	return updated, errs
 }
 
-// --- Block methods ---
+// BatchDelete removes multiple tasks by ID. Returns deleted IDs and any errors.
+func (s *TodoService) BatchDelete(ids []string) ([]string, []string) {
+	removed, errs := []string{}, []string{}
+	for _, id := range ids {
+		if err := s.RemoveTask(id); err != nil {
+			errs = append(errs, err.Error())
+		} else {
+			removed = append(removed, id)
+		}
+	}
+	return removed, errs
+}
+
+// --- Blocks ---
 
 func (s *TodoService) ListBlocks(taskID string, startAfter, endBefore int64) []Block {
 	ctx := context.Background()
@@ -414,39 +493,37 @@ func (s *TodoService) ListBlocks(taskID string, startAfter, endBefore int64) []B
 	default:
 		rows, err = s.q.ListBlocks(ctx)
 	}
-
 	if err != nil {
 		return nil
 	}
 
 	blocks := make([]Block, len(rows))
 	for i, r := range rows {
-		blocks[i] = Block{
-			ID:          r.ID,
-			TaskID:      r.TaskID,
-			StartAtMS:   r.StartAtMs,
-			EndAtMS:     r.EndAtMs,
-			Note:        r.Note,
-			CreatedAtMS: r.CreatedAtMs,
-		}
+		blocks[i] = dbBlockToBlock(r)
 	}
 	return blocks
 }
 
 func (s *TodoService) AddBlock(block Block) (*Block, error) {
-	ctx := context.Background()
-	if block.ID == "" {
-		block.ID = utils.RandHex(8)
+	if err := normalizeBlock(&block); err != nil {
+		return nil, err
 	}
+	block.ID = utils.RandHex(8)
 	block.CreatedAtMS = time.Now().UnixMilli()
 
-	err := s.q.InsertBlock(ctx, dbq.InsertBlockParams{
-		ID:          block.ID,
-		TaskID:      block.TaskID,
-		StartAtMs:   block.StartAtMS,
-		EndAtMs:     block.EndAtMS,
-		Note:        block.Note,
-		CreatedAtMs: block.CreatedAtMS,
+	err := s.inTx(func(q *dbq.Queries) error {
+		ctx := context.Background()
+		if err := checkTaskRef(ctx, q, "task", block.TaskID); err != nil {
+			return err
+		}
+		return q.InsertBlock(ctx, dbq.InsertBlockParams{
+			ID:          block.ID,
+			TaskID:      block.TaskID,
+			StartAtMs:   block.StartAtMS,
+			EndAtMs:     block.EndAtMS,
+			Note:        block.Note,
+			CreatedAtMs: block.CreatedAtMS,
+		})
 	})
 	if err != nil {
 		return nil, err
@@ -456,68 +533,53 @@ func (s *TodoService) AddBlock(block Block) (*Block, error) {
 	return &block, nil
 }
 
-func (s *TodoService) UpdateBlock(blockID string, patch map[string]any) (*Block, error) {
-	var sets []string
-	var args []any
-
-	if v, ok := patch["taskId"].(string); ok {
-		sets = append(sets, "task_id = ?")
-		args = append(args, v)
-	}
-	if v, ok := patch["startAtMs"].(float64); ok {
-		sets = append(sets, "start_at_ms = ?")
-		args = append(args, int64(v))
-	}
-	if v, ok := patch["endAtMs"].(float64); ok {
-		sets = append(sets, "end_at_ms = ?")
-		args = append(args, int64(v))
-	}
-	if v, ok := patch["note"].(string); ok {
-		sets = append(sets, "note = ?")
-		args = append(args, v)
-	}
-
-	if len(sets) == 0 {
-		return nil, fmt.Errorf("no fields to update")
-	}
-
-	args = append(args, blockID)
-	query := fmt.Sprintf("UPDATE blocks SET %s WHERE id = ?", strings.Join(sets, ", "))
-	res, err := s.db.Exec(query, args...)
+func (s *TodoService) UpdateBlock(blockID string, fields map[string]any) (*Block, error) {
+	var block Block
+	err := s.inTx(func(q *dbq.Queries) error {
+		ctx := context.Background()
+		row, err := q.GetBlock(ctx, blockID)
+		if err != nil {
+			return notFound(err, "block", blockID)
+		}
+		block = dbBlockToBlock(row)
+		if err := patch(fields).applyBlock(&block); err != nil {
+			return err
+		}
+		if err := normalizeBlock(&block); err != nil {
+			return err
+		}
+		if err := checkTaskRef(ctx, q, "task", block.TaskID); err != nil {
+			return err
+		}
+		return q.UpdateBlock(ctx, dbq.UpdateBlockParams{
+			ID:        block.ID,
+			TaskID:    block.TaskID,
+			StartAtMs: block.StartAtMS,
+			EndAtMs:   block.EndAtMS,
+			Note:      block.Note,
+		})
+	})
 	if err != nil {
 		return nil, err
 	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return nil, fmt.Errorf("block not found: %s", blockID)
-	}
 
-	block := s.getBlock(blockID)
-	if block != nil {
-		s.notifyBlock(BlockEvent{Action: "updated", Block: *block})
-	}
-	return block, nil
+	s.notifyBlock(BlockEvent{Action: "updated", Block: block})
+	return &block, nil
 }
 
-func (s *TodoService) RemoveBlock(blockID string) bool {
-	ctx := context.Background()
-	res, err := s.q.DeleteBlock(ctx, blockID)
-	if err != nil {
-		return false
+func (s *TodoService) RemoveBlock(blockID string) error {
+	res, err := s.q.DeleteBlock(context.Background(), blockID)
+	if err := deleted(res, err, "block", blockID); err != nil {
+		return err
 	}
-	n, _ := res.RowsAffected()
-	if n > 0 {
-		s.notifyBlock(BlockEvent{Action: "deleted", Block: Block{ID: blockID}})
-		return true
-	}
-	return false
+	s.notifyBlock(BlockEvent{Action: "deleted", Block: Block{ID: blockID}})
+	return nil
 }
 
-// --- Link methods ---
+// --- Links ---
 
 func (s *TodoService) ListLinks(tag string) []Link {
-	ctx := context.Background()
-	rows, err := s.q.ListLinks(ctx)
+	rows, err := s.q.ListLinks(context.Background())
 	if err != nil {
 		return nil
 	}
@@ -533,15 +595,15 @@ func (s *TodoService) ListLinks(tag string) []Link {
 }
 
 func (s *TodoService) AddLink(link Link) (*Link, error) {
-	ctx := context.Background()
-	now := time.Now().UnixMilli()
-	if link.ID == "" {
-		link.ID = utils.RandHex(8)
+	if err := normalizeLink(&link); err != nil {
+		return nil, err
 	}
+	now := time.Now().UnixMilli()
+	link.ID = utils.RandHex(8)
 	link.CreatedAtMS = now
 	link.UpdatedAtMS = now
 
-	err := s.q.InsertLink(ctx, dbq.InsertLinkParams{
+	err := s.q.InsertLink(context.Background(), dbq.InsertLinkParams{
 		ID:          link.ID,
 		Url:         link.URL,
 		Title:       link.Title,
@@ -558,94 +620,49 @@ func (s *TodoService) AddLink(link Link) (*Link, error) {
 	return &link, nil
 }
 
-func (s *TodoService) UpdateLink(linkID string, patch map[string]any) (*Link, error) {
-	var sets []string
-	var args []any
-
-	if v, ok := patch["url"].(string); ok {
-		sets = append(sets, "url = ?")
-		args = append(args, v)
-	}
-	if v, ok := patch["title"].(string); ok {
-		sets = append(sets, "title = ?")
-		args = append(args, v)
-	}
-	if v, ok := patch["description"].(string); ok {
-		sets = append(sets, "description = ?")
-		args = append(args, v)
-	}
-	if v, ok := patch["tags"]; ok {
-		sets = append(sets, "tags = ?")
-		args = append(args, marshalTags(toStringSlice(v)))
-	}
-
-	if len(sets) == 0 {
-		return nil, fmt.Errorf("no fields to update")
-	}
-
-	now := time.Now().UnixMilli()
-	sets = append(sets, "updated_at_ms = ?")
-	args = append(args, now)
-	args = append(args, linkID)
-
-	query := fmt.Sprintf("UPDATE links SET %s WHERE id = ?", strings.Join(sets, ", "))
-	res, err := s.db.Exec(query, args...)
+func (s *TodoService) UpdateLink(linkID string, fields map[string]any) (*Link, error) {
+	var link Link
+	err := s.inTx(func(q *dbq.Queries) error {
+		ctx := context.Background()
+		row, err := q.GetLink(ctx, linkID)
+		if err != nil {
+			return notFound(err, "link", linkID)
+		}
+		link = dbLinkToLink(row)
+		if err := patch(fields).applyLink(&link); err != nil {
+			return err
+		}
+		if err := normalizeLink(&link); err != nil {
+			return err
+		}
+		link.UpdatedAtMS = time.Now().UnixMilli()
+		return q.UpdateLink(ctx, dbq.UpdateLinkParams{
+			ID:          link.ID,
+			Url:         link.URL,
+			Title:       link.Title,
+			Description: link.Description,
+			Tags:        marshalTags(link.Tags),
+			UpdatedAtMs: link.UpdatedAtMS,
+		})
+	})
 	if err != nil {
 		return nil, err
 	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return nil, fmt.Errorf("link not found: %s", linkID)
-	}
 
-	link := s.getLink(linkID)
-	if link != nil {
-		s.notifyLink(LinkEvent{Action: "updated", Link: *link})
-	}
-	return link, nil
+	s.notifyLink(LinkEvent{Action: "updated", Link: link})
+	return &link, nil
 }
 
-func (s *TodoService) RemoveLink(linkID string) bool {
-	ctx := context.Background()
-	res, err := s.q.DeleteLink(ctx, linkID)
-	if err != nil {
-		return false
+func (s *TodoService) RemoveLink(linkID string) error {
+	res, err := s.q.DeleteLink(context.Background(), linkID)
+	if err := deleted(res, err, "link", linkID); err != nil {
+		return err
 	}
-	n, _ := res.RowsAffected()
-	if n > 0 {
-		s.notifyLink(LinkEvent{Action: "deleted", Link: Link{ID: linkID}})
-		return true
-	}
-	return false
+	s.notifyLink(LinkEvent{Action: "deleted", Link: Link{ID: linkID}})
+	return nil
 }
 
 // --- helpers ---
-
-func (s *TodoService) getTask(id string) *Task {
-	ctx := context.Background()
-	row, err := s.q.GetTask(ctx, id)
-	if err != nil {
-		return nil
-	}
-	t := dbTaskToTask(row)
-	return &t
-}
-
-func (s *TodoService) getBlock(id string) *Block {
-	ctx := context.Background()
-	row, err := s.q.GetBlock(ctx, id)
-	if err != nil {
-		return nil
-	}
-	return &Block{
-		ID:          row.ID,
-		TaskID:      row.TaskID,
-		StartAtMS:   row.StartAtMs,
-		EndAtMS:     row.EndAtMs,
-		Note:        row.Note,
-		CreatedAtMS: row.CreatedAtMs,
-	}
-}
 
 func dbTaskToTask(r dbq.Task) Task {
 	t := Task{
@@ -669,14 +686,15 @@ func dbTaskToTask(r dbq.Task) Task {
 	return t
 }
 
-func (s *TodoService) getLink(id string) *Link {
-	ctx := context.Background()
-	row, err := s.q.GetLink(ctx, id)
-	if err != nil {
-		return nil
+func dbBlockToBlock(r dbq.Block) Block {
+	return Block{
+		ID:          r.ID,
+		TaskID:      r.TaskID,
+		StartAtMS:   r.StartAtMs,
+		EndAtMS:     r.EndAtMs,
+		Note:        r.Note,
+		CreatedAtMS: r.CreatedAtMs,
 	}
-	l := dbLinkToLink(row)
-	return &l
 }
 
 func dbLinkToLink(r dbq.Link) Link {
@@ -692,6 +710,13 @@ func dbLinkToLink(r dbq.Link) Link {
 	return l
 }
 
+func nullMillis(ms *int64) sql.NullInt64 {
+	if ms == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: *ms, Valid: true}
+}
+
 func marshalTags(tags []string) string {
 	if tags == nil {
 		return "[]"
@@ -700,31 +725,9 @@ func marshalTags(tags []string) string {
 	return string(data)
 }
 
-func patchKeyToColumn(key string) string {
-	switch key {
-	case "title":
-		return "title"
-	case "description":
-		return "description"
-	case "status":
-		return "status"
-	case "priority":
-		return "priority"
-	case "due":
-		return "due"
-	case "recurrence":
-		return "recurrence"
-	case "tags":
-		return "tags"
-	case "reminders":
-		return "reminders"
-	case "parentId":
-		return "parent_id"
-	case "order":
-		return "sort_order"
-	default:
-		return ""
-	}
+func dueDatePart(due string) string {
+	date, _, _ := strings.Cut(due, "T")
+	return date
 }
 
 func computeNextDue(due string, recurrence string) string {
@@ -736,9 +739,9 @@ func computeNextDue(due string, recurrence string) string {
 	var dueDate time.Time
 	var err error
 	if hasTime {
-		dueDate, err = time.ParseInLocation("2006-01-02T15:04", due, time.Now().Location())
+		dueDate, err = time.ParseInLocation(dateTimeLayout, due, time.Now().Location())
 	} else {
-		dueDate, err = time.Parse("2006-01-02", due)
+		dueDate, err = time.Parse(dateLayout, due)
 	}
 	if err != nil {
 		return ""
@@ -755,29 +758,12 @@ func computeNextDue(due string, recurrence string) string {
 		return ""
 	}
 
-	after := dueDate.AddDate(0, 0, 1)
-	next := rule.After(after, true)
+	next := rule.After(dueDate.AddDate(0, 0, 1), true)
 	if next.IsZero() {
 		return ""
 	}
 	if hasTime {
-		return next.Format("2006-01-02T15:04")
+		return next.Format(dateTimeLayout)
 	}
-	return next.Format("2006-01-02")
-}
-
-func toStringSlice(v any) []string {
-	if arr, ok := v.([]any); ok {
-		result := make([]string, 0, len(arr))
-		for _, item := range arr {
-			if s, ok := item.(string); ok {
-				result = append(result, s)
-			}
-		}
-		return result
-	}
-	if arr, ok := v.([]string); ok {
-		return arr
-	}
-	return nil
+	return next.Format(dateLayout)
 }

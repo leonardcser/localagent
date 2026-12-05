@@ -8,22 +8,17 @@ import (
 	"time"
 
 	"localagent/pkg/logger"
+	"localagent/pkg/todo"
 	"localagent/pkg/webchat"
 )
 
-var offsets = map[string]time.Duration{
-	"15m": 15 * time.Minute,
-	"30m": 30 * time.Minute,
-	"1h":  time.Hour,
-	"2h":  2 * time.Hour,
-	"1d":  24 * time.Hour,
-	"2d":  48 * time.Hour,
-	"1w":  7 * 24 * time.Hour,
-}
+// maxLateness bounds how late a missed reminder (e.g. while the gateway was
+// down) is still delivered. It must stay below the sent_reminders retention.
+const maxLateness = 24 * time.Hour
 
 // dayLevelOffsets are offsets that make sense for date-only dues (no time component).
 var dayLevelOffsets = map[string]bool{
-	"1d": true, "2d": true, "1w": true,
+	"0": true, "1d": true, "2d": true, "1w": true,
 }
 
 type taskRow struct {
@@ -37,22 +32,24 @@ type Service struct {
 	db   *sql.DB
 	push *webchat.PushManager
 	stop chan struct{}
+	done chan struct{}
 }
 
 func NewService(db *sql.DB, push *webchat.PushManager) *Service {
-	return &Service{db: db, push: push, stop: make(chan struct{})}
+	return &Service{db: db, push: push, stop: make(chan struct{}), done: make(chan struct{})}
 }
 
 func (s *Service) Start() {
-	ticker := time.NewTicker(30 * time.Second)
 	go func() {
+		defer close(s.done)
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
 		s.check() // run immediately on start
 		for {
 			select {
 			case <-ticker.C:
 				s.check()
 			case <-s.stop:
-				ticker.Stop()
 				return
 			}
 		}
@@ -60,8 +57,10 @@ func (s *Service) Start() {
 	logger.Info("reminder service started")
 }
 
+// Stop ends the check loop and waits for a running check to finish.
 func (s *Service) Stop() {
 	close(s.stop)
+	<-s.done
 }
 
 func (s *Service) check() {
@@ -99,7 +98,7 @@ func (s *Service) check() {
 		}
 
 		for _, offsetKey := range reminderOffsets {
-			dur, ok := offsets[offsetKey]
+			dur, ok := todo.ReminderOffsets[offsetKey]
 			if !ok {
 				continue
 			}
@@ -109,8 +108,8 @@ func (s *Service) check() {
 			}
 
 			fireAtMs := dueTime.Add(-dur).UnixMilli()
-			if fireAtMs > nowMs {
-				continue // not yet
+			if fireAtMs > nowMs || fireAtMs < nowMs-maxLateness.Milliseconds() {
+				continue // not yet, or too late to be useful
 			}
 
 			if s.alreadySent(t.id, offsetKey, fireAtMs) {
@@ -171,6 +170,8 @@ func parseDue(due string) (time.Time, bool) {
 
 func humanizeOffset(key string) string {
 	switch key {
+	case "0":
+		return "now"
 	case "15m":
 		return "in 15 minutes"
 	case "30m":

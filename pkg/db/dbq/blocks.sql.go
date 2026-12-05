@@ -208,3 +208,26 @@ func (q *Queries) ListBlocksByTaskAndRange(ctx context.Context, arg ListBlocksBy
 	}
 	return items, nil
 }
+
+const updateBlock = `-- name: UpdateBlock :exec
+UPDATE blocks SET task_id = ?, start_at_ms = ?, end_at_ms = ?, note = ? WHERE id = ?
+`
+
+type UpdateBlockParams struct {
+	TaskID    string `json:"taskId"`
+	StartAtMs int64  `json:"startAtMs"`
+	EndAtMs   int64  `json:"endAtMs"`
+	Note      string `json:"note"`
+	ID        string `json:"id"`
+}
+
+func (q *Queries) UpdateBlock(ctx context.Context, arg UpdateBlockParams) error {
+	_, err := q.db.ExecContext(ctx, updateBlock,
+		arg.TaskID,
+		arg.StartAtMs,
+		arg.EndAtMs,
+		arg.Note,
+		arg.ID,
+	)
+	return err
+}

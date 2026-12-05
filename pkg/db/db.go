@@ -15,20 +15,16 @@ func Open(dbPath string) (*sql.DB, error) {
 			return nil, fmt.Errorf("create db dir: %w", err)
 		}
 	}
-	dsn := dbPath
+	// Pragmas in the DSN apply to every connection the pool opens.
+	dsn := dbPath + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
 	if dbPath != ":memory:" {
-		dsn = dbPath + "?_journal_mode=WAL&_busy_timeout=5000"
+		dsn += "&_pragma=journal_mode(WAL)"
 	}
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("open db: %w", err)
 	}
 	db.SetMaxOpenConns(1)
-
-	if _, err := db.Exec("PRAGMA foreign_keys = ON"); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("enable foreign keys: %w", err)
-	}
 
 	if err := Migrate(db); err != nil {
 		db.Close()

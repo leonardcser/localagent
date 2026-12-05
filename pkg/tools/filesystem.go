@@ -3,40 +3,25 @@ package tools
 import (
 	"context"
 	"fmt"
-	"os"
+	"io/fs"
 	"path/filepath"
 	"strings"
 )
 
-// validatePath resolves the given path. Relative paths are resolved against workspace.
-func validatePath(path, workspace string) (string, error) {
-	if filepath.IsAbs(path) {
-		return filepath.Clean(path), nil
-	}
-
-	if workspace == "" {
-		return filepath.Abs(path)
-	}
-
-	absWorkspace, err := filepath.Abs(workspace)
-	if err != nil {
-		return "", fmt.Errorf("failed to resolve workspace path: %w", err)
-	}
-
-	absPath, err := filepath.Abs(filepath.Join(absWorkspace, path))
-	if err != nil {
-		return "", fmt.Errorf("failed to resolve file path: %w", err)
-	}
-
-	return absPath, nil
-}
-
 type ReadFileTool struct {
-	workspace string
+	roots []fsRoot
 }
 
-func NewReadFileTool(workspace string) *ReadFileTool {
-	return &ReadFileTool{workspace: workspace}
+// NewReadFileTool reads files in the workspace and, by absolute path, in the
+// optional read-only directories (such as skill directories).
+func NewReadFileTool(workspace string, readOnly ...string) *ReadFileTool {
+	roots := []fsRoot{newFSRoot(workspace)}
+	for _, dir := range readOnly {
+		if dir != "" {
+			roots = append(roots, newFSRoot(dir))
+		}
+	}
+	return &ReadFileTool{roots: roots}
 }
 
 func (t *ReadFileTool) Name() string {
@@ -53,7 +38,7 @@ func (t *ReadFileTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"path": map[string]any{
 				"type":        "string",
-				"description": "Path to the file to read",
+				"description": "Path to the file, relative to the workspace",
 			},
 		},
 		"required": []string{"path"},
@@ -66,12 +51,13 @@ func (t *ReadFileTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 		return ErrorResult("path is required")
 	}
 
-	resolvedPath, err := validatePath(path, t.workspace)
+	root, rel, err := openAny(t.roots, path)
 	if err != nil {
 		return ErrorResult(err.Error())
 	}
+	defer root.Close()
 
-	content, err := os.ReadFile(resolvedPath)
+	content, err := root.ReadFile(rel)
 	if err != nil {
 		return ErrorResult(fmt.Sprintf("failed to read file: %v", err))
 	}
@@ -80,11 +66,11 @@ func (t *ReadFileTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 }
 
 type WriteFileTool struct {
-	workspace string
+	root fsRoot
 }
 
 func NewWriteFileTool(workspace string) *WriteFileTool {
-	return &WriteFileTool{workspace: workspace}
+	return &WriteFileTool{root: newFSRoot(workspace)}
 }
 
 func (t *WriteFileTool) Name() string {
@@ -101,7 +87,7 @@ func (t *WriteFileTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"path": map[string]any{
 				"type":        "string",
-				"description": "Path to the file to write",
+				"description": "Path to the file, relative to the workspace",
 			},
 			"content": map[string]any{
 				"type":        "string",
@@ -123,17 +109,17 @@ func (t *WriteFileTool) Execute(ctx context.Context, args map[string]any) *ToolR
 		return ErrorResult("content is required")
 	}
 
-	resolvedPath, err := validatePath(path, t.workspace)
+	root, rel, err := t.root.open(path)
 	if err != nil {
 		return ErrorResult(err.Error())
 	}
+	defer root.Close()
 
-	dir := filepath.Dir(resolvedPath)
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	if err := root.MkdirAll(filepath.Dir(rel), 0755); err != nil {
 		return ErrorResult(fmt.Sprintf("failed to create directory: %v", err))
 	}
 
-	if err := os.WriteFile(resolvedPath, []byte(content), 0644); err != nil {
+	if err := root.WriteFile(rel, []byte(content), 0644); err != nil {
 		return ErrorResult(fmt.Sprintf("failed to write file: %v", err))
 	}
 
@@ -141,11 +127,13 @@ func (t *WriteFileTool) Execute(ctx context.Context, args map[string]any) *ToolR
 }
 
 type ListDirTool struct {
-	workspace string
+	roots []fsRoot
 }
 
-func NewListDirTool(workspace string) *ListDirTool {
-	return &ListDirTool{workspace: workspace}
+// NewListDirTool lists directories in the workspace and, by absolute path, in
+// the optional read-only directories.
+func NewListDirTool(workspace string, readOnly ...string) *ListDirTool {
+	return &ListDirTool{roots: NewReadFileTool(workspace, readOnly...).roots}
 }
 
 func (t *ListDirTool) Name() string {
@@ -162,7 +150,7 @@ func (t *ListDirTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"path": map[string]any{
 				"type":        "string",
-				"description": "Path to list",
+				"description": "Directory path, relative to the workspace",
 			},
 		},
 		"required": []string{"path"},
@@ -170,17 +158,18 @@ func (t *ListDirTool) Parameters() map[string]any {
 }
 
 func (t *ListDirTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
-	path, ok := args["path"].(string)
-	if !ok {
+	path, _ := args["path"].(string)
+	if path == "" {
 		path = "."
 	}
 
-	resolvedPath, err := validatePath(path, t.workspace)
+	root, rel, err := openAny(t.roots, path)
 	if err != nil {
 		return ErrorResult(err.Error())
 	}
+	defer root.Close()
 
-	entries, err := os.ReadDir(resolvedPath)
+	entries, err := fs.ReadDir(root.FS(), filepath.ToSlash(rel))
 	if err != nil {
 		return ErrorResult(fmt.Sprintf("failed to read directory: %v", err))
 	}

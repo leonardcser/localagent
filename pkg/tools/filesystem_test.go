@@ -8,242 +8,135 @@ import (
 	"testing"
 )
 
-// TestFilesystemTool_ReadFile_Success verifies successful file reading
-func TestFilesystemTool_ReadFile_Success(t *testing.T) {
-	tmpDir := t.TempDir()
-	testFile := filepath.Join(tmpDir, "test.txt")
-	os.WriteFile(testFile, []byte("test content"), 0644)
+func run(t *testing.T, tool Tool, args map[string]any) *ToolResult {
+	t.Helper()
+	return tool.Execute(context.Background(), args)
+}
 
-	tool := &ReadFileTool{}
-	ctx := context.Background()
-	args := map[string]any{
-		"path": testFile,
+func TestReadFile(t *testing.T) {
+	ws := t.TempDir()
+	os.WriteFile(filepath.Join(ws, "notes.txt"), []byte("test content"), 0644)
+	tool := NewReadFileTool(ws)
+
+	for _, path := range []string{"notes.txt", "./notes.txt", filepath.Join(ws, "notes.txt")} {
+		res := run(t, tool, map[string]any{"path": path})
+		if res.IsError || res.ForLLM != "test content" {
+			t.Errorf("read %q: got %+v", path, res)
+		}
+		if res.ForUser != "" {
+			t.Errorf("read %q: file content must not go to the user", path)
+		}
 	}
 
-	result := tool.Execute(ctx, args)
-
-	// Success should not be an error
-	if result.IsError {
-		t.Errorf("Expected success, got IsError=true: %s", result.ForLLM)
+	if res := run(t, tool, map[string]any{"path": "missing.txt"}); !res.IsError || !strings.Contains(res.ForLLM, "failed to read") {
+		t.Errorf("missing file: got %+v", res)
 	}
-
-	// ForLLM should contain file content
-	if !strings.Contains(result.ForLLM, "test content") {
-		t.Errorf("Expected ForLLM to contain 'test content', got: %s", result.ForLLM)
-	}
-
-	// ReadFile returns NewToolResult which only sets ForLLM, not ForUser
-	// This is the expected behavior - file content goes to LLM, not directly to user
-	if result.ForUser != "" {
-		t.Errorf("Expected ForUser to be empty for NewToolResult, got: %s", result.ForUser)
+	if res := run(t, tool, map[string]any{}); !res.IsError || !strings.Contains(res.ForLLM, "path is required") {
+		t.Errorf("missing path: got %+v", res)
 	}
 }
 
-// TestFilesystemTool_ReadFile_NotFound verifies error handling for missing file
-func TestFilesystemTool_ReadFile_NotFound(t *testing.T) {
-	tool := &ReadFileTool{}
-	ctx := context.Background()
-	args := map[string]any{
-		"path": "/nonexistent_file_12345.txt",
+func TestReadFileReadOnlyRoots(t *testing.T) {
+	ws, skills := t.TempDir(), t.TempDir()
+	skill := filepath.Join(skills, "demo", "SKILL.md")
+	os.MkdirAll(filepath.Dir(skill), 0755)
+	os.WriteFile(skill, []byte("skill body"), 0644)
+
+	res := run(t, NewReadFileTool(ws, skills), map[string]any{"path": skill})
+	if res.IsError || res.ForLLM != "skill body" {
+		t.Fatalf("read skill: got %+v", res)
 	}
-
-	result := tool.Execute(ctx, args)
-
-	// Failure should be marked as error
-	if !result.IsError {
-		t.Errorf("Expected error for missing file, got IsError=false")
-	}
-
-	// Should contain error message
-	if !strings.Contains(result.ForLLM, "failed to read") && !strings.Contains(result.ForUser, "failed to read") {
-		t.Errorf("Expected error message, got ForLLM: %s, ForUser: %s", result.ForLLM, result.ForUser)
+	if res := run(t, NewWriteFileTool(ws), map[string]any{"path": skill, "content": "x"}); !res.IsError {
+		t.Fatalf("write into read-only root must fail")
 	}
 }
 
-// TestFilesystemTool_ReadFile_MissingPath verifies error handling for missing path
-func TestFilesystemTool_ReadFile_MissingPath(t *testing.T) {
-	tool := &ReadFileTool{}
-	ctx := context.Background()
-	args := map[string]any{}
+func TestWriteFile(t *testing.T) {
+	ws := t.TempDir()
+	tool := NewWriteFileTool(ws)
 
-	result := tool.Execute(ctx, args)
-
-	// Should return error result
-	if !result.IsError {
-		t.Errorf("Expected error when path is missing")
+	res := run(t, tool, map[string]any{"path": "sub/dir/new.txt", "content": "hello"})
+	if res.IsError || !res.Silent || res.ForUser != "" {
+		t.Fatalf("write: got %+v", res)
+	}
+	if b, _ := os.ReadFile(filepath.Join(ws, "sub", "dir", "new.txt")); string(b) != "hello" {
+		t.Fatalf("content = %q", b)
 	}
 
-	// Should mention required parameter
-	if !strings.Contains(result.ForLLM, "path is required") && !strings.Contains(result.ForUser, "path is required") {
-		t.Errorf("Expected 'path is required' message, got ForLLM: %s", result.ForLLM)
+	if res := run(t, tool, map[string]any{"path": filepath.Join(ws, "abs.txt"), "content": "x"}); res.IsError {
+		t.Fatalf("absolute path inside workspace: %s", res.ForLLM)
 	}
-}
-
-// TestFilesystemTool_WriteFile_Success verifies successful file writing
-func TestFilesystemTool_WriteFile_Success(t *testing.T) {
-	tmpDir := t.TempDir()
-	testFile := filepath.Join(tmpDir, "newfile.txt")
-
-	tool := &WriteFileTool{}
-	ctx := context.Background()
-	args := map[string]any{
-		"path":    testFile,
-		"content": "hello world",
-	}
-
-	result := tool.Execute(ctx, args)
-
-	// Success should not be an error
-	if result.IsError {
-		t.Errorf("Expected success, got IsError=true: %s", result.ForLLM)
-	}
-
-	// WriteFile returns SilentResult
-	if !result.Silent {
-		t.Errorf("Expected Silent=true for WriteFile, got false")
-	}
-
-	// ForUser should be empty (silent result)
-	if result.ForUser != "" {
-		t.Errorf("Expected ForUser to be empty for SilentResult, got: %s", result.ForUser)
-	}
-
-	// Verify file was actually written
-	content, err := os.ReadFile(testFile)
-	if err != nil {
-		t.Fatalf("Failed to read written file: %v", err)
-	}
-	if string(content) != "hello world" {
-		t.Errorf("Expected file content 'hello world', got: %s", string(content))
+	if res := run(t, tool, map[string]any{"path": "x.txt"}); !res.IsError || !strings.Contains(res.ForLLM, "content is required") {
+		t.Fatalf("missing content: got %+v", res)
 	}
 }
 
-// TestFilesystemTool_WriteFile_CreateDir verifies directory creation
-func TestFilesystemTool_WriteFile_CreateDir(t *testing.T) {
-	tmpDir := t.TempDir()
-	testFile := filepath.Join(tmpDir, "subdir", "newfile.txt")
+// TestFileToolsRejectEscapes covers the paths that produced junk files such as
+// `..\..\..\..\....??` in the production workspace, and every way out of it.
+func TestFileToolsRejectEscapes(t *testing.T) {
+	parent := t.TempDir()
+	ws := filepath.Join(parent, "workspace")
+	os.Mkdir(ws, 0755)
+	os.WriteFile(filepath.Join(parent, "secret.txt"), []byte("secret"), 0644)
+	os.Symlink(parent, filepath.Join(ws, "link"))
 
-	tool := &WriteFileTool{}
-	ctx := context.Background()
-	args := map[string]any{
-		"path":    testFile,
-		"content": "test",
+	bad := []string{
+		`..\..\..\..\..\..\..\..\....??`,
+		`..\secret.txt`,
+		"../secret.txt",
+		"a/../../secret.txt",
+		filepath.Join(parent, "secret.txt"),
+		"/etc/passwd",
+		"link/secret.txt",
+		"....",
+		"dir/.../x",
+		"what?.txt",
+		"a*b",
+		"tab\there",
+		"nul\x00byte",
+	}
+	tools := []Tool{
+		NewReadFileTool(ws),
+		NewWriteFileTool(ws),
+		NewEditFileTool(ws),
+		NewAppendFileTool(ws),
+		NewListDirTool(ws),
+	}
+	for _, tool := range tools {
+		for _, path := range bad {
+			res := run(t, tool, map[string]any{"path": path, "content": "OK?", "old_text": "secret", "new_text": "pwned"})
+			if !res.IsError {
+				t.Errorf("%s(%q) succeeded: %s", tool.Name(), path, res.ForLLM)
+			}
+		}
 	}
 
-	result := tool.Execute(ctx, args)
-
-	// Success should not be an error
-	if result.IsError {
-		t.Errorf("Expected success with directory creation, got IsError=true: %s", result.ForLLM)
+	if b, _ := os.ReadFile(filepath.Join(parent, "secret.txt")); string(b) != "secret" {
+		t.Fatalf("file outside the workspace was modified: %q", b)
 	}
-
-	// Verify directory was created and file written
-	content, err := os.ReadFile(testFile)
-	if err != nil {
-		t.Fatalf("Failed to read written file: %v", err)
+	entries, _ := os.ReadDir(ws)
+	if len(entries) != 1 {
+		t.Fatalf("workspace gained junk entries: %v", entries)
 	}
-	if string(content) != "test" {
-		t.Errorf("Expected file content 'test', got: %s", string(content))
-	}
-}
-
-// TestFilesystemTool_WriteFile_MissingPath verifies error handling for missing path
-func TestFilesystemTool_WriteFile_MissingPath(t *testing.T) {
-	tool := &WriteFileTool{}
-	ctx := context.Background()
-	args := map[string]any{
-		"content": "test",
-	}
-
-	result := tool.Execute(ctx, args)
-
-	// Should return error result
-	if !result.IsError {
-		t.Errorf("Expected error when path is missing")
-	}
-}
-
-// TestFilesystemTool_WriteFile_MissingContent verifies error handling for missing content
-func TestFilesystemTool_WriteFile_MissingContent(t *testing.T) {
-	tool := &WriteFileTool{}
-	ctx := context.Background()
-	args := map[string]any{
-		"path": "/tmp/test.txt",
-	}
-
-	result := tool.Execute(ctx, args)
-
-	// Should return error result
-	if !result.IsError {
-		t.Errorf("Expected error when content is missing")
-	}
-
-	// Should mention required parameter
-	if !strings.Contains(result.ForLLM, "content is required") && !strings.Contains(result.ForUser, "content is required") {
-		t.Errorf("Expected 'content is required' message, got ForLLM: %s", result.ForLLM)
+	entries, _ = os.ReadDir(parent)
+	if len(entries) != 2 {
+		t.Fatalf("workspace parent gained junk entries: %v", entries)
 	}
 }
 
-// TestFilesystemTool_ListDir_Success verifies successful directory listing
-func TestFilesystemTool_ListDir_Success(t *testing.T) {
-	tmpDir := t.TempDir()
-	os.WriteFile(filepath.Join(tmpDir, "file1.txt"), []byte("content"), 0644)
-	os.WriteFile(filepath.Join(tmpDir, "file2.txt"), []byte("content"), 0644)
-	os.Mkdir(filepath.Join(tmpDir, "subdir"), 0755)
+func TestListDir(t *testing.T) {
+	ws := t.TempDir()
+	os.WriteFile(filepath.Join(ws, "file1.txt"), []byte("content"), 0644)
+	os.Mkdir(filepath.Join(ws, "subdir"), 0755)
+	tool := NewListDirTool(ws)
 
-	tool := &ListDirTool{}
-	ctx := context.Background()
-	args := map[string]any{
-		"path": tmpDir,
+	for _, args := range []map[string]any{{"path": ws}, {"path": "."}, {}} {
+		res := run(t, tool, args)
+		if res.IsError || !strings.Contains(res.ForLLM, "FILE: file1.txt") || !strings.Contains(res.ForLLM, "DIR:  subdir") {
+			t.Errorf("list %v: got %+v", args, res)
+		}
 	}
-
-	result := tool.Execute(ctx, args)
-
-	// Success should not be an error
-	if result.IsError {
-		t.Errorf("Expected success, got IsError=true: %s", result.ForLLM)
-	}
-
-	// Should list files and directories
-	if !strings.Contains(result.ForLLM, "file1.txt") || !strings.Contains(result.ForLLM, "file2.txt") {
-		t.Errorf("Expected files in listing, got: %s", result.ForLLM)
-	}
-	if !strings.Contains(result.ForLLM, "subdir") {
-		t.Errorf("Expected subdir in listing, got: %s", result.ForLLM)
-	}
-}
-
-// TestFilesystemTool_ListDir_NotFound verifies error handling for non-existent directory
-func TestFilesystemTool_ListDir_NotFound(t *testing.T) {
-	tool := &ListDirTool{}
-	ctx := context.Background()
-	args := map[string]any{
-		"path": "/nonexistent_directory_12345",
-	}
-
-	result := tool.Execute(ctx, args)
-
-	// Failure should be marked as error
-	if !result.IsError {
-		t.Errorf("Expected error for non-existent directory, got IsError=false")
-	}
-
-	// Should contain error message
-	if !strings.Contains(result.ForLLM, "failed to read") && !strings.Contains(result.ForUser, "failed to read") {
-		t.Errorf("Expected error message, got ForLLM: %s, ForUser: %s", result.ForLLM, result.ForUser)
-	}
-}
-
-// TestFilesystemTool_ListDir_DefaultPath verifies default to current directory
-func TestFilesystemTool_ListDir_DefaultPath(t *testing.T) {
-	tool := &ListDirTool{}
-	ctx := context.Background()
-	args := map[string]any{}
-
-	result := tool.Execute(ctx, args)
-
-	// Should use "." as default path
-	if result.IsError {
-		t.Errorf("Expected success with default path '.', got IsError=true: %s", result.ForLLM)
+	if res := run(t, tool, map[string]any{"path": "missing"}); !res.IsError || !strings.Contains(res.ForLLM, "failed to read") {
+		t.Errorf("missing dir: got %+v", res)
 	}
 }

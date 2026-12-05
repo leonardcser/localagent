@@ -1,6 +1,7 @@
 package todo
 
 import (
+	"errors"
 	"testing"
 
 	"localagent/pkg/db"
@@ -181,8 +182,8 @@ func TestRemoveTask(t *testing.T) {
 
 	task, _ := s.AddTask(Task{Title: "To remove"})
 
-	if !s.RemoveTask(task.ID) {
-		t.Fatal("expected RemoveTask to return true")
+	if err := s.RemoveTask(task.ID); err != nil {
+		t.Fatalf("RemoveTask: %v", err)
 	}
 
 	tasks := s.ListTasks("", "")
@@ -190,8 +191,8 @@ func TestRemoveTask(t *testing.T) {
 		t.Fatalf("expected 0 tasks, got %d", len(tasks))
 	}
 
-	if s.RemoveTask("nonexistent") {
-		t.Fatal("expected RemoveTask for nonexistent to return false")
+	if err := s.RemoveTask("nonexistent"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("RemoveTask(nonexistent) = %v, want ErrNotFound", err)
 	}
 }
 
@@ -258,8 +259,8 @@ func TestBlockCRUD(t *testing.T) {
 	}
 
 	// Remove
-	if !s.RemoveBlock(slot.ID) {
-		t.Fatal("expected RemoveBlock to return true")
+	if err := s.RemoveBlock(slot.ID); err != nil {
+		t.Fatalf("RemoveBlock: %v", err)
 	}
 	slots = s.ListBlocks("", 0, 0)
 	if len(slots) != 0 {

@@ -208,7 +208,7 @@ func (t *AddTaskTool) Parameters() map[string]any {
 			"reminders": map[string]any{
 				"type":        "array",
 				"items":       map[string]any{"type": "string"},
-				"description": "Reminder timestamps (ISO 8601) for this task.",
+				"description": "Reminder offsets before the due time: 0 (at due), 15m, 30m, 1h, 2h, 1d, 2d, 1w. Sub-day offsets need a due time.",
 			},
 			"parentId": map[string]any{
 				"type":        "string",
@@ -318,7 +318,7 @@ func (t *ModifyTasksTool) Parameters() map[string]any {
 			"reminders": map[string]any{
 				"type":        "array",
 				"items":       map[string]any{"type": "string"},
-				"description": "New reminder timestamps (action=update).",
+				"description": "New reminder offsets before the due time: 0, 15m, 30m, 1h, 2h, 1d, 2d, 1w (action=update).",
 			},
 			"parentId": map[string]any{
 				"type":        "string",

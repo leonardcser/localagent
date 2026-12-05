@@ -19,3 +19,6 @@ VALUES (?, ?, ?, ?, ?, ?);
 
 -- name: DeleteBlock :execresult
 DELETE FROM blocks WHERE id = ?;
+
+-- name: UpdateBlock :exec
+UPDATE blocks SET task_id = ?, start_at_ms = ?, end_at_ms = ?, note = ? WHERE id = ?;

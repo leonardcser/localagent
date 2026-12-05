@@ -103,8 +103,8 @@ func (t *RemoveBlockTool) Execute(_ context.Context, args map[string]any) *ToolR
 		return ErrorResult("'blockId' is required")
 	}
 
-	if t.service.RemoveBlock(blockID) {
-		return SilentResult(fmt.Sprintf("Block removed: %s", blockID))
+	if err := t.service.RemoveBlock(blockID); err != nil {
+		return ErrorResult(err.Error())
 	}
-	return ErrorResult(fmt.Sprintf("block %s not found", blockID))
+	return SilentResult(fmt.Sprintf("Block removed: %s", blockID))
 }

@@ -25,3 +25,6 @@ DELETE FROM tasks WHERE parent_id = ?;
 
 -- name: CountTasks :one
 SELECT COUNT(*) FROM tasks;
+
+-- name: UpdateTask :exec
+UPDATE tasks SET title = ?, description = ?, status = ?, priority = ?, due = ?, recurrence = ?, tags = ?, reminders = ?, parent_id = ?, sort_order = ?, updated_at_ms = ?, done_at_ms = ? WHERE id = ?;

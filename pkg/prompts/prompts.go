@@ -23,12 +23,6 @@ var SummarizeBatch string
 //go:embed summarize-merge.txt
 var SummarizeMerge string
 
-//go:embed subagent-async.txt
-var SubagentAsync string
-
-//go:embed subagent-sync.txt
-var SubagentSync string
-
 //go:embed heartbeat.txt
 var Heartbeat string
 

@@ -47,13 +47,3 @@ func IsAudioFile(filename string) bool {
 	audioExtensions := []string{".mp3", ".wav", ".ogg", ".flac", ".m4a", ".webm", ".aac", ".opus"}
 	return slices.Contains(audioExtensions, strings.ToLower(filepath.Ext(filename)))
 }
-
-// SanitizeFilename removes potentially dangerous characters from a filename
-// and returns a safe version for local filesystem storage.
-func SanitizeFilename(filename string) string {
-	base := filepath.Base(filename)
-	base = strings.ReplaceAll(base, "..", "")
-	base = strings.ReplaceAll(base, "/", "_")
-	base = strings.ReplaceAll(base, "\\", "_")
-	return base
-}

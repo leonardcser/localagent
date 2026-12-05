@@ -2,12 +2,14 @@ package webchat
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,13 +22,18 @@ import (
 	"github.com/labstack/echo/v5"
 )
 
+// sseKeepAlive is how often an idle event stream sends a comment, so proxies
+// and mobile browsers do not drop it.
+const sseKeepAlive = 25 * time.Second
+
 type sendMessageRequest struct {
 	Content string   `json:"content"`
 	Media   []string `json:"media"`
 }
 
 type uploadResponse struct {
-	Path string `json:"path"`
+	Name string `json:"name"`
+	URL  string `json:"url"`
 }
 
 type historyResponse struct {
@@ -45,235 +52,145 @@ type timelineItem struct {
 	Timestamp string         `json:"timestamp"`
 }
 
-func (s *Server) handleSPA(c *echo.Context) error {
-	path := c.Request().URL.Path
-
-	if strings.HasPrefix(path, "/api/") {
-		return echo.ErrNotFound
-	}
-
-	staticSub, _ := fs.Sub(staticFiles, "static")
-	clean := strings.TrimPrefix(path, "/")
-	if clean != "" {
-		if f, err := staticSub.Open(clean); err == nil {
-			f.Close()
-			if strings.HasPrefix(clean, "_app/immutable/") {
-				c.Response().Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-			}
-			return echo.StaticDirectoryHandler(staticSub, false)(c)
-		}
-	}
-
-	index, err := fs.ReadFile(staticSub, "index.html")
-	if err != nil {
-		return echo.ErrNotFound
-	}
-
-	c.Response().Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
-	return c.HTML(http.StatusOK, string(index))
+func httpError(code int, format string, args ...any) error {
+	return echo.NewHTTPError(code, fmt.Sprintf(format, args...))
 }
+
+// bindJSON decodes a JSON request body into v.
+func bindJSON(c *echo.Context, v any) error {
+	if err := json.NewDecoder(c.Request().Body).Decode(v); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			return echo.ErrStatusRequestEntityTooLarge
+		}
+		return httpError(http.StatusBadRequest, "invalid JSON body: %v", err)
+	}
+	return nil
+}
+
+// todoError maps todo service errors to HTTP errors.
+func todoError(err error) error {
+	var inv *todo.InvalidError
+	switch {
+	case errors.As(err, &inv):
+		return httpError(http.StatusBadRequest, "%s", inv.Msg)
+	case errors.Is(err, todo.ErrNotFound):
+		return httpError(http.StatusNotFound, "%v", err)
+	default:
+		return err
+	}
+}
+
+// --- Chat ---
 
 func (s *Server) handleSendMessage(c *echo.Context) error {
 	var req sendMessageRequest
-	if err := c.Bind(&req); err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request"})
+	if err := bindJSON(c, &req); err != nil {
+		return err
+	}
+	if strings.TrimSpace(req.Content) == "" && len(req.Media) == 0 {
+		return httpError(http.StatusBadRequest, "message needs content or media")
 	}
 
-	if req.Content == "" && len(req.Media) == 0 {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "empty message"})
-	}
-
-	s.channel.HandleIncoming(req.Content, req.Media, nil)
-	return c.JSON(http.StatusOK, map[string]bool{"ok": true})
-}
-
-func (s *Server) handleUpload(c *echo.Context) error {
-	file, err := c.FormFile("file")
-	if err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "no file provided"})
-	}
-
-	mediaDir := s.mediaDir
-	if err := os.MkdirAll(mediaDir, 0700); err != nil {
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to create media directory"})
-	}
-
-	utils.CleanOldMedia(mediaDir, 10*time.Minute)
-
-	safeName := utils.SanitizeFilename(file.Filename)
-	localPath := filepath.Join(mediaDir, safeName)
-
-	if _, err := os.Stat(localPath); err == nil {
-		ext := filepath.Ext(safeName)
-		base := strings.TrimSuffix(safeName, ext)
-		for i := 1; ; i++ {
-			candidate := filepath.Join(mediaDir, fmt.Sprintf("%s_%d%s", base, i, ext))
-			if _, err := os.Stat(candidate); os.IsNotExist(err) {
-				localPath = candidate
-				break
-			}
+	paths := make([]string, 0, len(req.Media))
+	for _, name := range req.Media {
+		path, ok := s.mediaPath(name)
+		if !ok {
+			return httpError(http.StatusBadRequest, "unknown media %q (upload it first)", name)
 		}
+		paths = append(paths, path)
 	}
 
-	src, err := file.Open()
-	if err != nil {
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to open uploaded file"})
-	}
-	defer src.Close()
-
-	dst, err := os.Create(localPath)
-	if err != nil {
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to save file"})
-	}
-	defer dst.Close()
-
-	if _, err := io.Copy(dst, src); err != nil {
-		os.Remove(localPath)
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to write file"})
-	}
-
-	logger.Info("webchat file uploaded: %s", localPath)
-	return c.JSON(http.StatusOK, uploadResponse{Path: localPath})
-}
-
-func (s *Server) handleMedia(c *echo.Context) error {
-	name := c.Param("filename")
-	if name == "" || strings.Contains(name, "/") || strings.Contains(name, "..") {
-		return echo.ErrNotFound
-	}
-	filePath := filepath.Join(s.mediaDir, name)
-	return c.File(filePath)
-}
-
-func (s *Server) handleTranscribe(c *echo.Context) error {
-	file, err := c.FormFile("file")
-	if err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "no file provided"})
-	}
-
-	stt := s.channel.stt
-	if stt.URL == "" {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "stt not configured"})
-	}
-
-	tmpDir := s.mediaDir
-	if err := os.MkdirAll(tmpDir, 0700); err != nil {
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to create temp directory"})
-	}
-
-	tmpFile, err := os.CreateTemp(tmpDir, "transcribe-*"+filepath.Ext(file.Filename))
-	if err != nil {
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to create temp file"})
-	}
-	tmpPath := tmpFile.Name()
-	defer os.Remove(tmpPath)
-
-	src, err := file.Open()
-	if err != nil {
-		tmpFile.Close()
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to open uploaded file"})
-	}
-
-	if _, err := io.Copy(tmpFile, src); err != nil {
-		src.Close()
-		tmpFile.Close()
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to write temp file"})
-	}
-	src.Close()
-	tmpFile.Close()
-
-	text, err := tools.TranscribeAudio(c.Request().Context(), tmpPath, stt.URL, stt.ResolveAPIKey())
-	if err != nil {
-		logger.Error("transcription failed: %v", err)
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "transcription failed"})
-	}
-
-	return c.JSON(http.StatusOK, map[string]string{"text": text})
+	s.channel.HandleIncoming(req.Content, paths, nil)
+	return c.NoContent(http.StatusAccepted)
 }
 
 func (s *Server) handleHistory(c *echo.Context) error {
+	resp := historyResponse{Items: []timelineItem{}}
 	if s.channel.sessions == nil {
-		return c.JSON(http.StatusOK, historyResponse{Items: []timelineItem{}})
+		return c.JSON(http.StatusOK, resp)
 	}
 
-	timeline := s.channel.sessions.GetTimeline("web:default")
-	summary := s.channel.sessions.GetSummary("web:default")
-
-	items := make([]timelineItem, 0, len(timeline))
-	for _, entry := range timeline {
-		if entry.Kind == "message" {
-			msg := entry.Message
-			if msg.Role == "tool" && msg.ToolName == "message" {
-				items = append(items, timelineItem{
-					Type:      "message",
-					Role:      "assistant",
-					Content:   msg.Content,
-					Timestamp: entry.Timestamp.Format(time.RFC3339),
-				})
-			} else if msg.Role == "user" || msg.Role == "assistant" {
-				items = append(items, timelineItem{
-					Type:      "message",
-					Role:      msg.Role,
-					Content:   msg.Content,
-					Media:     entry.Media,
-					Timestamp: entry.Timestamp.Format(time.RFC3339),
-				})
-			}
-		} else if entry.Activity != nil {
-			evt := entry.Activity
-			items = append(items, timelineItem{
+	resp.Summary = s.channel.sessions.GetSummary(webSessionKey)
+	for _, entry := range s.channel.sessions.GetTimeline(webSessionKey) {
+		ts := entry.Timestamp.Format(time.RFC3339)
+		if evt := entry.Activity; evt != nil {
+			resp.Items = append(resp.Items, timelineItem{
 				Type:      "activity",
 				EventType: string(evt.Type),
 				Message:   evt.Message,
 				Detail:    evt.Detail,
-				Timestamp: entry.Timestamp.Format(time.RFC3339),
+				Timestamp: ts,
 			})
+			continue
+		}
+		msg := entry.Message
+		switch {
+		case msg.Role == "tool" && msg.ToolName == "message":
+			resp.Items = append(resp.Items, timelineItem{Type: "message", Role: "assistant", Content: msg.Content, Timestamp: ts})
+		case msg.Role == "user" || msg.Role == "assistant":
+			resp.Items = append(resp.Items, timelineItem{Type: "message", Role: msg.Role, Content: msg.Content, Media: mediaNames(entry.Media), Timestamp: ts})
 		}
 	}
+	return c.JSON(http.StatusOK, resp)
+}
 
-	return c.JSON(http.StatusOK, historyResponse{
-		Summary: summary,
-		Items:   items,
-	})
+// mediaNames strips stored media paths down to the upload names the API uses.
+func mediaNames(paths []string) []string {
+	if len(paths) == 0 {
+		return nil
+	}
+	names := make([]string, len(paths))
+	for i, p := range paths {
+		names[i] = filepath.Base(p)
+	}
+	return names
 }
 
 func (s *Server) handleSSE(c *echo.Context) error {
 	clientID := utils.RandHex(16)
 	client := s.channel.registerClient(clientID)
+	defer s.channel.unregisterClient(clientID)
 
 	w := c.Response()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
-
 	rc := http.NewResponseController(w)
 
-	// Send initial processing status
-	processing := s.channel.processing.Load()
-	statusEvent := OutgoingEvent{Type: "status", Processing: &processing, ClientID: clientID}
-	if data, err := json.Marshal(statusEvent); err == nil {
-		fmt.Fprintf(w, "data: %s\n\n", data)
+	send := func(event OutgoingEvent) error {
+		data, err := json.Marshal(event)
+		if err != nil {
+			logger.Error("webchat SSE marshal error: %v", err)
+			return nil
+		}
+		if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
+			return err
+		}
+		return rc.Flush()
 	}
-	rc.Flush()
 
+	processing := s.channel.processing.Load()
+	if err := send(OutgoingEvent{Type: "status", Processing: &processing, ClientID: clientID}); err != nil {
+		return nil
+	}
+
+	ping := time.NewTicker(sseKeepAlive)
+	defer ping.Stop()
 	ctx := c.Request().Context()
 	for {
 		select {
 		case <-ctx.Done():
-			s.channel.unregisterClient(clientID)
 			return nil
-		case event, ok := <-client.events:
-			if !ok {
+		case <-ping.C:
+			if _, err := io.WriteString(w, ": ping\n\n"); err != nil || rc.Flush() != nil {
 				return nil
 			}
-			data, err := json.Marshal(event)
-			if err != nil {
-				logger.Error("webchat SSE marshal error: %v", err)
-				continue
+		case event := <-client.events:
+			if err := send(event); err != nil {
+				return nil
 			}
-			fmt.Fprintf(w, "data: %s\n\n", data)
-			rc.Flush()
 		}
 	}
 }
@@ -283,165 +200,252 @@ func (s *Server) handleActive(c *echo.Context) error {
 		ClientID string `json:"client_id"`
 		Active   bool   `json:"active"`
 	}
-	if err := c.Bind(&req); err != nil || req.ClientID == "" {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request"})
+	if err := bindJSON(c, &req); err != nil {
+		return err
 	}
-	s.channel.setClientActive(req.ClientID, req.Active)
-	return c.JSON(http.StatusOK, map[string]bool{"ok": true})
+	if req.ClientID == "" {
+		return httpError(http.StatusBadRequest, "client_id is required")
+	}
+	if !s.channel.setClientActive(req.ClientID, req.Active) {
+		return httpError(http.StatusNotFound, "unknown client %s", req.ClientID)
+	}
+	return c.NoContent(http.StatusNoContent)
 }
+
+// --- Media ---
+
+func (s *Server) handleUpload(c *echo.Context) error {
+	file, err := c.FormFile("file")
+	if err != nil {
+		return httpError(http.StatusBadRequest, "multipart field \"file\" is required")
+	}
+
+	name, err := s.saveUpload(file)
+	if err != nil {
+		return fmt.Errorf("save upload: %w", err)
+	}
+
+	logger.Info("webchat file uploaded: %s", name)
+	return c.JSON(http.StatusCreated, uploadResponse{Name: name, URL: mediaURL(name)})
+}
+
+func mediaURL(name string) string {
+	return "/api/media/" + url.PathEscape(name)
+}
+
+func (s *Server) handleMedia(c *echo.Context) error {
+	path, ok := s.mediaPath(c.Param("filename"))
+	if !ok {
+		return echo.ErrNotFound
+	}
+	sandbox(c)
+	return serveFile(c, path)
+}
+
+// sandbox stops user-supplied files from running as pages in the app origin.
+func sandbox(c *echo.Context) {
+	h := c.Response().Header()
+	h.Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox")
+	h.Set("X-Content-Type-Options", "nosniff")
+}
+
+func (s *Server) handleTranscribe(c *echo.Context) error {
+	stt := s.channel.stt
+	if stt.URL == "" {
+		return httpError(http.StatusServiceUnavailable, "speech-to-text is not configured")
+	}
+	file, err := c.FormFile("file")
+	if err != nil {
+		return httpError(http.StatusBadRequest, "multipart field \"file\" is required")
+	}
+
+	if err := os.MkdirAll(s.mediaDir, 0700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(s.mediaDir, "transcribe-*"+filepath.Ext(safeFilename(file.Filename)))
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+
+	src, err := file.Open()
+	if err != nil {
+		tmp.Close()
+		return err
+	}
+	_, err = io.Copy(tmp, src)
+	src.Close()
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+
+	text, err := tools.TranscribeAudio(c.Request().Context(), tmp.Name(), stt.URL, stt.ResolveAPIKey())
+	if err != nil {
+		logger.Error("transcription failed: %v", err)
+		return httpError(http.StatusBadGateway, "transcription failed")
+	}
+	return c.JSON(http.StatusOK, map[string]string{"text": text})
+}
+
+// --- Push ---
 
 func (s *Server) handleVAPIDPublicKey(c *echo.Context) error {
 	if s.pushManager == nil {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "push not available"})
+		return httpError(http.StatusServiceUnavailable, "push notifications are not available")
 	}
 	return c.JSON(http.StatusOK, map[string]string{"key": s.pushManager.VAPIDPublicKey()})
 }
 
-// --- Task handlers ---
+func (s *Server) handlePushSubscribe(c *echo.Context) error {
+	if s.pushManager == nil {
+		return httpError(http.StatusServiceUnavailable, "push notifications are not available")
+	}
+	var sub webpush.Subscription
+	if err := bindJSON(c, &sub); err != nil {
+		return err
+	}
+	if u, err := url.Parse(sub.Endpoint); err != nil || u.Scheme != "https" || u.Host == "" {
+		return httpError(http.StatusBadRequest, "endpoint must be an https URL")
+	}
+	if sub.Keys.P256dh == "" || sub.Keys.Auth == "" {
+		return httpError(http.StatusBadRequest, "keys.p256dh and keys.auth are required")
+	}
+	if err := s.pushManager.AddSubscription(sub); err != nil {
+		return fmt.Errorf("save push subscription: %w", err)
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
+// --- Tasks ---
+
+type idsRequest struct {
+	IDs   []string       `json:"ids"`
+	Patch map[string]any `json:"patch"`
+}
+
+func bindIDs(c *echo.Context) (idsRequest, error) {
+	var req idsRequest
+	if err := bindJSON(c, &req); err != nil {
+		return req, err
+	}
+	if len(req.IDs) == 0 {
+		return req, httpError(http.StatusBadRequest, "ids must be a non-empty list")
+	}
+	return req, nil
+}
 
 func (s *Server) handleTaskList(c *echo.Context) error {
-	if s.todoService == nil {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "tasks not available"})
-	}
-
-	status := c.QueryParam("status")
-	tag := c.QueryParam("tag")
-	tasks := s.todoService.ListTasks(status, tag)
+	tasks := s.todoService.ListTasks(c.QueryParam("status"), c.QueryParam("tag"))
 	if tasks == nil {
 		tasks = []todo.Task{}
 	}
 	return c.JSON(http.StatusOK, map[string]any{"tasks": tasks})
 }
 
+func (s *Server) handleTaskGet(c *echo.Context) error {
+	task, err := s.todoService.GetTask(c.Param("id"))
+	if err != nil {
+		return todoError(err)
+	}
+	return c.JSON(http.StatusOK, task)
+}
+
 func (s *Server) handleTaskCreate(c *echo.Context) error {
-	if s.todoService == nil {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "tasks not available"})
-	}
-
 	var task todo.Task
-	if err := c.Bind(&task); err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request"})
+	if err := bindJSON(c, &task); err != nil {
+		return err
 	}
-	if task.Title == "" {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "title is required"})
-	}
-
 	created, err := s.todoService.AddTask(task)
 	if err != nil {
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return todoError(err)
 	}
-	return c.JSON(http.StatusOK, created)
+	return c.JSON(http.StatusCreated, created)
 }
 
 func (s *Server) handleTaskUpdate(c *echo.Context) error {
-	if s.todoService == nil {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "tasks not available"})
-	}
-
-	id := c.Param("id")
 	var patch map[string]any
-	if err := c.Bind(&patch); err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request"})
+	if err := bindJSON(c, &patch); err != nil {
+		return err
 	}
-
-	task, err := s.todoService.UpdateTask(id, patch)
+	task, err := s.todoService.UpdateTask(c.Param("id"), patch)
 	if err != nil {
-		return c.JSON(http.StatusNotFound, map[string]string{"error": err.Error()})
+		return todoError(err)
 	}
 	return c.JSON(http.StatusOK, task)
 }
 
 func (s *Server) handleTaskDone(c *echo.Context) error {
-	if s.todoService == nil {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "tasks not available"})
-	}
-
-	id := c.Param("id")
-	task, err := s.todoService.CompleteTask(id)
+	task, err := s.todoService.CompleteTask(c.Param("id"))
 	if err != nil {
-		return c.JSON(http.StatusNotFound, map[string]string{"error": err.Error()})
+		return todoError(err)
 	}
 	return c.JSON(http.StatusOK, task)
 }
 
 func (s *Server) handleTaskDelete(c *echo.Context) error {
-	if s.todoService == nil {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "tasks not available"})
+	if err := s.todoService.RemoveTask(c.Param("id")); err != nil {
+		return todoError(err)
 	}
-
-	id := c.Param("id")
-	if s.todoService.RemoveTask(id) {
-		return c.JSON(http.StatusOK, map[string]bool{"ok": true})
-	}
-	return c.JSON(http.StatusNotFound, map[string]string{"error": "task not found"})
+	return c.NoContent(http.StatusNoContent)
 }
 
 func (s *Server) handleTaskBatchUpdate(c *echo.Context) error {
-	if s.todoService == nil {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "tasks not available"})
+	req, err := bindIDs(c)
+	if err != nil {
+		return err
 	}
-
-	var req struct {
-		IDs   []string       `json:"ids"`
-		Patch map[string]any `json:"patch"`
+	if len(req.Patch) == 0 {
+		return httpError(http.StatusBadRequest, "patch must be a non-empty object")
 	}
-	if err := c.Bind(&req); err != nil || len(req.IDs) == 0 {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "ids and patch required"})
-	}
-
-	updated, errors := s.todoService.BatchUpdate(req.IDs, req.Patch)
-	return c.JSON(http.StatusOK, map[string]any{"updated": updated, "errors": errors})
+	updated, errs := s.todoService.BatchUpdate(req.IDs, req.Patch)
+	return c.JSON(http.StatusOK, map[string]any{"updated": updated, "errors": errs})
 }
 
 func (s *Server) handleTaskBatchComplete(c *echo.Context) error {
-	if s.todoService == nil {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "tasks not available"})
+	req, err := bindIDs(c)
+	if err != nil {
+		return err
 	}
-
-	var req struct {
-		IDs []string `json:"ids"`
-	}
-	if err := c.Bind(&req); err != nil || len(req.IDs) == 0 {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "ids required"})
-	}
-
-	completed, errors := s.todoService.BatchComplete(req.IDs)
-	return c.JSON(http.StatusOK, map[string]any{"completed": completed, "errors": errors})
+	completed, errs := s.todoService.BatchComplete(req.IDs)
+	return c.JSON(http.StatusOK, map[string]any{"completed": completed, "errors": errs})
 }
 
 func (s *Server) handleTaskBatchDelete(c *echo.Context) error {
-	if s.todoService == nil {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "tasks not available"})
+	req, err := bindIDs(c)
+	if err != nil {
+		return err
 	}
-
-	var req struct {
-		IDs []string `json:"ids"`
-	}
-	if err := c.Bind(&req); err != nil || len(req.IDs) == 0 {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "ids required"})
-	}
-
-	deleted, errors := s.todoService.BatchDelete(req.IDs)
-	return c.JSON(http.StatusOK, map[string]any{"deleted": deleted, "errors": errors})
+	deleted, errs := s.todoService.BatchDelete(req.IDs)
+	return c.JSON(http.StatusOK, map[string]any{"deleted": deleted, "errors": errs})
 }
 
-// --- Block handlers ---
+// --- Blocks ---
+
+func queryMillis(c *echo.Context, name string) (int64, error) {
+	v := c.QueryParam(name)
+	if v == "" {
+		return 0, nil
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n < 0 {
+		return 0, httpError(http.StatusBadRequest, "%s must be a millisecond timestamp", name)
+	}
+	return n, nil
+}
 
 func (s *Server) handleBlockList(c *echo.Context) error {
-	if s.todoService == nil {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "blocks not available"})
+	start, err := queryMillis(c, "start")
+	if err != nil {
+		return err
 	}
-
-	taskID := c.QueryParam("taskId")
-	var startAfter, endBefore int64
-	if v := c.QueryParam("start"); v != "" {
-		fmt.Sscanf(v, "%d", &startAfter)
+	end, err := queryMillis(c, "end")
+	if err != nil {
+		return err
 	}
-	if v := c.QueryParam("end"); v != "" {
-		fmt.Sscanf(v, "%d", &endBefore)
-	}
-
-	blocks := s.todoService.ListBlocks(taskID, startAfter, endBefore)
+	blocks := s.todoService.ListBlocks(c.QueryParam("taskId"), start, end)
 	if blocks == nil {
 		blocks = []todo.Block{}
 	}
@@ -449,61 +453,40 @@ func (s *Server) handleBlockList(c *echo.Context) error {
 }
 
 func (s *Server) handleBlockCreate(c *echo.Context) error {
-	if s.todoService == nil {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "blocks not available"})
-	}
-
 	var block todo.Block
-	if err := c.Bind(&block); err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request"})
+	if err := bindJSON(c, &block); err != nil {
+		return err
 	}
-	if block.TaskID == "" {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "taskId is required"})
-	}
-
 	created, err := s.todoService.AddBlock(block)
 	if err != nil {
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return todoError(err)
 	}
-	return c.JSON(http.StatusOK, created)
+	return c.JSON(http.StatusCreated, created)
 }
 
 func (s *Server) handleBlockUpdate(c *echo.Context) error {
-	if s.todoService == nil {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "blocks not available"})
-	}
-
-	id := c.Param("id")
 	var patch map[string]any
-	if err := c.Bind(&patch); err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request"})
+	if err := bindJSON(c, &patch); err != nil {
+		return err
 	}
-
-	block, err := s.todoService.UpdateBlock(id, patch)
+	block, err := s.todoService.UpdateBlock(c.Param("id"), patch)
 	if err != nil {
-		return c.JSON(http.StatusNotFound, map[string]string{"error": err.Error()})
+		return todoError(err)
 	}
 	return c.JSON(http.StatusOK, block)
 }
 
 func (s *Server) handleBlockDelete(c *echo.Context) error {
-	if s.todoService == nil {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "blocks not available"})
+	if err := s.todoService.RemoveBlock(c.Param("id")); err != nil {
+		return todoError(err)
 	}
-
-	id := c.Param("id")
-	if s.todoService.RemoveBlock(id) {
-		return c.JSON(http.StatusOK, map[string]bool{"ok": true})
-	}
-	return c.JSON(http.StatusNotFound, map[string]string{"error": "block not found"})
+	return c.NoContent(http.StatusNoContent)
 }
 
+// --- Links ---
+
 func (s *Server) handleLinkList(c *echo.Context) error {
-	if s.todoService == nil {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "links not available"})
-	}
-	tag := c.QueryParam("tag")
-	links := s.todoService.ListLinks(tag)
+	links := s.todoService.ListLinks(c.QueryParam("tag"))
 	if links == nil {
 		links = []todo.Link{}
 	}
@@ -511,72 +494,32 @@ func (s *Server) handleLinkList(c *echo.Context) error {
 }
 
 func (s *Server) handleLinkCreate(c *echo.Context) error {
-	if s.todoService == nil {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "links not available"})
-	}
-
 	var link todo.Link
-	if err := c.Bind(&link); err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request"})
+	if err := bindJSON(c, &link); err != nil {
+		return err
 	}
-	if link.URL == "" {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "url is required"})
-	}
-
 	created, err := s.todoService.AddLink(link)
 	if err != nil {
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return todoError(err)
 	}
-	return c.JSON(http.StatusOK, created)
+	return c.JSON(http.StatusCreated, created)
 }
 
 func (s *Server) handleLinkUpdate(c *echo.Context) error {
-	if s.todoService == nil {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "links not available"})
-	}
-
-	id := c.Param("id")
 	var patch map[string]any
-	if err := c.Bind(&patch); err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request"})
+	if err := bindJSON(c, &patch); err != nil {
+		return err
 	}
-
-	link, err := s.todoService.UpdateLink(id, patch)
+	link, err := s.todoService.UpdateLink(c.Param("id"), patch)
 	if err != nil {
-		return c.JSON(http.StatusNotFound, map[string]string{"error": err.Error()})
+		return todoError(err)
 	}
 	return c.JSON(http.StatusOK, link)
 }
 
 func (s *Server) handleLinkDelete(c *echo.Context) error {
-	if s.todoService == nil {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "links not available"})
+	if err := s.todoService.RemoveLink(c.Param("id")); err != nil {
+		return todoError(err)
 	}
-
-	id := c.Param("id")
-	if s.todoService.RemoveLink(id) {
-		return c.JSON(http.StatusOK, map[string]bool{"ok": true})
-	}
-	return c.JSON(http.StatusNotFound, map[string]string{"error": "link not found"})
-}
-
-func (s *Server) handlePushSubscribe(c *echo.Context) error {
-	if s.pushManager == nil {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "push not available"})
-	}
-
-	var sub webpush.Subscription
-	if err := c.Bind(&sub); err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid subscription"})
-	}
-	if sub.Endpoint == "" {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "missing endpoint"})
-	}
-
-	if err := s.pushManager.AddSubscription(sub); err != nil {
-		logger.Error("push: subscribe failed: %v", err)
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to save subscription"})
-	}
-
-	return c.JSON(http.StatusOK, map[string]bool{"ok": true})
+	return c.NoContent(http.StatusNoContent)
 }

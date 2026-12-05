@@ -3,9 +3,13 @@ package webchat
 import (
 	"context"
 	"embed"
+	"errors"
+	"io/fs"
+	"net"
 	"net/http"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"localagent/pkg/logger"
 	"localagent/pkg/todo"
@@ -17,29 +21,24 @@ import (
 //go:embed all:static
 var staticFiles embed.FS
 
+const maxBodyBytes = 32 << 20
+
 type Server struct {
 	echo        *echo.Echo
 	httpServer  *http.Server
-	addr        string
 	channel     *WebChatChannel
 	mediaDir    string
 	imageJobs   *ImageJobStore
 	pushManager *PushManager
 	todoService *todo.TodoService
+
+	// ctx is the parent of every request context. Stop cancels it so that
+	// long-lived streams (SSE, voice) end and shutdown does not hang on them.
+	ctx    context.Context
+	cancel context.CancelFunc
 }
 
-func NewServer(addr string, channel *WebChatChannel) *Server {
-	e := echo.New()
-	e.Use(middleware.Recover())
-	e.Use(middleware.Secure())
-	e.Use(middleware.BodyLimit(10 * 1024 * 1024))
-	e.Use(middleware.GzipWithConfig(middleware.GzipConfig{
-		Skipper: func(c *echo.Context) bool {
-			p := c.Request().URL.Path
-			return strings.HasSuffix(p, "/events") || strings.HasSuffix(p, "/voice")
-		},
-	}))
-
+func NewServer(channel *WebChatChannel) *Server {
 	webchatDir := filepath.Join(channel.dataDir, "webchat")
 
 	pm, err := NewPushManager(webchatDir)
@@ -47,87 +46,192 @@ func NewServer(addr string, channel *WebChatChannel) *Server {
 		logger.Warn("push notifications disabled: %v", err)
 	}
 
+	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{
-		echo:        e,
-		addr:        addr,
+		echo:        echo.New(),
 		channel:     channel,
 		mediaDir:    filepath.Join(webchatDir, "media"),
 		imageJobs:   NewImageJobStore(filepath.Join(webchatDir, "images")),
 		pushManager: pm,
 		todoService: channel.todoService,
+		ctx:         ctx,
+		cancel:      cancel,
 	}
 
+	go s.imageJobs.Run(channel.image)
+
+	e := s.echo
+	e.HTTPErrorHandler = errorHandler
+	e.Use(middleware.Recover())
+	e.Use(middleware.Secure())
+	e.Use(rejectCrossOrigin)
+	e.Use(middleware.BodyLimit(maxBodyBytes))
+	e.Use(middleware.GzipWithConfig(middleware.GzipConfig{
+		Skipper: func(c *echo.Context) bool {
+			p := c.Request().URL.Path
+			return p == "/api/events" || p == "/api/voice" || p == "/api/tts"
+		},
+	}))
 	s.setupRoutes()
 	return s
 }
 
-func (s *Server) GetPushManager() *PushManager {
-	return s.pushManager
-}
-
 func (s *Server) setupRoutes() {
-	s.echo.GET("/api/session", s.handleSession)
-	s.echo.GET("/api/session/signin", s.handleSessionSignIn)
+	e := s.echo
 
-	s.echo.POST("/api/messages", s.handleSendMessage)
-	s.echo.POST("/api/upload", s.handleUpload)
-	s.echo.GET("/api/history", s.handleHistory)
-	s.echo.GET("/api/events", s.handleSSE)
-	s.echo.GET("/api/media/:filename", s.handleMedia)
-	s.echo.POST("/api/transcribe", s.handleTranscribe)
-	s.echo.GET("/api/voice", s.handleVoice)
-	s.echo.POST("/api/tts", s.handleTTS)
-	s.echo.POST("/api/active", s.handleActive)
+	e.GET("/api/session", s.handleSession)
+	e.GET("/api/session/signin", s.handleSessionSignIn)
 
-	s.echo.GET("/api/image/models", s.handleImageModels)
-	s.echo.POST("/api/image/unload", s.handleImageUnload)
-	s.echo.POST("/api/image/generate", s.handleImageGenerate)
-	s.echo.POST("/api/image/edit", s.handleImageEdit)
-	s.echo.POST("/api/image/upscale", s.handleImageUpscale)
-	s.echo.GET("/api/image/jobs", s.handleImageJobs)
-	s.echo.GET("/api/image/jobs/:id", s.handleImageJob)
-	s.echo.DELETE("/api/image/jobs/:id", s.handleImageDelete)
-	s.echo.GET("/api/image/result/:id/:index", s.handleImageResult)
-	s.echo.DELETE("/api/image/result/:id/:index", s.handleImageResultDelete)
-	s.echo.GET("/api/image/source/:id/:index", s.handleImageSource)
+	e.POST("/api/messages", s.handleSendMessage)
+	e.GET("/api/history", s.handleHistory)
+	e.GET("/api/events", s.handleSSE)
+	e.POST("/api/active", s.handleActive)
+	e.POST("/api/upload", s.handleUpload)
+	e.GET("/api/media/:filename", s.handleMedia)
+	e.POST("/api/transcribe", s.handleTranscribe)
+	e.GET("/api/voice", s.handleVoice)
+	e.POST("/api/tts", s.handleTTS)
 
-	s.echo.GET("/api/push/vapid-public-key", s.handleVAPIDPublicKey)
-	s.echo.POST("/api/push/subscribe", s.handlePushSubscribe)
+	e.GET("/api/image/models", s.handleImageModels)
+	e.POST("/api/image/unload", s.handleImageUnload)
+	e.POST("/api/image/generate", s.handleImageGenerate)
+	e.POST("/api/image/edit", s.handleImageEdit)
+	e.POST("/api/image/upscale", s.handleImageUpscale)
+	e.GET("/api/image/jobs", s.handleImageJobs)
+	e.GET("/api/image/jobs/:id", s.handleImageJob)
+	e.DELETE("/api/image/jobs/:id", s.handleImageDelete)
+	e.GET("/api/image/result/:id/:index", s.handleImageResult)
+	e.DELETE("/api/image/result/:id/:index", s.handleImageResultDelete)
+	e.GET("/api/image/source/:id/:index", s.handleImageSource)
 
-	s.echo.GET("/api/tasks", s.handleTaskList)
-	s.echo.POST("/api/tasks", s.handleTaskCreate)
-	s.echo.PUT("/api/tasks/:id", s.handleTaskUpdate)
-	s.echo.POST("/api/tasks/:id/done", s.handleTaskDone)
-	s.echo.DELETE("/api/tasks/:id", s.handleTaskDelete)
-	s.echo.POST("/api/tasks/batch/update", s.handleTaskBatchUpdate)
-	s.echo.POST("/api/tasks/batch/complete", s.handleTaskBatchComplete)
-	s.echo.POST("/api/tasks/batch/delete", s.handleTaskBatchDelete)
+	e.GET("/api/push/vapid-public-key", s.handleVAPIDPublicKey)
+	e.POST("/api/push/subscribe", s.handlePushSubscribe)
 
-	s.echo.GET("/api/blocks", s.handleBlockList)
-	s.echo.POST("/api/blocks", s.handleBlockCreate)
-	s.echo.PUT("/api/blocks/:id", s.handleBlockUpdate)
-	s.echo.DELETE("/api/blocks/:id", s.handleBlockDelete)
+	e.GET("/api/tasks", s.handleTaskList)
+	e.POST("/api/tasks", s.handleTaskCreate)
+	e.GET("/api/tasks/:id", s.handleTaskGet)
+	e.PUT("/api/tasks/:id", s.handleTaskUpdate)
+	e.DELETE("/api/tasks/:id", s.handleTaskDelete)
+	e.POST("/api/tasks/:id/done", s.handleTaskDone)
+	e.POST("/api/tasks/batch/update", s.handleTaskBatchUpdate)
+	e.POST("/api/tasks/batch/complete", s.handleTaskBatchComplete)
+	e.POST("/api/tasks/batch/delete", s.handleTaskBatchDelete)
 
-	s.echo.GET("/api/links", s.handleLinkList)
-	s.echo.POST("/api/links", s.handleLinkCreate)
-	s.echo.PUT("/api/links/:id", s.handleLinkUpdate)
-	s.echo.DELETE("/api/links/:id", s.handleLinkDelete)
+	e.GET("/api/blocks", s.handleBlockList)
+	e.POST("/api/blocks", s.handleBlockCreate)
+	e.PUT("/api/blocks/:id", s.handleBlockUpdate)
+	e.DELETE("/api/blocks/:id", s.handleBlockDelete)
 
-	s.echo.GET("/*", s.handleSPA)
+	e.GET("/api/links", s.handleLinkList)
+	e.POST("/api/links", s.handleLinkCreate)
+	e.PUT("/api/links/:id", s.handleLinkUpdate)
+	e.DELETE("/api/links/:id", s.handleLinkDelete)
+
+	e.Any("/api/*", func(*echo.Context) error { return echo.ErrNotFound })
+	e.GET("/*", s.handleSPA)
 }
 
-func (s *Server) Start() error {
+// Start binds the listener synchronously, so address errors surface to the
+// caller, then serves in the background until Stop.
+func (s *Server) Start(addr string) error {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
 	s.httpServer = &http.Server{
-		Addr:    s.addr,
-		Handler: s.echo,
+		Handler:           s.echo,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		BaseContext:       func(net.Listener) context.Context { return s.ctx },
 	}
-	return s.httpServer.ListenAndServe()
+	go func() {
+		if err := s.httpServer.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("webchat server error: %v", err)
+		}
+	}()
+	return nil
 }
 
+// Stop ends streams, drains in-flight requests until ctx expires and stops
+// the image worker.
 func (s *Server) Stop(ctx context.Context) error {
-	s.imageJobs.Stop()
+	s.cancel()
+	var err error
 	if s.httpServer != nil {
-		return s.httpServer.Shutdown(ctx)
+		err = s.httpServer.Shutdown(ctx)
 	}
-	return nil
+	s.imageJobs.Stop()
+	return err
+}
+
+var crossOrigin = http.NewCrossOriginProtection()
+
+// sameOrigin reports whether a browser request comes from the app itself.
+// It treats every request as state-changing, which is what WebSocket
+// handshakes (plain GETs) need.
+func sameOrigin(r *http.Request) bool {
+	post := r.Clone(r.Context())
+	post.Method = http.MethodPost
+	return crossOrigin.Check(post) == nil
+}
+
+// rejectCrossOrigin blocks state-changing requests from other sites, so a page
+// open in the same browser cannot drive the agent (CSRF).
+func rejectCrossOrigin(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		if err := crossOrigin.Check(c.Request()); err != nil {
+			return echo.NewHTTPError(http.StatusForbidden, "cross-origin request rejected")
+		}
+		return next(c)
+	}
+}
+
+// errorHandler renders every error as {"error": "..."} with a matching status.
+func errorHandler(c *echo.Context, err error) {
+	if r, _ := echo.UnwrapResponse(c.Response()); r != nil && r.Committed {
+		return
+	}
+
+	code := http.StatusInternalServerError
+	msg := http.StatusText(code)
+	var sc echo.HTTPStatusCoder
+	if errors.As(err, &sc) && sc.StatusCode() != 0 {
+		code = sc.StatusCode()
+		msg = http.StatusText(code)
+	}
+	var he *echo.HTTPError
+	if errors.As(err, &he) && he.Message != "" {
+		msg = he.Message
+	}
+	if code >= http.StatusInternalServerError {
+		req := c.Request()
+		logger.Error("webchat %s %s: %v", req.Method, req.URL.Path, err)
+	}
+
+	if c.Request().Method == http.MethodHead {
+		c.NoContent(code)
+		return
+	}
+	c.JSON(code, map[string]string{"error": msg})
+}
+
+func (s *Server) handleSPA(c *echo.Context) error {
+	path := strings.TrimPrefix(c.Request().URL.Path, "/")
+	static, _ := fs.Sub(staticFiles, "static")
+
+	if path != "" {
+		if info, err := fs.Stat(static, path); err == nil && !info.IsDir() {
+			if strings.HasPrefix(path, "_app/immutable/") {
+				c.Response().Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			}
+			return echo.StaticDirectoryHandler(static, false)(c)
+		}
+	}
+
+	index, err := fs.ReadFile(static, "index.html")
+	if err != nil {
+		return echo.ErrNotFound
+	}
+	c.Response().Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+	return c.HTMLBlob(http.StatusOK, index)
 }

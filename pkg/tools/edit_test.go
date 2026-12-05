@@ -190,7 +190,7 @@ func TestEditTool_AppendFile_Success(t *testing.T) {
 	testFile := filepath.Join(tmpDir, "test.txt")
 	os.WriteFile(testFile, []byte("Initial content"), 0644)
 
-	tool := NewAppendFileTool("")
+	tool := NewAppendFileTool(tmpDir)
 	ctx := context.Background()
 	args := map[string]any{
 		"path":    testFile,

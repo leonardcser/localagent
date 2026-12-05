@@ -38,24 +38,23 @@ type ContextBuilder struct {
 	stt          *STTService
 }
 
-func getGlobalConfigDir() string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return ""
+// skillDirs returns the global (~/.localagent/skills) and builtin
+// (./skills under the working directory) skill directories.
+func skillDirs() (global, builtin string) {
+	if home, err := os.UserHomeDir(); err == nil {
+		global = filepath.Join(home, ".localagent", "skills")
 	}
-	return filepath.Join(home, ".localagent")
+	if wd, err := os.Getwd(); err == nil {
+		builtin = filepath.Join(wd, "skills")
+	}
+	return global, builtin
 }
 
 func NewContextBuilder(workspace string) *ContextBuilder {
-	// builtin skills: skills directory in current project
-	// Use the skills/ directory under the current working directory
-	wd, _ := os.Getwd()
-	builtinSkillsDir := filepath.Join(wd, "skills")
-	globalSkillsDir := filepath.Join(getGlobalConfigDir(), "skills")
-
+	global, builtin := skillDirs()
 	return &ContextBuilder{
 		workspace:    workspace,
-		skillsLoader: skills.NewSkillsLoader(workspace, globalSkillsDir, builtinSkillsDir),
+		skillsLoader: skills.NewSkillsLoader(workspace, global, builtin),
 		memory:       NewMemoryStore(workspace),
 	}
 }
