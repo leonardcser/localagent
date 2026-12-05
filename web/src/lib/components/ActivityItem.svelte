@@ -1,5 +1,5 @@
 <script lang="ts">
-import { cn, formatTimestamp } from "$lib/utils";
+import { cn, formatTimestamp } from "#lib/utils.ts";
 
 let {
   event_type,

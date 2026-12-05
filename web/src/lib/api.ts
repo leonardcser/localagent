@@ -37,7 +37,7 @@ export type MockTimelineItem =
     }
   | ({ kind: "activity" } & ActivityEventData);
 
-import { nowTimestamp } from "$lib/utils";
+import { nowTimestamp } from "#lib/utils.ts";
 
 const DEV = import.meta.env.DEV;
 

@@ -1,6 +1,6 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import { isSameDay, addDays } from "$lib/calendar";
+import { isSameDay, addDays } from "#lib/calendar.ts";
 
 interface Props {
   rowHeight: number;

@@ -1,7 +1,7 @@
 <script lang="ts">
 import { onMount, onDestroy } from "svelte";
-import { imageStore } from "$lib/stores/image.svelte";
-import { imageResultUrl, imageSourceUrl } from "$lib/api";
+import { imageStore } from "#lib/stores/image.svelte.ts";
+import { imageResultUrl, imageSourceUrl } from "#lib/api.ts";
 import { Icon } from "svelte-icons-pack";
 import {
   FiLoader,

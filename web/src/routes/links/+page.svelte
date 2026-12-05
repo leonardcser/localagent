@@ -1,8 +1,8 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import { linkStore } from "$lib/stores/link.svelte";
-import { tagColorStore } from "$lib/stores/tagColor.svelte";
-import type { Link } from "$lib/api";
+import { linkStore } from "#lib/stores/link.svelte.ts";
+import { tagColorStore } from "#lib/stores/tagColor.svelte.ts";
+import type { Link } from "#lib/api.ts";
 import { ContextMenu } from "bits-ui";
 import { Icon } from "svelte-icons-pack";
 import {
@@ -18,8 +18,8 @@ import {
   FiEdit2,
   FiCopy,
 } from "svelte-icons-pack/fi";
-import TagTree from "$lib/components/TagTree.svelte";
-import TagColorPicker from "$lib/components/TagColorPicker.svelte";
+import TagTree from "#lib/components/TagTree.svelte";
+import TagColorPicker from "#lib/components/TagColorPicker.svelte";
 
 // --- State ---
 let searchQuery = $state("");

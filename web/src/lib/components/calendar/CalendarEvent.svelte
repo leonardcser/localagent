@@ -1,7 +1,7 @@
 <script lang="ts">
-import type { EventWithOverlap } from "$lib/calendar";
-import { addDays, isSameDay, formatHHMM } from "$lib/calendar";
-import { taskStore } from "$lib/stores/task.svelte";
+import type { EventWithOverlap } from "#lib/calendar.ts";
+import { addDays, isSameDay, formatHHMM } from "#lib/calendar.ts";
+import { taskStore } from "#lib/stores/task.svelte.ts";
 import { ContextMenu } from "bits-ui";
 import { Icon } from "svelte-icons-pack";
 import {

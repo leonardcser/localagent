@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { CalendarEvent } from "$lib/calendar";
+import type { CalendarEvent } from "#lib/calendar.ts";
 import { ContextMenu } from "bits-ui";
 import { Icon } from "svelte-icons-pack";
 import { FiExternalLink } from "svelte-icons-pack/fi";

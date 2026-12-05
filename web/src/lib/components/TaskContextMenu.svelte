@@ -2,9 +2,9 @@
 import { ContextMenu } from "bits-ui";
 import { Calendar } from "bits-ui";
 import { type DateValue, parseDate } from "@internationalized/date";
-import type { Task } from "$lib/api";
-import { taskStore } from "$lib/stores/task.svelte";
-import { getBrowserLocale, getLocaleWeekStartsOn } from "$lib/utils";
+import type { Task } from "#lib/api.ts";
+import { taskStore } from "#lib/stores/task.svelte.ts";
+import { getBrowserLocale, getLocaleWeekStartsOn } from "#lib/utils.ts";
 import { Icon } from "svelte-icons-pack";
 import {
   FiCheck,

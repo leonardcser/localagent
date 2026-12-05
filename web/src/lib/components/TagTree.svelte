@@ -10,7 +10,7 @@ export interface TagNode {
 <script lang="ts">
 import { Icon } from "svelte-icons-pack";
 import { FiChevronRight, FiTag } from "svelte-icons-pack/fi";
-import { tagColorStore } from "$lib/stores/tagColor.svelte";
+import { tagColorStore } from "#lib/stores/tagColor.svelte.ts";
 
 let {
   tags,

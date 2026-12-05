@@ -4,7 +4,7 @@ import {
   updateBlock,
   deleteBlock,
   type Block,
-} from "$lib/api";
+} from "#lib/api.ts";
 
 function createBlockStore() {
   let blocks = $state<Block[]>([]);

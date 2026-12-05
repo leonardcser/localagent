@@ -1,7 +1,7 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import { taskStore, type SmartList } from "$lib/stores/task.svelte";
-import type { Task } from "$lib/api";
+import { taskStore, type SmartList } from "#lib/stores/task.svelte.ts";
+import type { Task } from "#lib/api.ts";
 import { Select, Popover } from "bits-ui";
 import { Icon } from "svelte-icons-pack";
 import {
@@ -28,16 +28,16 @@ import {
   FiFilter,
   FiFlag,
 } from "svelte-icons-pack/fi";
-import TaskContextMenu from "$lib/components/TaskContextMenu.svelte";
-import DatePicker from "$lib/components/DatePicker.svelte";
-import RecurrencePicker from "$lib/components/RecurrencePicker.svelte";
-import BlockPicker from "$lib/components/BlockPicker.svelte";
-import { blockStore } from "$lib/stores/block.svelte";
-import { tagColorStore } from "$lib/stores/tagColor.svelte";
-import TagTree from "$lib/components/TagTree.svelte";
-import TagColorPicker from "$lib/components/TagColorPicker.svelte";
-import { formatTime24 } from "$lib/utils";
-import type { Block } from "$lib/api";
+import TaskContextMenu from "#lib/components/TaskContextMenu.svelte";
+import DatePicker from "#lib/components/DatePicker.svelte";
+import RecurrencePicker from "#lib/components/RecurrencePicker.svelte";
+import BlockPicker from "#lib/components/BlockPicker.svelte";
+import { blockStore } from "#lib/stores/block.svelte.ts";
+import { tagColorStore } from "#lib/stores/tagColor.svelte.ts";
+import TagTree from "#lib/components/TagTree.svelte";
+import TagColorPicker from "#lib/components/TagColorPicker.svelte";
+import { formatTime24 } from "#lib/utils.ts";
+import type { Block } from "#lib/api.ts";
 
 let panelOpen = $state(false);
 let panelMode = $state<"add" | "edit">("add");

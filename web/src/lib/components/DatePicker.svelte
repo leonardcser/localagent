@@ -2,7 +2,7 @@
 import { Popover, Calendar } from "bits-ui";
 import { parseDate, type DateValue } from "@internationalized/date";
 import { Icon } from "svelte-icons-pack";
-import { getBrowserLocale, getLocaleWeekStartsOn } from "$lib/utils";
+import { getBrowserLocale, getLocaleWeekStartsOn } from "#lib/utils.ts";
 import {
   FiCalendar,
   FiChevronLeft,

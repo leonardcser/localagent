@@ -7,9 +7,9 @@ import {
   formatHHMM,
   formatMinutesHHMM,
   type CalendarEvent as CalendarEventType,
-} from "$lib/calendar";
-import { blockStore } from "$lib/stores/block.svelte";
-import { taskStore } from "$lib/stores/task.svelte";
+} from "#lib/calendar.ts";
+import { blockStore } from "#lib/stores/block.svelte.ts";
+import { taskStore } from "#lib/stores/task.svelte.ts";
 import { onMount } from "svelte";
 import { Icon } from "svelte-icons-pack";
 import { FiX } from "svelte-icons-pack/fi";

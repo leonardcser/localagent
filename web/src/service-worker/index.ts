@@ -1,24 +1,20 @@
-/// <reference no-default-lib="true"/>
-/// <reference lib="esnext" />
-/// <reference lib="webworker" />
-
-const sw = self as unknown as ServiceWorkerGlobalScope;
+import { self } from "$app/service-worker";
 
 // Activate immediately, claim all clients.
 // No caching, no fetch interception — the Go server handles everything.
 // This SW exists solely for push notifications.
-sw.addEventListener("install", () => sw.skipWaiting());
-sw.addEventListener("activate", (event) => {
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
       .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
-      .then(() => sw.clients.claim()),
+      .then(() => self.clients.claim()),
   );
 });
 
 // --- Push notifications ---
-sw.addEventListener("push", (event: PushEvent) => {
+self.addEventListener("push", (event: PushEvent) => {
   if (!event.data) return;
 
   const data = event.data.json() as {
@@ -35,7 +31,7 @@ sw.addEventListener("push", (event: PushEvent) => {
 
   if (type === "reminder") {
     event.waitUntil(
-      sw.registration.showNotification(title, {
+      self.registration.showNotification(title, {
         body,
         tag: `reminder-${data.taskId ?? "unknown"}`,
         requireInteraction: true,
@@ -46,7 +42,7 @@ sw.addEventListener("push", (event: PushEvent) => {
   }
 
   event.waitUntil(
-    sw.clients
+    self.clients
       .matchAll({ type: "window", includeUncontrolled: true })
       .then((windowClients) => {
         const chatActive = windowClients.some((c) => {
@@ -55,7 +51,7 @@ sw.addEventListener("push", (event: PushEvent) => {
           return onChat && (wc.focused || wc.visibilityState === "visible");
         });
         if (chatActive) return;
-        return sw.registration.showNotification(title, {
+        return self.registration.showNotification(title, {
           body,
           tag: "localagent-message",
           data: { url },
@@ -65,12 +61,12 @@ sw.addEventListener("push", (event: PushEvent) => {
 });
 
 // --- Notification click ---
-sw.addEventListener("notificationclick", (event: NotificationEvent) => {
+self.addEventListener("notificationclick", (event: NotificationEvent) => {
   event.notification.close();
   const url = (event.notification.data?.url as string) || "/";
 
   event.waitUntil(
-    sw.clients
+    self.clients
       .matchAll({ type: "window", includeUncontrolled: true })
       .then((clients) => {
         for (const client of clients) {
@@ -78,7 +74,7 @@ sw.addEventListener("notificationclick", (event: NotificationEvent) => {
             return (client as WindowClient).focus();
           }
         }
-        return sw.clients.openWindow(url);
+        return self.clients.openWindow(url);
       }),
   );
 });

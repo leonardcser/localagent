@@ -1,4 +1,4 @@
-import type { Block, Task } from "./api";
+import type { Block, Task } from "./api.ts";
 
 export type CalendarView = "day" | "3day" | "week" | "month";
 

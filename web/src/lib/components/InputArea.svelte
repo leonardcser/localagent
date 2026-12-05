@@ -1,7 +1,7 @@
 <script lang="ts">
-import { cn } from "$lib/utils";
-import { chat } from "$lib/stores/chat.svelte";
-import { voice } from "$lib/stores/voice.svelte";
+import { cn } from "#lib/utils.ts";
+import { chat } from "#lib/stores/chat.svelte.ts";
+import { voice } from "#lib/stores/voice.svelte.ts";
 import MediaPreview from "./MediaPreview.svelte";
 import AudioWaveform from "./AudioWaveform.svelte";
 import { Icon } from "svelte-icons-pack";

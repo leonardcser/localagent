@@ -1,6 +1,12 @@
 <script lang="ts">
-import { renderMarkdown, COPY_SVG, CHECK_SVG } from "$lib/markdown";
-import { cn, filename, isAudio, mediaUrl, formatTimestamp } from "$lib/utils";
+import { renderMarkdown, COPY_SVG, CHECK_SVG } from "#lib/markdown.ts";
+import {
+  cn,
+  filename,
+  isAudio,
+  mediaUrl,
+  formatTimestamp,
+} from "#lib/utils.ts";
 import { Icon } from "svelte-icons-pack";
 import { FiFile, FiCopy, FiVolume2 } from "svelte-icons-pack/fi";
 

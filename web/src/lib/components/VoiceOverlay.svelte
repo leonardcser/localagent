@@ -1,5 +1,5 @@
 <script lang="ts">
-import { voice } from "$lib/stores/voice.svelte";
+import { voice } from "#lib/stores/voice.svelte.ts";
 import { onMount, onDestroy } from "svelte";
 import { Icon } from "svelte-icons-pack";
 import { FiX, FiMic } from "svelte-icons-pack/fi";

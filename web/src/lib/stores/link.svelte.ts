@@ -4,7 +4,7 @@ import {
   updateLink,
   deleteLink,
   type Link,
-} from "$lib/api";
+} from "#lib/api.ts";
 
 function createLinkStore() {
   let links = $state<Link[]>([]);

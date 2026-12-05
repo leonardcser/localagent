@@ -1,4 +1,4 @@
-import { getVAPIDPublicKey, subscribePush } from "$lib/api";
+import { getVAPIDPublicKey, subscribePush } from "#lib/api.ts";
 
 function createPush() {
   let permission = $state<NotificationPermission>(
@@ -35,7 +35,9 @@ function createPush() {
       if (perm !== "granted") return;
 
       // Register SW on demand — only when push is actually needed
-      await navigator.serviceWorker.register("/service-worker.js");
+      await navigator.serviceWorker.register("/service-worker.js", {
+        type: "module",
+      });
       const reg = await navigator.serviceWorker.ready;
       const keyRes = await getVAPIDPublicKey();
       if (!keyRes) return;

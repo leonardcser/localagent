@@ -11,7 +11,7 @@ import {
   type ImageJob,
   type ImageGenerateParams,
   type ImageModelsResponse,
-} from "$lib/api";
+} from "#lib/api.ts";
 
 function createImageStore() {
   let modelData = $state<ImageModelsResponse>({

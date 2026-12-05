@@ -8,9 +8,9 @@ import {
   getISOWeek,
   MONTHS,
   MONTHS_SHORT,
-} from "$lib/calendar";
-import type { CalendarView } from "$lib/calendar";
-import { cn } from "$lib/utils";
+} from "#lib/calendar.ts";
+import type { CalendarView } from "#lib/calendar.ts";
+import { cn } from "#lib/utils.ts";
 
 interface Props {
   indexColWidth: number;

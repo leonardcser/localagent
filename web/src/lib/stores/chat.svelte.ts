@@ -8,11 +8,11 @@ import {
   type HistoryMessage,
   sendMessage,
   uploadFile,
-} from "$lib/api";
-import { taskStore } from "$lib/stores/task.svelte";
-import { blockStore } from "$lib/stores/block.svelte";
-import { linkStore } from "$lib/stores/link.svelte";
-import { nowTimestamp } from "$lib/utils";
+} from "#lib/api.ts";
+import { taskStore } from "#lib/stores/task.svelte.ts";
+import { blockStore } from "#lib/stores/block.svelte.ts";
+import { linkStore } from "#lib/stores/link.svelte.ts";
+import { nowTimestamp } from "#lib/utils.ts";
 
 export type TimelineItem =
   | {

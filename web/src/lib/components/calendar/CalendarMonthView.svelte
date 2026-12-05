@@ -1,6 +1,6 @@
 <script lang="ts">
-import { addDays, isSameDay, weekdayShort, dayKey } from "$lib/calendar";
-import type { CalendarEvent } from "$lib/calendar";
+import { addDays, isSameDay, weekdayShort, dayKey } from "#lib/calendar.ts";
+import type { CalendarEvent } from "#lib/calendar.ts";
 
 interface Props {
   events: CalendarEvent[];

@@ -16,7 +16,7 @@ import {
   FiMoon,
 } from "svelte-icons-pack/fi";
 import { ModeWatcher, toggleMode, mode } from "mode-watcher";
-import { push } from "$lib/stores/push.svelte";
+import { push } from "#lib/stores/push.svelte.ts";
 
 let { children } = $props();
 

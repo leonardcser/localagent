@@ -4,14 +4,14 @@ import {
   chat,
   type MessageTimelineItem,
   type ActivityTimelineItem,
-} from "$lib/stores/chat.svelte";
-import ChatMessage from "$lib/components/ChatMessage.svelte";
-import ActivityGroup from "$lib/components/ActivityGroup.svelte";
-import LoadingBubble from "$lib/components/LoadingBubble.svelte";
-import InputArea from "$lib/components/InputArea.svelte";
-import DropOverlay from "$lib/components/DropOverlay.svelte";
-import VoiceOverlay from "$lib/components/VoiceOverlay.svelte";
-import { voice } from "$lib/stores/voice.svelte";
+} from "#lib/stores/chat.svelte.ts";
+import ChatMessage from "#lib/components/ChatMessage.svelte";
+import ActivityGroup from "#lib/components/ActivityGroup.svelte";
+import LoadingBubble from "#lib/components/LoadingBubble.svelte";
+import InputArea from "#lib/components/InputArea.svelte";
+import DropOverlay from "#lib/components/DropOverlay.svelte";
+import VoiceOverlay from "#lib/components/VoiceOverlay.svelte";
+import { voice } from "#lib/stores/voice.svelte.ts";
 import { Icon } from "svelte-icons-pack";
 import { FiChevronDown } from "svelte-icons-pack/fi";
 

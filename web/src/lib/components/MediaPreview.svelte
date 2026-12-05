@@ -1,5 +1,5 @@
 <script lang="ts">
-import { filename } from "$lib/utils";
+import { filename } from "#lib/utils.ts";
 import { Icon } from "svelte-icons-pack";
 import { FiFile, FiX } from "svelte-icons-pack/fi";
 

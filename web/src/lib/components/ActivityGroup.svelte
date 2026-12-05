@@ -1,7 +1,7 @@
 <script lang="ts">
 import { fade } from "svelte/transition";
 import ActivityItem from "./ActivityItem.svelte";
-import type { ActivityTimelineItem } from "$lib/stores/chat.svelte";
+import type { ActivityTimelineItem } from "#lib/stores/chat.svelte.ts";
 
 let {
   items,

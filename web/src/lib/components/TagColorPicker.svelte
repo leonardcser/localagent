@@ -1,7 +1,7 @@
 <script lang="ts">
 import { Icon } from "svelte-icons-pack";
 import { FiX } from "svelte-icons-pack/fi";
-import { tagColorStore } from "$lib/stores/tagColor.svelte";
+import { tagColorStore } from "#lib/stores/tagColor.svelte.ts";
 
 let {
   tag,

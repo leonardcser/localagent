@@ -1,7 +1,7 @@
 <script lang="ts">
 import { onMount } from "svelte";
-import { blockStore } from "$lib/stores/block.svelte";
-import { taskStore } from "$lib/stores/task.svelte";
+import { blockStore } from "#lib/stores/block.svelte.ts";
+import { taskStore } from "#lib/stores/task.svelte.ts";
 import {
   getWeekStart,
   getMonthCalendarStart,
@@ -11,12 +11,12 @@ import {
   measureScrollbarWidth,
   type CalendarEvent,
   type CalendarView,
-} from "$lib/calendar";
+} from "#lib/calendar.ts";
 import CalendarHeader from "./CalendarHeader.svelte";
 import CalendarBody from "./CalendarBody.svelte";
 import CalendarMonthView from "./CalendarMonthView.svelte";
-import TaskDetailPanel from "$lib/components/TaskDetailPanel.svelte";
-import type { Task } from "$lib/api";
+import TaskDetailPanel from "#lib/components/TaskDetailPanel.svelte";
+import type { Task } from "#lib/api.ts";
 
 interface Props {
   indexColWidth?: number;

@@ -16,13 +16,13 @@ import {
   FiClock,
   FiBell,
 } from "svelte-icons-pack/fi";
-import { taskStore } from "$lib/stores/task.svelte";
-import { blockStore } from "$lib/stores/block.svelte";
-import DatePicker from "$lib/components/DatePicker.svelte";
-import RecurrencePicker from "$lib/components/RecurrencePicker.svelte";
-import BlockPicker from "$lib/components/BlockPicker.svelte";
-import type { Task } from "$lib/api";
-import { formatTime24 } from "$lib/utils";
+import { taskStore } from "#lib/stores/task.svelte.ts";
+import { blockStore } from "#lib/stores/block.svelte.ts";
+import DatePicker from "#lib/components/DatePicker.svelte";
+import RecurrencePicker from "#lib/components/RecurrencePicker.svelte";
+import BlockPicker from "#lib/components/BlockPicker.svelte";
+import type { Task } from "#lib/api.ts";
+import { formatTime24 } from "#lib/utils.ts";
 
 interface Props {
   task: Task | null; // null = add mode

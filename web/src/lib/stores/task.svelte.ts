@@ -8,7 +8,7 @@ import {
   batchCompleteTasks,
   batchDeleteTasks,
   type Task,
-} from "$lib/api";
+} from "#lib/api.ts";
 
 const PREFS_KEY = "tasks-prefs";
 
