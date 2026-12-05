@@ -1260,7 +1260,7 @@ $effect.pre(() => {
         <div class="hidden w-90 shrink-0 flex-col border-l border-border bg-bg md:flex">
           {#if panelMode === "add"}
             <form onsubmit={handleAddSubmit} class="flex flex-1 flex-col overflow-hidden">
-              <div class="flex items-center justify-between border-b border-border px-4 py-3">
+              <div class="box-content flex h-13 shrink-0 items-center justify-between border-b border-border px-4">
                 <h2 class="text-base font-semibold text-fg">New Task</h2>
                 <button
                   type="button"
@@ -1283,7 +1283,7 @@ $effect.pre(() => {
             </form>
           {:else}
             <div class="flex flex-1 flex-col overflow-hidden">
-              <div class="flex items-center justify-between border-b border-border px-4 py-3">
+              <div class="box-content flex h-13 shrink-0 items-center justify-between border-b border-border px-4">
                 <h2 class="text-base font-semibold text-fg">Edit Task</h2>
                 <div class="flex items-center gap-1">
                   <Menu>
