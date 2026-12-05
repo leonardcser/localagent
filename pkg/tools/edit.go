@@ -2,7 +2,9 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,11 +13,11 @@ import (
 // EditFileTool edits a file by replacing old_text with new_text.
 // The old_text must exist exactly in the file.
 type EditFileTool struct {
-	workspace string
+	root fsRoot
 }
 
 func NewEditFileTool(workspace string) *EditFileTool {
-	return &EditFileTool{workspace: workspace}
+	return &EditFileTool{root: newFSRoot(workspace)}
 }
 
 func (t *EditFileTool) Name() string {
@@ -63,16 +65,16 @@ func (t *EditFileTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 		return ErrorResult("new_text is required")
 	}
 
-	resolvedPath, err := validatePath(path, t.workspace)
+	root, rel, err := t.root.open(path)
 	if err != nil {
 		return ErrorResult(err.Error())
 	}
+	defer root.Close()
 
-	if _, err := os.Stat(resolvedPath); os.IsNotExist(err) {
+	content, err := root.ReadFile(rel)
+	if errors.Is(err, fs.ErrNotExist) {
 		return ErrorResult(fmt.Sprintf("file not found: %s", path))
 	}
-
-	content, err := os.ReadFile(resolvedPath)
 	if err != nil {
 		return ErrorResult(fmt.Sprintf("failed to read file: %v", err))
 	}
@@ -90,7 +92,7 @@ func (t *EditFileTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 
 	newContent := strings.Replace(contentStr, oldText, newText, 1)
 
-	if err := os.WriteFile(resolvedPath, []byte(newContent), 0644); err != nil {
+	if err := root.WriteFile(rel, []byte(newContent), 0644); err != nil {
 		return ErrorResult(fmt.Sprintf("failed to write file: %v", err))
 	}
 
@@ -98,11 +100,11 @@ func (t *EditFileTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 }
 
 type AppendFileTool struct {
-	workspace string
+	root fsRoot
 }
 
 func NewAppendFileTool(workspace string) *AppendFileTool {
-	return &AppendFileTool{workspace: workspace}
+	return &AppendFileTool{root: newFSRoot(workspace)}
 }
 
 func (t *AppendFileTool) Name() string {
@@ -141,16 +143,17 @@ func (t *AppendFileTool) Execute(ctx context.Context, args map[string]any) *Tool
 		return ErrorResult("content is required")
 	}
 
-	resolvedPath, err := validatePath(path, t.workspace)
+	root, rel, err := t.root.open(path)
 	if err != nil {
 		return ErrorResult(err.Error())
 	}
+	defer root.Close()
 
-	if err := os.MkdirAll(filepath.Dir(resolvedPath), 0755); err != nil {
+	if err := root.MkdirAll(filepath.Dir(rel), 0755); err != nil {
 		return ErrorResult(fmt.Sprintf("failed to create directory: %v", err))
 	}
 
-	f, err := os.OpenFile(resolvedPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	f, err := root.OpenFile(rel, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
 	if err != nil {
 		return ErrorResult(fmt.Sprintf("failed to open file: %v", err))
 	}

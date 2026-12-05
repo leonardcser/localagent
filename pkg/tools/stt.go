@@ -14,14 +14,14 @@ import (
 )
 
 type TranscribeAudioTool struct {
-	workspace  string
+	root       fsRoot
 	serviceURL string
 	apiKey     string
 }
 
 func NewTranscribeAudioTool(workspace, serviceURL, apiKey string) *TranscribeAudioTool {
 	return &TranscribeAudioTool{
-		workspace:  workspace,
+		root:       newFSRoot(workspace),
 		serviceURL: serviceURL,
 		apiKey:     apiKey,
 	}
@@ -41,7 +41,7 @@ func (t *TranscribeAudioTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"path": map[string]any{
 				"type":        "string",
-				"description": "Path to the audio file (relative to workspace or absolute)",
+				"description": "Path to the audio file (relative to the workspace)",
 			},
 		},
 		"required": []string{"path"},
@@ -54,8 +54,9 @@ func (t *TranscribeAudioTool) Execute(ctx context.Context, args map[string]any) 
 		return ErrorResult("path is required")
 	}
 
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(t.workspace, path)
+	path, err := t.root.path(path)
+	if err != nil {
+		return ErrorResult(err.Error())
 	}
 
 	text, err := TranscribeAudio(ctx, path, t.serviceURL, t.apiKey)

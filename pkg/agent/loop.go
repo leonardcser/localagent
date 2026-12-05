@@ -70,10 +70,11 @@ type processOptions struct {
 func createToolRegistry(workspace string, cfg *config.Config, msgBus *bus.MessageBus, todoService *todo.TodoService, sessions *session.SessionManager) *tools.ToolRegistry {
 	registry := tools.NewToolRegistry()
 
-	// File system tools
-	registry.Register(tools.NewReadFileTool(workspace))
+	// File system tools: confined to the workspace, skills are readable too
+	globalSkills, builtinSkills := skillDirs()
+	registry.Register(tools.NewReadFileTool(workspace, globalSkills, builtinSkills))
 	registry.Register(tools.NewWriteFileTool(workspace))
-	registry.Register(tools.NewListDirTool(workspace))
+	registry.Register(tools.NewListDirTool(workspace, globalSkills, builtinSkills))
 	registry.Register(tools.NewEditFileTool(workspace))
 	registry.Register(tools.NewAppendFileTool(workspace))
 

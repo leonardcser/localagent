@@ -13,14 +13,14 @@ import (
 )
 
 type PDFToTextTool struct {
-	workspace  string
+	root       fsRoot
 	serviceURL string
 	apiKey     string
 }
 
 func NewPDFToTextTool(workspace, serviceURL, apiKey string) *PDFToTextTool {
 	return &PDFToTextTool{
-		workspace:  workspace,
+		root:       newFSRoot(workspace),
 		serviceURL: serviceURL,
 		apiKey:     apiKey,
 	}
@@ -40,7 +40,7 @@ func (t *PDFToTextTool) Parameters() map[string]any {
 		"properties": map[string]any{
 			"path": map[string]any{
 				"type":        "string",
-				"description": "Path to the PDF file (relative to workspace or absolute)",
+				"description": "Path to the PDF file (relative to the workspace)",
 			},
 		},
 		"required": []string{"path"},
@@ -53,8 +53,9 @@ func (t *PDFToTextTool) Execute(ctx context.Context, args map[string]any) *ToolR
 		return ErrorResult("path is required")
 	}
 
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(t.workspace, path)
+	path, err := t.root.path(path)
+	if err != nil {
+		return ErrorResult(err.Error())
 	}
 
 	text, err := ConvertPDF(ctx, path, t.serviceURL, t.apiKey)
