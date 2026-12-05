@@ -9,6 +9,8 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 
 	"localagent/pkg/agent"
 	"localagent/pkg/bus"
@@ -296,8 +298,9 @@ func gatewayCmd() {
 		fmt.Printf("Channels enabled: %s\n", enabledChannels)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	// The first SIGINT/SIGTERM starts a graceful shutdown; a second one kills.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 
 	healthServer := health.NewServer(cfg.Gateway.Host, cfg.Gateway.Port)
 	healthServer.RegisterCheck("llm", func() (bool, string) {
@@ -328,6 +331,7 @@ func gatewayCmd() {
 
 	if err := channelManager.StartAll(ctx); err != nil {
 		fmt.Printf("Error starting channels: %v\n", err)
+		os.Exit(1)
 	}
 
 	var reminderService *reminder.Service
@@ -336,28 +340,40 @@ func gatewayCmd() {
 		reminderService.Start()
 	}
 
-	go agentLoop.Run(ctx)
+	agentDone := make(chan struct{})
+	go func() {
+		agentLoop.Run(ctx)
+		close(agentDone)
+	}()
 
 	healthServer.SetReady(true)
 	fmt.Printf("Gateway started on %s:%d\n", cfg.Gateway.Host, cfg.Gateway.Port)
 	fmt.Println("Press Ctrl+C to stop")
 
-	sigChan := make(chan os.Signal, 1)
-	signal.Notify(sigChan, os.Interrupt)
-	<-sigChan
+	<-ctx.Done()
+	stop()
 
 	fmt.Println("\nShutting down...")
 	healthServer.SetReady(false)
-	cancel()
-	healthServer.Stop(context.Background())
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	// Stop taking requests and producing work, let the agent finish its
+	// current turn, then close the database it uses.
+	channelManager.StopAll(shutdownCtx)
 	if reminderService != nil {
 		reminderService.Stop()
 	}
 	heartbeatService.Stop()
 	cronService.Stop()
+	select {
+	case <-agentDone:
+	case <-shutdownCtx.Done():
+		logger.Warn("agent did not finish its turn before shutdown")
+	}
 	agentLoop.Stop()
-	channelManager.StopAll(ctx)
-	p.Stop(context.Background())
+	healthServer.Stop(shutdownCtx)
+	p.Stop(shutdownCtx)
 	fmt.Println("Gateway stopped")
 }
 
