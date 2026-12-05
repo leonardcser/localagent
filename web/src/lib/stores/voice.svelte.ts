@@ -69,7 +69,7 @@ function createVoiceStore() {
         model: "v5",
         baseAssetPath: "/vad/",
         onnxWASMBasePath:
-          "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.24.3/dist/",
+          "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/",
         onSpeechStart: () => {
           if (state === "speaking" || state === "processing") {
             stopPlayback();
