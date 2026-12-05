@@ -10,7 +10,6 @@ import {
   FiCheck,
   FiTrash2,
   FiList,
-  FiColumns,
   FiX,
   FiCalendar,
   FiTag,
@@ -22,7 +21,6 @@ import {
   FiCornerDownRight,
   FiAlertCircle,
   FiRepeat,
-  FiClock,
   FiBell,
   FiMoreHorizontal,
   FiFilter,
@@ -31,13 +29,7 @@ import {
 import TaskContextMenu from "#lib/components/TaskContextMenu.svelte";
 import DatePicker from "#lib/components/DatePicker.svelte";
 import RecurrencePicker from "#lib/components/RecurrencePicker.svelte";
-import BlockPicker from "#lib/components/BlockPicker.svelte";
-import { blockStore } from "#lib/stores/block.svelte.ts";
-import { tagColorStore } from "#lib/stores/tagColor.svelte.ts";
 import TagTree from "#lib/components/TagTree.svelte";
-import TagColorPicker from "#lib/components/TagColorPicker.svelte";
-import { formatTime24 } from "#lib/utils.ts";
-import type { Block } from "#lib/api.ts";
 
 let panelOpen = $state(false);
 let panelMode = $state<"add" | "edit">("add");
@@ -94,30 +86,6 @@ function startResize(which: "sidebar" | "panel") {
   document.addEventListener("mousemove", onMove);
   document.addEventListener("mouseup", onUp);
 }
-let colorPickerTag = $state<string | null>(null);
-let colorPickerPos = $state<{ x: number; y: number }>({ x: 0, y: 0 });
-
-function openColorPicker(e: MouseEvent, tag: string) {
-  e.stopPropagation();
-  if (colorPickerTag === tag) {
-    colorPickerTag = null;
-    return;
-  }
-  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-  colorPickerPos = { x: rect.right + 4, y: rect.top };
-  colorPickerTag = tag;
-}
-
-function closeColorPicker(e: MouseEvent) {
-  if (
-    colorPickerTag &&
-    !(e.target as HTMLElement).closest("[data-color-picker]")
-  ) {
-    colorPickerTag = null;
-  }
-}
-
-let dragOverCol = $state<string | null>(null);
 let draggingId = $state<string | null>(null);
 let dragGhost: HTMLElement | null = null;
 let dragOverTaskId = $state<string | null>(null);
@@ -271,20 +239,6 @@ async function batchComplete() {
   await new Promise((r) => setTimeout(r, 400));
   completingIds = new Set([...completingIds].filter((x) => !ids.includes(x)));
   await taskStore.batchComplete(ids);
-}
-
-async function batchSetStatus(status: string) {
-  const ids = [...selectedIds];
-  if (status === "done") {
-    completingIds = new Set([...completingIds, ...ids]);
-    selectedIds = new Set();
-    await new Promise((r) => setTimeout(r, 400));
-    completingIds = new Set([...completingIds].filter((x) => !ids.includes(x)));
-    await taskStore.batchComplete(ids);
-  } else {
-    selectedIds = new Set();
-    await taskStore.batchUpdate(ids, { status } as Partial<Task>);
-  }
 }
 
 async function batchDelete() {
@@ -621,49 +575,6 @@ function formatDate(due: string): string {
   return label;
 }
 
-async function handleDrop(e: DragEvent, status: string) {
-  e.preventDefault();
-  const id = e.dataTransfer?.getData("text/plain");
-  const overTaskId = dragOverTaskId;
-  const before = dragOverBefore;
-  dragOverCol = null;
-  dragOverTaskId = null;
-
-  if (!id) return;
-
-  const draggingTask = taskStore.tasks.find((t) => t.id === id);
-  if (!draggingTask) return;
-
-  const needsStatusChange = draggingTask.status !== status;
-  const col =
-    taskStore.kanbanColumns[status as keyof typeof taskStore.kanbanColumns];
-
-  if (overTaskId && overTaskId !== id) {
-    const colWithoutDragging = col.filter((t) => t.id !== id);
-    const targetIdx = colWithoutDragging.findIndex((t) => t.id === overTaskId);
-    if (targetIdx !== -1) {
-      let newOrder: number;
-      if (before) {
-        const prev = targetIdx > 0 ? colWithoutDragging[targetIdx - 1] : null;
-        const tgt = colWithoutDragging[targetIdx];
-        newOrder = prev ? (prev.order + tgt.order) / 2 : tgt.order - 1;
-      } else {
-        const next =
-          targetIdx < colWithoutDragging.length - 1
-            ? colWithoutDragging[targetIdx + 1]
-            : null;
-        const tgt = colWithoutDragging[targetIdx];
-        newOrder = next ? (tgt.order + next.order) / 2 : tgt.order + 1;
-      }
-      if (needsStatusChange) await taskStore.moveStatus(id, status);
-      await taskStore.reorder(id, newOrder);
-      return;
-    }
-  }
-
-  if (needsStatusChange) await taskStore.moveStatus(id, status);
-}
-
 function handleTaskDragOver(e: DragEvent, taskId: string) {
   e.preventDefault();
   if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
@@ -757,19 +668,6 @@ function handleDragEnd() {
   }
 }
 
-function handleDragOver(e: DragEvent, col: string) {
-  e.preventDefault();
-  if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-  dragOverCol = col;
-}
-
-function handleDragLeave(e: DragEvent, col: string) {
-  const target = e.currentTarget as HTMLElement;
-  const related = e.relatedTarget as Node | null;
-  if (related && target.contains(related)) return;
-  if (dragOverCol === col) dragOverCol = null;
-}
-
 function isInputFocused(e: KeyboardEvent): boolean {
   const tag = (e.target as HTMLElement)?.tagName;
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
@@ -812,31 +710,12 @@ function handleKeydown(e: KeyboardEvent) {
   }
 }
 
-const statusOptions = [
-  { value: "todo", label: "To Do" },
-  { value: "doing", label: "In Progress" },
-  { value: "done", label: "Done" },
-];
-
 const priorityOptions = [
   { value: "", label: "None" },
   { value: "low", label: "Low" },
   { value: "medium", label: "Medium" },
   { value: "high", label: "High" },
 ];
-
-let kanbanCols = $derived(
-  taskStore.smartList === "done"
-    ? [
-        { key: "todo", label: "To Do", color: "text-text-secondary" },
-        { key: "doing", label: "In Progress", color: "text-accent" },
-        { key: "done", label: "Done", color: "text-success" },
-      ]
-    : [
-        { key: "todo", label: "To Do", color: "text-text-secondary" },
-        { key: "doing", label: "In Progress", color: "text-accent" },
-      ],
-);
 </script>
 
 
@@ -876,54 +755,6 @@ let kanbanCols = $derived(
     ></textarea>
 
     <div class="mt-4 flex shrink-0 flex-col gap-0 border-t border-border pt-2">
-      <!-- Status -->
-      <div class="flex items-center justify-between {py} border-b border-border/50">
-        <span class="flex items-center {gap} {szLabel} text-text-secondary">
-          <Icon src={FiList} size={iconSz} className="text-text-muted" />
-          Status
-        </span>
-        <Select.Root
-          type="single"
-          value={panelStatus}
-          onValueChange={(v) => {
-            panelStatus = v;
-            if (v === "done") {
-              taskStore.complete(taskStore.selectedId);
-            } else {
-              autoSave({ status: v });
-            }
-          }}
-        >
-          <Select.Trigger
-            class="flex items-center gap-1.5 rounded-lg border border-border bg-bg-tertiary px-2 py-1 {sz} text-text-primary outline-none hover:border-border-light focus:border-accent"
-          >
-            {statusOptions.find((s) => s.value === panelStatus)?.label ?? "To Do"}
-            <Icon src={FiChevronDown} size="11" className="text-text-muted" />
-          </Select.Trigger>
-          <Select.Portal>
-            <Select.Content
-              class="z-50 min-w-32 rounded-lg border border-border bg-bg-secondary p-1 shadow-elevated"
-              sideOffset={4}
-            >
-              <Select.Viewport>
-                {#each statusOptions as opt}
-                  <Select.Item
-                    value={opt.value}
-                    label={opt.label}
-                    class="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 {sz} text-text-secondary outline-none data-[highlighted]:bg-overlay-light data-[highlighted]:text-text-primary"
-                  >
-                    {#snippet children({ selected })}
-                      {@render selectIndicator(selected)}
-                      {opt.label}
-                    {/snippet}
-                  </Select.Item>
-                {/each}
-              </Select.Viewport>
-            </Select.Content>
-          </Select.Portal>
-        </Select.Root>
-      </div>
-
       <!-- Priority -->
       <div class="flex items-center justify-between {py} border-b border-border/50">
         <span class="flex items-center {gap} {szLabel} text-text-secondary">
@@ -1148,33 +979,6 @@ let kanbanCols = $derived(
       </div>
     </div>
 
-    <!-- Time Blocks (edit mode only) -->
-    {#if panelMode === "edit" && taskStore.selectedId}
-      {@const taskBlocks = blockStore.forTask(taskStore.selectedId)}
-      <div class="flex flex-col gap-1 border-t border-border pt-3">
-        <div class="flex items-center justify-between">
-          <span class="text-[11px] font-semibold uppercase tracking-widest text-text-muted">Time Blocks</span>
-          <BlockPicker oncreate={(startMs, endMs) => blockStore.add({ taskId: taskStore.selectedId!, startAtMs: startMs, endAtMs: endMs })} />
-        </div>
-        {#each taskBlocks as block}
-          <div class="flex items-center justify-between rounded-lg px-2 {mobile ? 'py-2' : 'py-1.5'} hover:bg-overlay-light">
-            <span class="{mobile ? 'text-[13px]' : 'text-[11px]'} text-text-secondary">
-              <Icon src={FiClock} size="11" className="inline-block text-text-muted mr-1" />
-              {new Date(block.startAtMs).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
-              {formatTime24(new Date(block.startAtMs))}
-              – {formatTime24(new Date(block.endAtMs))}
-            </span>
-            <button
-              onclick={() => blockStore.remove(block.id)}
-              class="text-text-muted hover:text-error transition-colors"
-            >
-              <Icon src={FiX} size="12" />
-            </button>
-          </div>
-        {/each}
-      </div>
-    {/if}
-
     <!-- Subtasks section (edit mode only) -->
     {#if panelMode === "edit" && taskStore.selectedId}
       {@const panelSubtasks = taskStore.subtasksOf(taskStore.selectedId)}
@@ -1220,7 +1024,7 @@ let kanbanCols = $derived(
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <!-- svelte-ignore a11y_click_events_have_key_events -->
-<div bind:this={containerEl} class="flex h-full {resizing ? 'select-none' : ''}" onclick={closeColorPicker}>
+<div bind:this={containerEl} class="flex h-full {resizing ? 'select-none' : ''}" >
   <!-- Desktop sidebar -->
   <div class="hidden shrink-0 flex-col border-r border-border bg-bg md:flex" style="width:{sidebarWidth}px">
     <div class="px-3 pt-3 pb-1">
@@ -1293,7 +1097,6 @@ let kanbanCols = $derived(
             if (multi) taskStore.toggleTag(tag, true);
             else taskStore.selectTag(tag);
           }}
-          onopencolorpicker={openColorPicker}
           ondrop={handleSidebarDrop}
           ondragover={handleSidebarDragOver}
           ondragleave={handleSidebarDragLeave}
@@ -1337,12 +1140,6 @@ let kanbanCols = $derived(
           {#if taskStore.hasActiveFilters}
             <span class="absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-accent"></span>
           {/if}
-        </button>
-        <button
-          onclick={() => (taskStore.view = taskStore.view === "list" ? "kanban" : "list")}
-          class="flex h-8 w-8 items-center justify-center rounded-lg text-text-muted hover:bg-overlay-light hover:text-text-secondary"
-        >
-          <Icon src={taskStore.view === "list" ? FiColumns : FiList} size="16" />
         </button>
       </div>
     </div>
@@ -1444,13 +1241,6 @@ let kanbanCols = $derived(
           </Popover.Content>
         </Popover.Root>
         <button
-          onclick={() => (taskStore.view = taskStore.view === "list" ? "kanban" : "list")}
-          class="flex h-8 w-8 items-center justify-center rounded-lg text-text-muted hover:bg-overlay-light hover:text-text-secondary"
-          title={taskStore.view === "list" ? "Board view" : "List view"}
-        >
-          <Icon src={taskStore.view === "list" ? FiColumns : FiList} size="16" />
-        </button>
-        <button
           onclick={() => openAdd()}
           class="flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
         >
@@ -1466,7 +1256,7 @@ let kanbanCols = $derived(
         <div class="flex flex-1 items-center justify-center">
           <span class="text-[13px] text-text-muted">Loading...</span>
         </div>
-      {:else if taskStore.view === "list"}
+      {:else}
         <div class="flex-1 overflow-y-auto">
           <!-- Quick add -->
           <div class="border-b border-border px-4 py-2 md:px-5">
@@ -1527,7 +1317,6 @@ let kanbanCols = $derived(
                     onBatchDue={batchSetDue}
                     onBatchPriority={batchSetPriority}
                     onBatchComplete={batchComplete}
-                    onBatchStatus={batchSetStatus}
                     onBatchDelete={batchDelete}
                   >
                     <button
@@ -1571,11 +1360,6 @@ let kanbanCols = $derived(
                           >
                             {task.title}
                           </span>
-                          {#if task.status === "doing"}
-                            <span class="shrink-0 rounded-full bg-accent/12 px-1.5 py-0.5 text-[10px] font-medium text-accent">
-                              In Progress
-                            </span>
-                          {/if}
                         </span>
                         {#if task.description}
                           <span class="truncate text-[12px] text-text-muted">{task.description}</span>
@@ -1589,11 +1373,8 @@ let kanbanCols = $derived(
                           {/if}
                           {#if task.tags && task.tags.length > 0}
                             {#each task.tags as tag}
-                              {@const tc = tagColorStore.get(tag)}
                               {@const tagLabel = tag.includes("::") ? tag.split("::").pop() : tag}
-                              <span class="flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] {tc ? '' : 'bg-overlay-light text-text-muted'}"
-                                style={tc ? `background:${tc}18;color:${tc}` : ""}
-                              >{tagLabel}</span>
+                              <span class="flex items-center gap-1 rounded-full bg-overlay-light px-1.5 py-0.5 text-[10px] text-text-muted">{tagLabel}</span>
                             {/each}
                           {/if}
                         </span>
@@ -1687,11 +1468,6 @@ let kanbanCols = $derived(
                               >
                                 {sub.title}
                               </span>
-                              {#if sub.status === "doing"}
-                                <span class="shrink-0 rounded-full bg-accent/12 px-1 py-0.5 text-[9px] font-medium text-accent">
-                                  In Progress
-                                </span>
-                              {/if}
                             </span>
                             <span class="flex items-center gap-2">
                               {#if sub.due}
@@ -1779,11 +1555,8 @@ let kanbanCols = $derived(
                               {#if task.tags && task.tags.length > 0}
                                 <span class="flex items-center gap-1.5 mt-0.5">
                                   {#each task.tags as tag}
-                                    {@const tc = tagColorStore.get(tag)}
                                     {@const tagLabel = tag.includes("::") ? tag.split("::").pop() : tag}
-                                    <span class="flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] {tc ? '' : 'bg-overlay-light text-text-muted'}"
-                                      style={tc ? `background:${tc}18;color:${tc}` : ""}
-                                    >{tagLabel}</span>
+                                    <span class="flex items-center gap-1 rounded-full bg-overlay-light px-1.5 py-0.5 text-[10px] text-text-muted">{tagLabel}</span>
                                   {/each}
                                 </span>
                               {/if}
@@ -1859,84 +1632,6 @@ let kanbanCols = $derived(
               </div>
             {/if}
           {/if}
-        </div>
-      {:else}
-        <!-- Kanban View -->
-        <div class="flex flex-1 gap-3 overflow-x-auto p-3">
-          {#each kanbanCols as col (col.key)}
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
-            <div
-              class="flex w-64 shrink-0 flex-col rounded-xl border bg-bg-secondary transition-colors duration-100 {dragOverCol === col.key ? 'border-accent bg-accent/5' : 'border-border'}"
-              role="group"
-              aria-label="{col.label} column"
-              ondrop={(e) => handleDrop(e, col.key)}
-              ondragover={(e) => handleDragOver(e, col.key)}
-              ondragleave={(e) => handleDragLeave(e, col.key)}
-            >
-              <div class="flex items-center gap-2 px-3 py-2.5 border-b border-border">
-                <span class="text-[12px] font-semibold {col.color}">{col.label}</span>
-                <span class="flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-overlay-light px-1 text-[10px] text-text-muted">
-                  {taskStore.kanbanColumns[col.key as keyof typeof taskStore.kanbanColumns].length}
-                </span>
-              </div>
-
-              <div class="flex flex-1 flex-col gap-1.5 overflow-y-auto p-1.5">
-                {#each taskStore.kanbanColumns[col.key as keyof typeof taskStore.kanbanColumns] as task (task.id)}
-                  <TaskContextMenu {task} onAddSubtask={openAdd}>
-                    <div
-                      draggable="true"
-                      role="button"
-                      tabindex="0"
-                      ondragstart={(e) => handleDragStart(e, task.id)}
-                      ondragend={handleDragEnd}
-                      ondragover={(e) => handleTaskDragOver(e, task.id)}
-                      ondragleave={(e) => handleTaskDragLeave(e, task.id)}
-                      onclick={() => openDetail(task)}
-                      onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDetail(task); } }}
-                      class="group relative flex cursor-pointer flex-col gap-1.5 rounded-lg border bg-bg p-2.5 outline-none transition-all duration-150 {draggingId === task.id ? 'border-border scale-[0.97] cursor-grabbing opacity-40' : panelOpen && taskStore.selectedId === task.id ? 'border-accent shadow-sm' : 'border-border hover:border-border-light hover:shadow-sm'}"
-                    >
-                      {#if dragOverTaskId === task.id && draggingId !== task.id}
-                        <div class="pointer-events-none absolute inset-x-0 z-10 h-0.5 bg-accent {dragOverBefore ? '-top-1' : '-bottom-1'}"></div>
-                      {/if}
-                      {#if task.priority}
-                        <div class="absolute left-0 top-2 bottom-2 w-[3px] rounded-full {priorityColor(task.priority)}"></div>
-                      {/if}
-                      <div class="flex items-start justify-between gap-1.5">
-                        <span class="text-[12px] leading-snug text-text-primary {task.status === 'done' ? 'line-through text-text-muted' : ''}">{task.title}</span>
-                      </div>
-                      {#if task.description}
-                        <p class="text-[11px] leading-snug text-text-muted line-clamp-2">{task.description}</p>
-                      {/if}
-                      <div class="flex items-center gap-1.5 mt-0.5">
-                        {#if task.due}
-                          <span class="flex items-center gap-0.5 text-[10px] {isOverdue(task.due) && task.status !== 'done' ? 'text-error' : 'text-text-muted'}">
-                            <Icon src={FiCalendar} size="9" />
-                            {formatDate(task.due)}
-                          </span>
-                        {/if}
-                        {#if task.tags && task.tags.length > 0}
-                          {#each task.tags as tag}
-                            {@const tc = tagColorStore.get(tag)}
-                            {@const tagLabel = tag.includes("::") ? tag.split("::").pop() : tag}
-                            <span class="flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px]"
-                              style={tc ? `background:${tc}20;color:${tc}` : ""}
-                              class:bg-overlay-light={!tc}
-                              class:text-text-muted={!tc}
-                            >{tagLabel}</span>
-                          {/each}
-                        {/if}
-                      </div>
-                    </div>
-                  </TaskContextMenu>
-                {/each}
-                {#if taskStore.kanbanColumns[col.key as keyof typeof taskStore.kanbanColumns].length === 0}
-                  <div class="flex items-center justify-center py-8 text-[12px] text-text-muted">
-                    {dragOverCol === col.key ? "Drop here" : "No tasks"}
-                  </div>
-                {/if}
-              </div>
-            </div>
-          {/each}
         </div>
       {/if}
 
@@ -2064,17 +1759,12 @@ let kanbanCols = $derived(
         <span class="px-2 pb-1 pt-4 text-[10px] font-semibold uppercase tracking-widest text-text-muted">Tags</span>
         {#each taskStore.allTags as tag}
           {@const tagLabel = tag.includes("::") ? tag.split("::").pop() : tag}
-          {@const tc = tagColorStore.get(tag)}
           <button
             onclick={() => { taskStore.selectTag(tag); showSidebar = false; }}
             class="flex items-center gap-3 rounded-lg px-3 py-2.5 text-[14px] transition-colors
               {taskStore.filterTags.includes(tag) ? 'bg-accent/10 text-accent' : 'text-text-secondary hover:bg-overlay-light'}"
           >
-            {#if tc}
-              <span class="h-2.5 w-2.5 shrink-0 rounded-full" style="background:{tc}"></span>
-            {:else}
-              <Icon src={FiTag} size="14" className={taskStore.filterTags.includes(tag) ? 'text-accent' : 'text-text-muted'} />
-            {/if}
+            <Icon src={FiTag} size="14" className={taskStore.filterTags.includes(tag) ? 'text-accent' : 'text-text-muted'} />
             <span>{tagLabel}</span>
           </button>
         {/each}
@@ -2152,10 +1842,3 @@ let kanbanCols = $derived(
   </div>
 {/if}
 
-{#if colorPickerTag}
-  <TagColorPicker
-    tag={colorPickerTag}
-    position={colorPickerPos}
-    onclose={() => (colorPickerTag = null)}
-  />
-{/if}

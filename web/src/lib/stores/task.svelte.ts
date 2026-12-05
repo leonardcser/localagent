@@ -22,7 +22,6 @@ export type SmartList =
   | "done";
 
 interface TaskPrefs {
-  view: "list" | "kanban";
   smartList: SmartList;
   filterTags: string[];
   filterPriority: string;
@@ -35,7 +34,6 @@ function loadPrefs(): TaskPrefs {
     if (raw) {
       const parsed = JSON.parse(raw);
       return {
-        view: parsed.view ?? "list",
         smartList: parsed.smartList ?? "all",
         filterTags:
           parsed.filterTags ?? (parsed.filterTag ? [parsed.filterTag] : []),
@@ -47,7 +45,6 @@ function loadPrefs(): TaskPrefs {
     // ignore
   }
   return {
-    view: "list",
     smartList: "all",
     filterTags: [],
     filterPriority: "",
@@ -87,11 +84,10 @@ function createTaskStore() {
   let smartList = $state<SmartList>(initialPrefs.smartList);
   let filterTags = $state<string[]>(initialPrefs.filterTags);
   let filterPriority = $state(initialPrefs.filterPriority);
-  let view = $state<"list" | "kanban">(initialPrefs.view);
   let selectedId = $state(initialPrefs.selectedId);
 
   function persistPrefs() {
-    savePrefs({ view, smartList, filterTags, filterPriority, selectedId });
+    savePrefs({ smartList, filterTags, filterPriority, selectedId });
   }
 
   // When viewing by tags, smartList is ignored. When viewing by smartList, filterTags is empty.
@@ -277,14 +273,6 @@ function createTaskStore() {
     return [...result].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   });
 
-  let kanbanColumns = $derived.by(() => {
-    return {
-      todo: filtered.filter((t) => t.status === "todo"),
-      doing: filtered.filter((t) => t.status === "doing"),
-      done: filtered.filter((t) => t.status === "done"),
-    };
-  });
-
   let childrenMap = $derived.by(() => {
     const map = new Map<string, Task[]>();
     for (const t of tasks) {
@@ -400,13 +388,6 @@ function createTaskStore() {
     return update(id, { order: newOrder } as Partial<Task>);
   }
 
-  async function moveStatus(id: string, status: string) {
-    if (status === "done") {
-      return complete(id);
-    }
-    return update(id, { status } as Partial<Task>);
-  }
-
   async function batchUpdate(ids: string[], patch: Partial<Task>) {
     const result = await batchUpdateTasks(ids, patch);
     if (result?.updated) {
@@ -496,21 +477,11 @@ function createTaskStore() {
       return hasActiveFilters;
     },
     clearFilters,
-    get view() {
-      return view;
-    },
-    set view(v: "list" | "kanban") {
-      view = v;
-      persistPrefs();
-    },
     get allTags() {
       return allTags;
     },
     get filtered() {
       return filtered;
-    },
-    get kanbanColumns() {
-      return kanbanColumns;
     },
     get selectedId() {
       return selectedId;
@@ -538,7 +509,6 @@ function createTaskStore() {
     update,
     complete,
     remove,
-    moveStatus,
     reorder,
     applyEvent,
     batchUpdate,

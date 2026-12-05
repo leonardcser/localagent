@@ -10,13 +10,11 @@ export interface TagNode {
 <script lang="ts">
 import { Icon } from "svelte-icons-pack";
 import { FiChevronRight, FiTag } from "svelte-icons-pack/fi";
-import { tagColorStore } from "#lib/stores/tagColor.svelte.ts";
 
 let {
   tags,
   filterTags,
   ontoggle,
-  onopencolorpicker,
   ondrop,
   ondragover,
   ondragleave,
@@ -25,7 +23,6 @@ let {
   tags: string[];
   filterTags: string[];
   ontoggle: (tag: string, multi: boolean) => void;
-  onopencolorpicker: (e: MouseEvent, tag: string) => void;
   ondrop?: (e: DragEvent, tag: string) => void;
   ondragover?: (e: DragEvent, tag: string) => void;
   ondragleave?: (e: DragEvent, tag: string) => void;
@@ -70,7 +67,6 @@ function toggleGroup(path: string) {
 {#snippet renderNodes(nodes: TagNode[], depth: number)}
 	{#each nodes as node}
 		{@const active = isActive(node)}
-		{@const tc = node.fullTag ? tagColorStore.get(node.fullTag) : null}
 		{@const hasChildren = node.children.length > 0}
 		{@const expanded = expandedGroups.has(node.path)}
 		{@const isDragTarget = node.fullTag && dropTarget === node.fullTag}
@@ -99,12 +95,6 @@ function toggleGroup(path: string) {
 					class="flex flex-1 items-center gap-2.5 py-1.5 text-[13px] transition-colors
             {active ? 'text-accent' : 'text-text-secondary hover:text-text-primary'}"
 				>
-					{#if tc}
-						<span
-							class="h-2.5 w-2.5 shrink-0 rounded-full"
-							style="background:{tc}"
-						></span>
-					{/if}
 					<span>{node.label}</span>
 				</button>
 			{:else}
@@ -118,12 +108,7 @@ function toggleGroup(path: string) {
             {active ? 'text-accent' : 'text-text-secondary hover:text-text-primary'}"
 					style="padding-left:{10 + depth * 14}px"
 				>
-					{#if tc}
-						<span
-							class="h-2.5 w-2.5 shrink-0 rounded-full"
-							style="background:{tc}"
-						></span>
-					{:else if hasChildren}
+					{#if hasChildren}
 						<Icon
 							src={FiChevronRight}
 							size="13"
@@ -139,20 +124,6 @@ function toggleGroup(path: string) {
 						/>
 					{/if}
 					<span>{node.label}</span>
-				</button>
-			{/if}
-			{#if node.fullTag}
-				<button
-					onclick={(e) => onopencolorpicker(e, node.fullTag!)}
-					class="mr-1 flex h-5 w-5 items-center justify-center rounded opacity-0 transition-opacity group-hover:opacity-100 hover:bg-overlay-light"
-					title="Set color"
-				>
-					<span
-						class="h-2 w-2 rounded-full {tc
-							? ''
-							: 'border border-text-muted/40'}"
-						style={tc ? `background:${tc}` : ""}
-					></span>
 				</button>
 			{/if}
 		</div>

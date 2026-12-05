@@ -10,8 +10,6 @@ import {
   uploadFile,
 } from "#lib/api.ts";
 import { taskStore } from "#lib/stores/task.svelte.ts";
-import { blockStore } from "#lib/stores/block.svelte.ts";
-import { linkStore } from "#lib/stores/link.svelte.ts";
 import { nowTimestamp } from "#lib/utils.ts";
 
 export type TimelineItem =
@@ -121,12 +119,6 @@ function createChat() {
       },
       (action, task) => {
         taskStore.applyEvent(action, task);
-      },
-      (action, block) => {
-        blockStore.applyEvent(action, block);
-      },
-      (action, link) => {
-        linkStore.applyEvent(action, link);
       },
     );
   }
