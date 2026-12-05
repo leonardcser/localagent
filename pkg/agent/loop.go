@@ -45,7 +45,6 @@ type AgentLoop struct {
 	running        atomic.Bool
 	mu             sync.Mutex // Serializes runAgentLoop to prevent races on shared tool state
 	summarizing    sync.Map   // Tracks which sessions are currently being summarized
-	stopCleanup    chan struct{}
 	database       *sql.DB
 	todoService    *todo.TodoService
 }
@@ -128,7 +127,6 @@ func createToolRegistry(workspace string, cfg *config.Config, msgBus *bus.Messag
 func NewAgentLoop(cfg *config.Config, msgBus *bus.MessageBus, provider providers.LLMProvider) *AgentLoop {
 	workspace := cfg.WorkspacePath()
 	os.MkdirAll(workspace, 0755)
-	os.MkdirAll(filepath.Join(workspace, "media"), 0755)
 
 	// Open SQLite database and migrate
 	dbPath := filepath.Join(workspace, "localagent.db")
@@ -168,22 +166,6 @@ func NewAgentLoop(cfg *config.Config, msgBus *bus.MessageBus, provider providers
 		contextBuilder.SetSTTService(cfg.Tools.STT.URL, cfg.Tools.STT.ResolveAPIKey())
 	}
 
-	stopCleanup := make(chan struct{})
-	mediaDir := filepath.Join(workspace, "media")
-
-	go func() {
-		ticker := time.NewTicker(5 * time.Minute)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-stopCleanup:
-				return
-			case <-ticker.C:
-				utils.CleanOldMedia(mediaDir, 10*time.Minute)
-			}
-		}
-	}()
-
 	return &AgentLoop{
 		bus:            msgBus,
 		provider:       provider,
@@ -197,7 +179,6 @@ func NewAgentLoop(cfg *config.Config, msgBus *bus.MessageBus, provider providers
 		tools:          toolsRegistry,
 		activity:       activity.NopEmitter{},
 		summarizing:    sync.Map{},
-		stopCleanup:    stopCleanup,
 		database:       database,
 		todoService:    todoService,
 	}
@@ -256,11 +237,6 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 
 func (al *AgentLoop) Stop() {
 	al.running.Store(false)
-	select {
-	case <-al.stopCleanup:
-	default:
-		close(al.stopCleanup)
-	}
 	if al.database != nil {
 		al.database.Close()
 	}

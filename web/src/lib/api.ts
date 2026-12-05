@@ -280,8 +280,9 @@ export async function uploadFile(
   if (type) form.append("type", type);
   try {
     const res = await fetch("/api/upload", { method: "POST", body: form });
+    if (!res.ok) return null;
     const data = await res.json();
-    return data.path;
+    return data.name;
   } catch {
     return null;
   }

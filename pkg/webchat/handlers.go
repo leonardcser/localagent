@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,7 +27,8 @@ type sendMessageRequest struct {
 }
 
 type uploadResponse struct {
-	Path string `json:"path"`
+	Name string `json:"name"`
+	URL  string `json:"url"`
 }
 
 type historyResponse struct {
@@ -83,7 +85,16 @@ func (s *Server) handleSendMessage(c *echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "empty message"})
 	}
 
-	s.channel.HandleIncoming(req.Content, req.Media, nil)
+	paths := make([]string, 0, len(req.Media))
+	for _, name := range req.Media {
+		path, ok := s.mediaPath(name)
+		if !ok {
+			return c.JSON(http.StatusBadRequest, map[string]string{"error": "unknown media: " + name})
+		}
+		paths = append(paths, path)
+	}
+
+	s.channel.HandleIncoming(req.Content, paths, nil)
 	return c.JSON(http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -93,56 +104,34 @@ func (s *Server) handleUpload(c *echo.Context) error {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "no file provided"})
 	}
 
-	mediaDir := s.mediaDir
-	if err := os.MkdirAll(mediaDir, 0700); err != nil {
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to create media directory"})
-	}
-
-	utils.CleanOldMedia(mediaDir, 10*time.Minute)
-
-	safeName := utils.SanitizeFilename(file.Filename)
-	localPath := filepath.Join(mediaDir, safeName)
-
-	if _, err := os.Stat(localPath); err == nil {
-		ext := filepath.Ext(safeName)
-		base := strings.TrimSuffix(safeName, ext)
-		for i := 1; ; i++ {
-			candidate := filepath.Join(mediaDir, fmt.Sprintf("%s_%d%s", base, i, ext))
-			if _, err := os.Stat(candidate); os.IsNotExist(err) {
-				localPath = candidate
-				break
-			}
-		}
-	}
-
-	src, err := file.Open()
+	name, err := s.saveUpload(file)
 	if err != nil {
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to open uploaded file"})
-	}
-	defer src.Close()
-
-	dst, err := os.Create(localPath)
-	if err != nil {
+		logger.Error("webchat upload failed: %v", err)
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to save file"})
 	}
-	defer dst.Close()
 
-	if _, err := io.Copy(dst, src); err != nil {
-		os.Remove(localPath)
-		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to write file"})
-	}
+	logger.Info("webchat file uploaded: %s", name)
+	return c.JSON(http.StatusCreated, uploadResponse{Name: name, URL: mediaURL(name)})
+}
 
-	logger.Info("webchat file uploaded: %s", localPath)
-	return c.JSON(http.StatusOK, uploadResponse{Path: localPath})
+func mediaURL(name string) string {
+	return "/api/media/" + url.PathEscape(name)
 }
 
 func (s *Server) handleMedia(c *echo.Context) error {
-	name := c.Param("filename")
-	if name == "" || strings.Contains(name, "/") || strings.Contains(name, "..") {
+	path, ok := s.mediaPath(c.Param("filename"))
+	if !ok {
 		return echo.ErrNotFound
 	}
-	filePath := filepath.Join(s.mediaDir, name)
-	return c.File(filePath)
+	sandbox(c)
+	return c.File(path)
+}
+
+// sandbox stops user-supplied files from running as pages in the app origin.
+func sandbox(c *echo.Context) {
+	h := c.Response().Header()
+	h.Set("Content-Security-Policy", "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox")
+	h.Set("X-Content-Type-Options", "nosniff")
 }
 
 func (s *Server) handleTranscribe(c *echo.Context) error {
@@ -161,7 +150,7 @@ func (s *Server) handleTranscribe(c *echo.Context) error {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to create temp directory"})
 	}
 
-	tmpFile, err := os.CreateTemp(tmpDir, "transcribe-*"+filepath.Ext(file.Filename))
+	tmpFile, err := os.CreateTemp(tmpDir, "transcribe-*"+filepath.Ext(safeFilename(file.Filename)))
 	if err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "failed to create temp file"})
 	}
@@ -215,7 +204,7 @@ func (s *Server) handleHistory(c *echo.Context) error {
 					Type:      "message",
 					Role:      msg.Role,
 					Content:   msg.Content,
-					Media:     entry.Media,
+					Media:     mediaNames(entry.Media),
 					Timestamp: entry.Timestamp.Format(time.RFC3339),
 				})
 			}
@@ -235,6 +224,18 @@ func (s *Server) handleHistory(c *echo.Context) error {
 		Summary: summary,
 		Items:   items,
 	})
+}
+
+// mediaNames strips stored media paths down to the upload names the API uses.
+func mediaNames(paths []string) []string {
+	if len(paths) == 0 {
+		return nil
+	}
+	names := make([]string, len(paths))
+	for i, p := range paths {
+		names[i] = filepath.Base(p)
+	}
+	return names
 }
 
 func (s *Server) handleSSE(c *echo.Context) error {
