@@ -2,17 +2,10 @@ import { createHighlighterCore, type HighlighterCore } from "shiki/core";
 import { createOnigurumaEngine } from "shiki/engine/oniguruma";
 import onigWasmUrl from "shiki/onig.wasm?url";
 
-let highlighter: HighlighterCore | null = null;
-let initPromise: Promise<HighlighterCore> | null = null;
+let highlighter: Promise<HighlighterCore> | null = null;
 
-const THEME_DARK = "vitesse-dark";
-const THEME_LIGHT = "vitesse-light";
-
-function getHighlighter(): Promise<HighlighterCore> {
-  if (highlighter) return Promise.resolve(highlighter);
-  if (initPromise) return initPromise;
-
-  initPromise = createHighlighterCore({
+function load(): Promise<HighlighterCore> {
+  highlighter ??= createHighlighterCore({
     themes: [
       import("shiki/themes/vitesse-dark.mjs"),
       import("shiki/themes/vitesse-light.mjs"),
@@ -32,22 +25,17 @@ function getHighlighter(): Promise<HighlighterCore> {
       import("shiki/langs/markdown.mjs"),
     ],
     engine: createOnigurumaEngine(fetch(onigWasmUrl)),
-  }).then((h) => {
-    highlighter = h;
-    return h;
   });
-
-  return initPromise;
+  return highlighter;
 }
 
-export async function highlightCode(
-  code: string,
-  lang?: string,
-): Promise<string> {
-  const h = await getHighlighter();
-  const resolvedLang =
-    lang && h.getLoadedLanguages().includes(lang) ? lang : "text";
-  const isLight = document.documentElement.classList.contains("light");
-  const theme = isLight ? THEME_LIGHT : THEME_DARK;
-  return h.codeToHtml(code, { lang: resolvedLang, theme });
+/** Highlights with both themes; CSS picks the one matching the color mode. */
+export async function highlight(code: string, lang: string): Promise<string> {
+  const h = await load();
+  const known = h.getLoadedLanguages().includes(lang) ? lang : "text";
+  return h.codeToHtml(code, {
+    lang: known,
+    themes: { dark: "vitesse-dark", light: "vitesse-light" },
+    defaultColor: false,
+  });
 }

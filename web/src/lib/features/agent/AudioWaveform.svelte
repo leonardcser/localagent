@@ -78,6 +78,7 @@ function draw(time: number) {
   }
 
   ctx.clearRect(0, 0, w, h);
+  const color = getComputedStyle(canvas).color;
 
   const barCount = Math.min(samples.length, maxBars);
 
@@ -89,7 +90,8 @@ function draw(time: number) {
       const pulse = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(phase + i * 0.3));
       const barH = Math.max(2, base * pulse * (h * 0.85));
       const y = (h - barH) / 2;
-      ctx.fillStyle = "rgba(255, 255, 255, 0.4)";
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.45;
       ctx.beginPath();
       ctx.roundRect(x, y, BAR_WIDTH, barH, 1);
       ctx.fill();
@@ -100,7 +102,8 @@ function draw(time: number) {
       const vol = samples[samples.length - barCount + i] || 0;
       const barH = Math.max(2, vol * (h * 0.85));
       const y = (h - barH) / 2;
-      ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 1;
       ctx.beginPath();
       ctx.roundRect(x, y, BAR_WIDTH, barH, 1);
       ctx.fill();
@@ -132,4 +135,4 @@ onDestroy(() => {
 });
 </script>
 
-<canvas bind:this={canvas} class="h-full w-full"></canvas>
+<canvas bind:this={canvas} class="h-full w-full text-fg-muted"></canvas>
