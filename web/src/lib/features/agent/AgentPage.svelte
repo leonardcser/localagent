@@ -1,4 +1,5 @@
 <script lang="ts">
+import { voice } from "#lib/features/voice/voice.svelte.ts";
 import ArrowDown from "@lucide/svelte/icons/arrow-down";
 import MessageCircle from "@lucide/svelte/icons/message-circle";
 import Upload from "@lucide/svelte/icons/upload";
@@ -173,7 +174,7 @@ function ondrop(e: DragEvent) {
             />
           </div>
         {/if}
-        <Composer />
+        <Composer onVoice={() => voice.start()} />
       </div>
     {/snippet}
   </Page>

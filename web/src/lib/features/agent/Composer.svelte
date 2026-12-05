@@ -7,7 +7,6 @@ import Paperclip from "@lucide/svelte/icons/paperclip";
 import Plus from "@lucide/svelte/icons/plus";
 import Square from "@lucide/svelte/icons/square";
 import X from "@lucide/svelte/icons/x";
-import { voice } from "#lib/features/voice/voice.svelte.ts";
 import { chat } from "#lib/stores/chat.svelte.ts";
 import { dictation } from "#lib/stores/dictation.svelte.ts";
 import IconButton from "#lib/ui/IconButton.svelte";
@@ -16,6 +15,9 @@ import MenuItem from "#lib/ui/MenuItem.svelte";
 import Spinner from "#lib/ui/Spinner.svelte";
 import Textarea from "#lib/ui/Textarea.svelte";
 import AudioWaveform from "./AudioWaveform.svelte";
+
+/** Starts voice mode. The composer only offers the entry point. */
+let { onVoice }: { onVoice?: () => void } = $props();
 
 let textarea = $state<HTMLTextAreaElement>();
 let fileInput = $state<HTMLInputElement>();
@@ -74,7 +76,9 @@ function onpaste(e: ClipboardEvent) {
           <IconButton {...props} icon={Plus} label="Add" />
         {/snippet}
         <MenuItem icon={Paperclip} label="Attach files" onSelect={() => fileInput?.click()} />
-        <MenuItem icon={Headphones} label="Voice mode" onSelect={() => voice.start()} />
+        {#if onVoice}
+          <MenuItem icon={Headphones} label="Voice mode" onSelect={onVoice} />
+        {/if}
       </Menu>
 
       {#if dictation.state === "idle"}
