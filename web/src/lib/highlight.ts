@@ -1,32 +1,37 @@
-import { createHighlighter, type Highlighter } from "shiki";
+import { createHighlighterCore, type HighlighterCore } from "shiki/core";
+import { createOnigurumaEngine } from "shiki/engine/oniguruma";
+import onigWasmUrl from "shiki/onig.wasm?url";
 
-let highlighter: Highlighter | null = null;
-let initPromise: Promise<Highlighter> | null = null;
+let highlighter: HighlighterCore | null = null;
+let initPromise: Promise<HighlighterCore> | null = null;
 
 const THEME_DARK = "vitesse-dark";
 const THEME_LIGHT = "vitesse-light";
-const LANGS = [
-  "javascript",
-  "typescript",
-  "python",
-  "go",
-  "bash",
-  "json",
-  "html",
-  "css",
-  "yaml",
-  "sql",
-  "rust",
-  "markdown",
-];
 
-function getHighlighter(): Promise<Highlighter> {
+function getHighlighter(): Promise<HighlighterCore> {
   if (highlighter) return Promise.resolve(highlighter);
   if (initPromise) return initPromise;
 
-  initPromise = createHighlighter({
-    themes: [THEME_DARK, THEME_LIGHT],
-    langs: LANGS,
+  initPromise = createHighlighterCore({
+    themes: [
+      import("shiki/themes/vitesse-dark.mjs"),
+      import("shiki/themes/vitesse-light.mjs"),
+    ],
+    langs: [
+      import("shiki/langs/javascript.mjs"),
+      import("shiki/langs/typescript.mjs"),
+      import("shiki/langs/python.mjs"),
+      import("shiki/langs/go.mjs"),
+      import("shiki/langs/bash.mjs"),
+      import("shiki/langs/json.mjs"),
+      import("shiki/langs/html.mjs"),
+      import("shiki/langs/css.mjs"),
+      import("shiki/langs/yaml.mjs"),
+      import("shiki/langs/sql.mjs"),
+      import("shiki/langs/rust.mjs"),
+      import("shiki/langs/markdown.mjs"),
+    ],
+    engine: createOnigurumaEngine(fetch(onigWasmUrl)),
   }).then((h) => {
     highlighter = h;
     return h;
