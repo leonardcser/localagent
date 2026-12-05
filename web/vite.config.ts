@@ -16,4 +16,13 @@ export default defineConfig({
       serviceWorker: { register: false },
     }),
   ],
+  // `bun run dev` talks to a running gateway (default: the local webchat port).
+  server: {
+    proxy: {
+      "/api": {
+        target: process.env.LOCALAGENT_URL ?? "http://127.0.0.1:18791",
+        ws: true,
+      },
+    },
+  },
 });
