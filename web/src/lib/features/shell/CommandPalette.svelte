@@ -1,6 +1,5 @@
 <script lang="ts">
 import Bell from "@lucide/svelte/icons/bell";
-import CircleCheck from "@lucide/svelte/icons/circle-check";
 import Circle from "@lucide/svelte/icons/circle";
 import Hash from "@lucide/svelte/icons/hash";
 import Headphones from "@lucide/svelte/icons/headphones";
@@ -46,8 +45,7 @@ let matches = $derived.by(() => {
   const q = query.trim().toLowerCase();
   if (q.length < 2) return [];
   return tasks.all
-    .filter((t) => t.title.toLowerCase().includes(q))
-    .sort((a, b) => Number(a.status === "done") - Number(b.status === "done"))
+    .filter((t) => t.status !== "done" && t.title.toLowerCase().includes(q))
     .slice(0, 6);
 });
 
@@ -90,7 +88,7 @@ const headingClass = "px-3 pt-3 pb-1 text-sm font-medium text-fg-subtle";
                 <Command.GroupItems>
                   {#each matches as t (t.id)}
                     {@render item(
-                      t.status === "done" ? CircleCheck : Circle,
+                      Circle,
                       t.title,
                       () => run(() => goto(`/anytime?select=${encodeURIComponent(t.id)}`)),
                       { value: `task-${t.id}`, keywords: [t.title] },
