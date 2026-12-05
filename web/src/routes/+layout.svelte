@@ -1,165 +1,104 @@
 <script lang="ts">
 import "../app.css";
+import { Tooltip } from "bits-ui";
+import { ModeWatcher } from "mode-watcher";
 import { onMount } from "svelte";
-import { page } from "$app/state";
-import { Icon } from "svelte-icons-pack";
-import {
-  FiMessageCircle,
-  FiCheckSquare,
-  FiImage,
-  FiCalendar,
-  FiLink,
-  FiMenu,
-  FiBell,
-  FiBellOff,
-  FiSun,
-  FiMoon,
-} from "svelte-icons-pack/fi";
-import { ModeWatcher, toggleMode, mode } from "mode-watcher";
-import { push } from "#lib/stores/push.svelte.ts";
-import { session } from "#lib/stores/session.svelte.ts";
+import { localDay } from "#lib/domain/dates.ts";
+import CommandPalette from "#lib/features/shell/CommandPalette.svelte";
+import SessionNotice from "#lib/features/shell/SessionNotice.svelte";
+import ShortcutsDialog from "#lib/features/shell/ShortcutsDialog.svelte";
+import Sidebar from "#lib/features/shell/Sidebar.svelte";
+import TabBar from "#lib/features/shell/TabBar.svelte";
+import { installShortcuts } from "#lib/features/shell/shortcuts.svelte.ts";
+import VoiceOverlay from "#lib/features/voice/VoiceOverlay.svelte";
+import { voice } from "#lib/features/voice/voice.svelte.ts";
 import { registerServiceWorker } from "#lib/serviceWorker.ts";
-import SessionNotice from "#lib/components/SessionNotice.svelte";
+import { chat } from "#lib/stores/chat.svelte.ts";
+import { live } from "#lib/stores/live.svelte.ts";
+import { session } from "#lib/stores/session.svelte.ts";
+import { tasks } from "#lib/stores/tasks.svelte.ts";
+import Toaster from "#lib/ui/Toaster.svelte";
 
 let { children } = $props();
 
-let menuOpen = $state(false);
+let ready = $derived(session.status === "ok");
 
 $effect(() => {
-  if (session.status !== "checking") {
+  if (session.status !== "checking")
     document.getElementById("app-loader")?.remove();
+});
+
+// Data and the live connection start once the session is known to be valid,
+// and stay up across page changes.
+$effect(() => {
+  if (!ready) return;
+  void tasks.load();
+  void chat.load();
+  return live.start();
+});
+
+// Show "Reconnecting" only for drops that last, not for instant retries.
+let offline = $state(false);
+$effect(() => {
+  if (live.online) {
+    offline = false;
+    return;
   }
+  const t = setTimeout(() => (offline = true), 4000);
+  return () => clearTimeout(t);
 });
 
 onMount(() => {
   const stopSession = session.start();
+  const stopShortcuts = installShortcuts();
   registerServiceWorker();
-
-  function preventZoom(e: TouchEvent) {
-    if (e.touches.length > 1) e.preventDefault();
-  }
-  function preventGesture(e: Event) {
-    e.preventDefault();
-  }
-  document.addEventListener("touchmove", preventZoom, { passive: false });
-  document.addEventListener("gesturestart", preventGesture, { passive: false });
-  document.addEventListener("gesturechange", preventGesture, {
-    passive: false,
-  });
+  // Keep "today" right across midnight and after the phone wakes up.
+  const tick = () => {
+    const day = localDay();
+    if (tasks.today !== day) tasks.today = day;
+  };
+  const timer = setInterval(tick, 60_000);
+  document.addEventListener("visibilitychange", tick);
   return () => {
     stopSession();
-    document.removeEventListener("touchmove", preventZoom);
-    document.removeEventListener("gesturestart", preventGesture);
-    document.removeEventListener("gesturechange", preventGesture);
+    stopShortcuts();
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", tick);
   };
 });
-
-const navItems = [
-  { href: "/", icon: FiMessageCircle, label: "Chat" },
-  { href: "/tasks", icon: FiCheckSquare, label: "Tasks" },
-  { href: "/calendar", icon: FiCalendar, label: "Calendar" },
-  { href: "/links", icon: FiLink, label: "Links" },
-  { href: "/images", icon: FiImage, label: "Images" },
-];
-
-function isActive(href: string): boolean {
-  if (href === "/") return page.url.pathname === "/";
-  return page.url.pathname.startsWith(href);
-}
 </script>
 
 <ModeWatcher darkClassNames={["dark"]} lightClassNames={["light"]} />
-{#if session.status === "signed-out" || session.status === "unreachable"}
-  <SessionNotice />
-{:else if session.status === "ok"}
-  <div class="fixed inset-0 flex flex-col md:flex-row">
-    <!-- Mobile top bar -->
-    <header
-      class="z-30 flex shrink-0 items-center border-b border-border bg-chrome backdrop-blur-md md:hidden"
-      style="padding-top: env(safe-area-inset-top, 0px)"
-    >
-      <button
-        class="flex h-10 w-10 items-center justify-center text-text-secondary"
-        onclick={() => (menuOpen = !menuOpen)}
-      >
-        <Icon src={FiMenu} size="20" />
-      </button>
-    </header>
+<Tooltip.Provider delayDuration={600} skipDelayDuration={300}>
+  {#if session.status === "signed-out" || session.status === "unreachable"}
+    <SessionNotice />
+  {:else if ready}
+    <div class="fixed inset-0 flex pl-safe pr-safe">
+      <div class="max-md:hidden">
+        <Sidebar />
+      </div>
+      <div class="flex min-w-0 flex-1 flex-col">
+        <main class="relative min-h-0 flex-1 max-md:pt-safe">
+          {@render children()}
+        </main>
+        <div class="md:hidden">
+          <TabBar />
+        </div>
+      </div>
+    </div>
 
-    <!-- Mobile backdrop -->
-    {#if menuOpen}
-      <button
-        class="fixed inset-0 z-10 bg-black/40 backdrop-blur-sm transition-opacity md:hidden"
-        onclick={() => (menuOpen = false)}
-        tabindex="-1"
-        aria-label="Close menu"
-      ></button>
+    {#if offline}
+      <div
+        role="status"
+        class="fixed top-[calc(env(safe-area-inset-top)+8px)] left-1/2 z-40 -translate-x-1/2 rounded-full bg-raised px-3 py-1 text-sm text-fg-muted shadow-float animate-[fade-in_200ms]"
+      >
+        Reconnecting…
+      </div>
     {/if}
 
-    <!-- Sidebar nav -->
-    <nav
-      class="fixed left-0 top-[calc(env(safe-area-inset-top,0px)+2.5rem)] z-20 flex h-[calc(100%-env(safe-area-inset-top,0px)-2.5rem)] w-48 flex-col border-r border-border bg-bg-secondary transition-transform duration-200
-        {menuOpen ? 'translate-x-0' : '-translate-x-full'}
-        md:relative md:top-0 md:h-full md:w-12 md:translate-x-0"
-    >
-      <div class="flex flex-col gap-1 p-1.5 md:pt-[max(env(safe-area-inset-top,0px),6px)]">
-        {#each navItems as item}
-          <a
-            href={item.href}
-            onclick={() => (menuOpen = false)}
-            class="flex items-center rounded-md py-2 text-[13px] transition-colors duration-100
-              gap-2.5 px-2.5 md:justify-center md:gap-0 md:px-0
-              {isActive(item.href)
-              ? 'bg-overlay-medium text-text-primary'
-              : 'text-text-secondary hover:bg-overlay-light hover:text-text-primary'}"
-            title={item.label}
-          >
-            <Icon src={item.icon} size="18" className="shrink-0" />
-            <span class="truncate md:hidden">{item.label}</span>
-          </a>
-        {/each}
-      </div>
-      <div class="mt-auto flex flex-col gap-1 p-1.5 pb-[max(env(safe-area-inset-bottom,0px),6px)]">
-        <button
-          onclick={toggleMode}
-          class="flex w-full items-center rounded-md py-2 text-text-muted transition-colors duration-100 hover:bg-overlay-light hover:text-text-secondary
-            gap-2.5 px-2.5 md:justify-center md:gap-0 md:px-0"
-          title={mode.current === "light" ? "Switch to dark mode" : "Switch to light mode"}
-        >
-          <Icon
-            src={mode.current === "light" ? FiMoon : FiSun}
-            size="16"
-            className="shrink-0"
-          />
-          <span class="truncate text-[12px] md:hidden">
-            {mode.current === "light" ? "Dark mode" : "Light mode"}
-          </span>
-        </button>
-        {#if push.supported}
-          <button
-            onclick={() => push.subscribe()}
-            class="flex w-full items-center rounded-md py-2 text-text-muted transition-colors duration-100 hover:bg-overlay-light hover:text-text-secondary
-              gap-2.5 px-2.5 md:justify-center md:gap-0 md:px-0"
-            title={push.permission === "granted"
-              ? "Notifications enabled"
-              : "Enable notifications"}
-          >
-            <Icon
-              src={push.permission === "granted" ? FiBell : FiBellOff}
-              size="16"
-              className="shrink-0 {push.permission === 'granted' ? 'text-success' : ''}"
-            />
-            <span class="truncate text-[12px] md:hidden">
-              {push.permission === "granted"
-                ? "Notifications on"
-                : "Enable notifications"}
-            </span>
-          </button>
-        {/if}
-      </div>
-    </nav>
-    <main class="flex-1 overflow-hidden md:pt-[env(safe-area-inset-top,0px)]">
-      {@render children()}
-    </main>
-  </div>
-{/if}
+    <CommandPalette />
+    <ShortcutsDialog />
+    <Toaster class="bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] md:bottom-6" />
+    {#if voice.active}<VoiceOverlay />{/if}
+  {/if}
+</Tooltip.Provider>
