@@ -80,6 +80,20 @@
   --shadow-elevated: 0 2px 8px rgba(0, 0, 0, 0.1);
 }
 
+/* Safe-area insets (notch, home indicator) for the standalone home screen app. */
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@utility pl-safe {
+  padding-left: env(safe-area-inset-left, 0px);
+}
+@utility pr-safe {
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
 html {
   background: var(--color-bg);
   color: var(--color-text-primary);
