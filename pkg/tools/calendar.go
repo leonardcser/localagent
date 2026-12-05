@@ -415,7 +415,7 @@ func (t *CalendarTool) createEvent(ctx context.Context, client *caldav.Client, a
 	calData.Children = append(calData.Children, event.Component)
 
 	eventPath := cal.Path + uid + ".ics"
-	_, err = client.PutCalendarObject(ctx, eventPath, calData)
+	_, err = client.PutCalendarObject(ctx, eventPath, calData, nil)
 	if err != nil {
 		return ErrorResult(fmt.Sprintf("failed to create event: %v", err))
 	}
@@ -504,7 +504,7 @@ func (t *CalendarTool) updateEvent(ctx context.Context, client *caldav.Client, a
 	calData.Props.SetText(ical.PropProductID, "-//localagent//EN")
 	calData.Children = append(calData.Children, event.Component)
 
-	_, err = client.PutCalendarObject(ctx, eventPath, calData)
+	_, err = client.PutCalendarObject(ctx, eventPath, calData, nil)
 	if err != nil {
 		return ErrorResult(fmt.Sprintf("failed to update event: %v", err))
 	}
@@ -519,7 +519,7 @@ func (t *CalendarTool) deleteEvent(ctx context.Context, client *caldav.Client, a
 		return ErrorResult("event_path is required for delete_event")
 	}
 
-	if err := client.RemoveAll(ctx, eventPath); err != nil {
+	if err := client.RemoveAll(ctx, eventPath, nil); err != nil {
 		return ErrorResult(fmt.Sprintf("failed to delete event: %v", err))
 	}
 
