@@ -2,6 +2,7 @@ package channels
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 
@@ -50,20 +51,20 @@ func (m *Manager) StartAll(ctx context.Context) error {
 
 	logger.Info("starting all channels")
 
-	dispatchCtx, cancel := context.WithCancel(ctx)
-	m.dispatchTask = &asyncTask{cancel: cancel}
-
-	go m.dispatchOutbound(dispatchCtx)
-
+	var errs []error
 	for name, channel := range m.channels {
 		logger.Info("starting channel: %s", name)
 		if err := channel.Start(ctx); err != nil {
-			logger.Error("failed to start channel %s: %v", name, err)
+			errs = append(errs, fmt.Errorf("channel %s: %w", name, err))
 		}
 	}
 
+	dispatchCtx, cancel := context.WithCancel(ctx)
+	m.dispatchTask = &asyncTask{cancel: cancel}
+	go m.dispatchOutbound(dispatchCtx)
+
 	logger.Info("all channels started")
-	return nil
+	return errors.Join(errs...)
 }
 
 func (m *Manager) StopAll(ctx context.Context) error {

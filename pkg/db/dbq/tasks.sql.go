@@ -215,3 +215,42 @@ func (q *Queries) MaxTaskOrder(ctx context.Context) (float64, error) {
 	err := row.Scan(&column_1)
 	return column_1, err
 }
+
+const updateTask = `-- name: UpdateTask :exec
+UPDATE tasks SET title = ?, description = ?, status = ?, priority = ?, due = ?, recurrence = ?, tags = ?, reminders = ?, parent_id = ?, sort_order = ?, updated_at_ms = ?, done_at_ms = ? WHERE id = ?
+`
+
+type UpdateTaskParams struct {
+	Title       string        `json:"title"`
+	Description string        `json:"description"`
+	Status      string        `json:"status"`
+	Priority    string        `json:"priority"`
+	Due         string        `json:"due"`
+	Recurrence  string        `json:"recurrence"`
+	Tags        string        `json:"tags"`
+	Reminders   string        `json:"reminders"`
+	ParentID    string        `json:"parentId"`
+	SortOrder   float64       `json:"sortOrder"`
+	UpdatedAtMs int64         `json:"updatedAtMs"`
+	DoneAtMs    sql.NullInt64 `json:"doneAtMs"`
+	ID          string        `json:"id"`
+}
+
+func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) error {
+	_, err := q.db.ExecContext(ctx, updateTask,
+		arg.Title,
+		arg.Description,
+		arg.Status,
+		arg.Priority,
+		arg.Due,
+		arg.Recurrence,
+		arg.Tags,
+		arg.Reminders,
+		arg.ParentID,
+		arg.SortOrder,
+		arg.UpdatedAtMs,
+		arg.DoneAtMs,
+		arg.ID,
+	)
+	return err
+}

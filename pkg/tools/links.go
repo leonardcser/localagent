@@ -100,8 +100,8 @@ func (t *RemoveLinkTool) Execute(_ context.Context, args map[string]any) *ToolRe
 	if !ok || id == "" {
 		return ErrorResult("'id' is required")
 	}
-	if t.service.RemoveLink(id) {
-		return SilentResult(fmt.Sprintf("Link removed: %s", id))
+	if err := t.service.RemoveLink(id); err != nil {
+		return ErrorResult(err.Error())
 	}
-	return ErrorResult(fmt.Sprintf("link %s not found", id))
+	return SilentResult(fmt.Sprintf("Link removed: %s", id))
 }

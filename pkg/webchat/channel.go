@@ -3,6 +3,8 @@ package webchat
 import (
 	"context"
 	"fmt"
+	"net"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -15,6 +17,9 @@ import (
 	"localagent/pkg/session"
 	"localagent/pkg/todo"
 )
+
+// webSessionKey is the single conversation the web UI shows.
+const webSessionKey = "web:default"
 
 type OutgoingEvent struct {
 	Type       string        `json:"type"`
@@ -77,7 +82,7 @@ func NewWebChatChannel(cfg *config.WebChatConfig, msgBus *bus.MessageBus, dataDi
 
 func (ch *WebChatChannel) GetPushManager() *PushManager {
 	if ch.server != nil {
-		return ch.server.GetPushManager()
+		return ch.server.pushManager
 	}
 	return nil
 }
@@ -91,26 +96,20 @@ func (ch *WebChatChannel) SetTodoService(ts *todo.TodoService) {
 }
 
 func (ch *WebChatChannel) Start(ctx context.Context) error {
-	addr := fmt.Sprintf("%s:%d", ch.config.Host, ch.config.Port)
-	ch.server = NewServer(addr, ch)
-	go func() {
-		logger.Info("webchat server starting on %s", addr)
-		if err := ch.server.Start(); err != nil {
-			logger.Error("webchat server error: %v", err)
-		}
-	}()
+	addr := net.JoinHostPort(ch.config.Host, strconv.Itoa(ch.config.Port))
+	server := NewServer(ch)
+	if err := server.Start(addr); err != nil {
+		server.Stop(ctx)
+		return fmt.Errorf("webchat listen on %s: %w", addr, err)
+	}
+	ch.server = server
+	logger.Info("webchat server listening on %s", addr)
 	ch.SetRunning(true)
 	return nil
 }
 
 func (ch *WebChatChannel) Stop(ctx context.Context) error {
 	ch.SetRunning(false)
-	ch.mu.Lock()
-	for id, client := range ch.clients {
-		close(client.events)
-		delete(ch.clients, id)
-	}
-	ch.mu.Unlock()
 	if ch.server != nil {
 		return ch.server.Stop(ctx)
 	}
@@ -214,7 +213,7 @@ func (ch *WebChatChannel) HandleIncoming(content string, media []string, metadat
 		return
 	}
 
-	sessionKey := fmt.Sprintf("%s:default", ch.Name())
+	sessionKey := webSessionKey
 
 	// Persist user message to session immediately so it survives page refresh
 	// even if the agent hasn't picked it up from the bus yet.
@@ -248,10 +247,7 @@ func (ch *WebChatChannel) registerClient(id string) *sseClient {
 
 func (ch *WebChatChannel) unregisterClient(id string) {
 	ch.mu.Lock()
-	if client, ok := ch.clients[id]; ok {
-		close(client.events)
-		delete(ch.clients, id)
-	}
+	delete(ch.clients, id)
 	ch.mu.Unlock()
 	logger.Info("webchat SSE client disconnected: %s", id)
 }

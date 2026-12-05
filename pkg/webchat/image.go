@@ -2,14 +2,17 @@ package webchat
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -42,214 +45,281 @@ type ImageJob struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
-type imageJobEntry struct {
-	job *ImageJob
-	cfg config.ImageConfig
-}
+const (
+	maxImageCount   = 4
+	maxImageSide    = 4096
+	imageQueueSize  = 16
+	imageJobTimeout = 10 * time.Minute
+)
 
+var errImageQueueFull = errors.New("too many pending image jobs")
+
+// ImageJobStore persists image jobs under baseDir/<id>/ and runs them one at
+// a time against the image service. Jobs are only mutated under mu; readers
+// get copies.
 type ImageJobStore struct {
-	mu      sync.RWMutex
+	mu      sync.Mutex
 	jobs    map[string]*ImageJob
 	order   []string
 	baseDir string
-	queue   chan imageJobEntry
-	done    chan struct{}
+
+	queue  chan string
+	ctx    context.Context
+	cancel context.CancelFunc
+	done   chan struct{}
 }
 
 func NewImageJobStore(baseDir string) *ImageJobStore {
+	ctx, cancel := context.WithCancel(context.Background())
 	s := &ImageJobStore{
 		jobs:    make(map[string]*ImageJob),
 		baseDir: baseDir,
-		queue:   make(chan imageJobEntry, 16),
+		queue:   make(chan string, imageQueueSize),
+		ctx:     ctx,
+		cancel:  cancel,
 		done:    make(chan struct{}),
 	}
 	s.load()
-	go s.worker()
 	return s
 }
 
-func (s *ImageJobStore) worker() {
+// Run processes queued jobs until Stop. cfg is the image service to call.
+func (s *ImageJobStore) Run(cfg config.ImageConfig) {
 	defer close(s.done)
-	for entry := range s.queue {
-		s.processJob(entry.job, entry.cfg)
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case id := <-s.queue:
+			s.process(id, cfg)
+		}
 	}
 }
 
+// Stop cancels the running job and waits for Run to return.
 func (s *ImageJobStore) Stop() {
-	close(s.queue)
+	s.cancel()
 	<-s.done
 }
 
-func (s *ImageJobStore) Enqueue(job *ImageJob, cfg config.ImageConfig) {
-	s.queue <- imageJobEntry{job: job, cfg: cfg}
+// Submit stores a new job with its source images and queues it.
+func (s *ImageJobStore) Submit(job *ImageJob, sources [][]byte) error {
+	job.ID = utils.RandHex(8)
+	job.Status = "pending"
+	job.SourceImages = len(sources)
+	job.CreatedAt = time.Now()
+
+	dir := s.jobDir(job.ID)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	for i, data := range sources {
+		if err := os.WriteFile(s.sourcePath(job.ID, i), data, 0644); err != nil {
+			os.RemoveAll(dir)
+			return err
+		}
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case s.queue <- job.ID:
+	default:
+		os.RemoveAll(dir)
+		return errImageQueueFull
+	}
+	s.jobs[job.ID] = job
+	s.order = append(s.order, job.ID)
+	s.saveLocked(job)
+	return nil
 }
 
-func (s *ImageJobStore) processJob(job *ImageJob, cfg config.ImageConfig) {
-	if s.Get(job.ID) == nil {
+func (s *ImageJobStore) Get(id string) (ImageJob, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	job, ok := s.jobs[id]
+	if !ok {
+		return ImageJob{}, false
+	}
+	return *job, true
+}
+
+func (s *ImageJobStore) All() []ImageJob {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	result := make([]ImageJob, 0, len(s.order))
+	for _, id := range s.order {
+		result = append(result, *s.jobs[id])
+	}
+	return result
+}
+
+func (s *ImageJobStore) Delete(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.deleteLocked(id)
+}
+
+func (s *ImageJobStore) deleteLocked(id string) bool {
+	if _, ok := s.jobs[id]; !ok {
+		return false
+	}
+	delete(s.jobs, id)
+	s.order = slices.DeleteFunc(s.order, func(oid string) bool { return oid == id })
+	os.RemoveAll(s.jobDir(id))
+	return true
+}
+
+// DeleteImage removes one result image, shifting later ones down. It returns
+// the remaining image count; the job is deleted with its last image.
+func (s *ImageJobStore) DeleteImage(id string, index int) (int, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	job, ok := s.jobs[id]
+	if !ok || index < 0 || index >= job.ImageCount {
+		return 0, false
+	}
+	os.Remove(s.imagePath(id, index))
+	for i := index + 1; i < job.ImageCount; i++ {
+		os.Rename(s.imagePath(id, i), s.imagePath(id, i-1))
+	}
+	job.ImageCount--
+	if job.ImageCount == 0 {
+		s.deleteLocked(id)
+	} else {
+		s.saveLocked(job)
+	}
+	return job.ImageCount, true
+}
+
+// update applies fn to a job that still exists and persists it.
+func (s *ImageJobStore) update(id string, fn func(*ImageJob)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if job, ok := s.jobs[id]; ok {
+		fn(job)
+		s.saveLocked(job)
+	}
+}
+
+func (s *ImageJobStore) fail(id string, format string, args ...any) {
+	s.update(id, func(j *ImageJob) {
+		j.Status = "error"
+		j.Error = fmt.Sprintf(format, args...)
+	})
+}
+
+func (s *ImageJobStore) process(id string, cfg config.ImageConfig) {
+	job, ok := s.Get(id)
+	if !ok {
 		return
 	}
+	s.update(id, func(j *ImageJob) { j.Status = "generating" })
 
-	job.Status = "generating"
-	s.Update(job)
+	ctx, cancel := context.WithTimeout(s.ctx, imageJobTimeout)
+	defer cancel()
 
-	var endpoint string
-	switch job.Type {
-	case "edit":
-		endpoint = cfg.URL + "/edit"
-	case "upscale":
-		endpoint = cfg.URL + "/upscale"
-	default:
-		endpoint = cfg.URL + "/generate"
-	}
-
-	var resp *http.Response
-	var err error
-
-	switch job.Type {
-	case "edit":
-		resp, err = s.doEditRequest(job, cfg, endpoint)
-	case "upscale":
-		resp, err = s.doUpscaleRequest(job, cfg, endpoint)
-	default:
-		resp, err = s.doGenerateRequest(job, cfg, endpoint)
-	}
-
+	resp, err := s.request(ctx, job, cfg)
 	if err != nil {
-		job.Status = "error"
-		job.Error = fmt.Sprintf("request failed: %v", err)
-		s.Update(job)
+		s.fail(id, "request failed: %v", err)
 		return
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
-		job.Status = "error"
-		job.Error = fmt.Sprintf("remote returned %d: %s", resp.StatusCode, string(respBody))
-		s.Update(job)
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		s.fail(id, "image service returned %d: %s", resp.StatusCode, body)
 		return
 	}
 
-	var genResp remoteGenerateResponse
-	if err := json.NewDecoder(resp.Body).Decode(&genResp); err != nil {
-		job.Status = "error"
-		job.Error = fmt.Sprintf("invalid response: %v", err)
-		s.Update(job)
+	var gen remoteGenerateResponse
+	if err := json.NewDecoder(resp.Body).Decode(&gen); err != nil {
+		s.fail(id, "invalid response: %v", err)
 		return
 	}
 
-	imageCount := 0
-	for i, b64 := range genResp.Images {
+	var images [][]byte
+	for _, b64 := range gen.Images {
 		data, err := base64.StdEncoding.DecodeString(b64)
 		if err != nil {
-			logger.Warn("image decode error for job %s: %v", job.ID, err)
+			logger.Warn("image decode error for job %s: %v", id, err)
 			continue
 		}
-		s.saveImage(job.ID, i, data)
-		imageCount++
+		images = append(images, data)
 	}
 
-	job.ImageCount = imageCount
-	if genResp.Width > 0 && genResp.Height > 0 {
-		job.Width = genResp.Width
-		job.Height = genResp.Height
-	}
-	job.Status = "done"
-	s.Update(job)
+	s.update(id, func(j *ImageJob) {
+		for i, data := range images {
+			if err := os.WriteFile(s.imagePath(id, i), data, 0644); err != nil {
+				logger.Error("failed to save image %s/%d: %v", id, i, err)
+				images = images[:i]
+				break
+			}
+		}
+		j.ImageCount = len(images)
+		if gen.Width > 0 && gen.Height > 0 {
+			j.Width, j.Height = gen.Width, gen.Height
+		}
+		j.Status = "done"
+	})
 }
 
-func (s *ImageJobStore) doGenerateRequest(job *ImageJob, cfg config.ImageConfig, url string) (*http.Response, error) {
-	remoteReq := remoteGenerateRequest{
-		Model:          job.Model,
-		Prompt:         job.Prompt,
-		NegativePrompt: job.NegativePrompt,
-		Width:          job.Width,
-		Height:         job.Height,
-		Seed:           job.Seed,
-		Steps:          job.Steps,
-		GuidanceScale:  job.GuidanceScale,
-		Count:          job.Count,
+func (s *ImageJobStore) request(ctx context.Context, job ImageJob, cfg config.ImageConfig) (*http.Response, error) {
+	if job.Type == "generate" {
+		body, err := json.Marshal(remoteGenerateRequest{
+			Model:          job.Model,
+			Prompt:         job.Prompt,
+			NegativePrompt: job.NegativePrompt,
+			Width:          job.Width,
+			Height:         job.Height,
+			Seed:           job.Seed,
+			Steps:          job.Steps,
+			GuidanceScale:  job.GuidanceScale,
+			Count:          job.Count,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return imageRequest(ctx, cfg, "POST", "/generate", "application/json", bytes.NewReader(body))
 	}
-	body, err := json.Marshal(remoteReq)
-	if err != nil {
-		return nil, err
-	}
-	return imageHTTPRequest("POST", url, cfg, "application/json", bytes.NewReader(body))
-}
 
-func (s *ImageJobStore) doEditRequest(job *ImageJob, cfg config.ImageConfig, url string) (*http.Response, error) {
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
-
-	for i := 0; i < job.SourceImages; i++ {
-		srcPath := s.sourcePath(job.ID, i)
-		f, err := os.Open(srcPath)
+	for i := range job.SourceImages {
+		data, err := os.ReadFile(s.sourcePath(job.ID, i))
 		if err != nil {
-			return nil, fmt.Errorf("open source image %d: %w", i, err)
+			return nil, fmt.Errorf("read source image %d: %w", i, err)
 		}
 		part, err := w.CreateFormFile("images", fmt.Sprintf("source_%d.png", i))
 		if err != nil {
-			f.Close()
-			return nil, fmt.Errorf("create form file: %w", err)
+			return nil, err
 		}
-		if _, err := io.Copy(part, f); err != nil {
-			f.Close()
-			return nil, fmt.Errorf("copy source image: %w", err)
-		}
-		f.Close()
+		part.Write(data)
 	}
-
 	w.WriteField("model", job.Model)
-	w.WriteField("prompt", job.Prompt)
-	if job.NegativePrompt != "" {
-		w.WriteField("negative_prompt", job.NegativePrompt)
-	}
-	if job.Seed != nil {
-		w.WriteField("seed", strconv.Itoa(*job.Seed))
-	}
-	if job.Steps != nil {
-		w.WriteField("steps", strconv.Itoa(*job.Steps))
-	}
-	if job.GuidanceScale != nil {
-		w.WriteField("guidance_scale", strconv.FormatFloat(*job.GuidanceScale, 'f', -1, 64))
-	}
-	if job.Count > 0 {
+	switch job.Type {
+	case "edit":
+		w.WriteField("prompt", job.Prompt)
+		if job.NegativePrompt != "" {
+			w.WriteField("negative_prompt", job.NegativePrompt)
+		}
+		if job.Seed != nil {
+			w.WriteField("seed", strconv.Itoa(*job.Seed))
+		}
+		if job.Steps != nil {
+			w.WriteField("steps", strconv.Itoa(*job.Steps))
+		}
+		if job.GuidanceScale != nil {
+			w.WriteField("guidance_scale", strconv.FormatFloat(*job.GuidanceScale, 'f', -1, 64))
+		}
 		w.WriteField("count", strconv.Itoa(job.Count))
+	case "upscale":
+		if job.Scale != nil {
+			w.WriteField("scale", strconv.Itoa(*job.Scale))
+		}
 	}
 	w.Close()
-
-	return imageHTTPRequest("POST", url, cfg, w.FormDataContentType(), &buf)
-}
-
-func (s *ImageJobStore) doUpscaleRequest(job *ImageJob, cfg config.ImageConfig, url string) (*http.Response, error) {
-	var buf bytes.Buffer
-	w := multipart.NewWriter(&buf)
-
-	for i := 0; i < job.SourceImages; i++ {
-		srcPath := s.sourcePath(job.ID, i)
-		f, err := os.Open(srcPath)
-		if err != nil {
-			return nil, fmt.Errorf("open source image %d: %w", i, err)
-		}
-		part, err := w.CreateFormFile("images", fmt.Sprintf("source_%d.png", i))
-		if err != nil {
-			f.Close()
-			return nil, fmt.Errorf("create form file: %w", err)
-		}
-		if _, err := io.Copy(part, f); err != nil {
-			f.Close()
-			return nil, fmt.Errorf("copy source image: %w", err)
-		}
-		f.Close()
-	}
-
-	w.WriteField("model", job.Model)
-	if job.Scale != nil {
-		w.WriteField("scale", strconv.Itoa(*job.Scale))
-	}
-	w.Close()
-
-	return imageHTTPRequest("POST", url, cfg, w.FormDataContentType(), &buf)
+	return imageRequest(ctx, cfg, "POST", "/"+job.Type, w.FormDataContentType(), &buf)
 }
 
 func (s *ImageJobStore) load() {
@@ -258,42 +328,32 @@ func (s *ImageJobStore) load() {
 		return
 	}
 
-	type jobWithTime struct {
-		job *ImageJob
-		t   time.Time
-	}
-	var loaded []jobWithTime
-
+	var loaded []*ImageJob
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
-		metaPath := filepath.Join(s.baseDir, entry.Name(), "job.json")
-		data, err := os.ReadFile(metaPath)
+		data, err := os.ReadFile(filepath.Join(s.baseDir, entry.Name(), "job.json"))
 		if err != nil {
 			continue
 		}
 		var job ImageJob
-		if err := json.Unmarshal(data, &job); err != nil {
+		if err := json.Unmarshal(data, &job); err != nil || job.ID != entry.Name() {
 			continue
 		}
-		loaded = append(loaded, jobWithTime{job: &job, t: job.CreatedAt})
+		loaded = append(loaded, &job)
 	}
+	sort.Slice(loaded, func(i, j int) bool { return loaded[i].CreatedAt.Before(loaded[j].CreatedAt) })
 
-	sort.Slice(loaded, func(i, j int) bool {
-		return loaded[i].t.Before(loaded[j].t)
-	})
-
-	for _, l := range loaded {
-		if l.job.Status == "generating" || l.job.Status == "pending" {
-			l.job.Status = "error"
-			l.job.Error = "interrupted by restart"
-			s.saveJob(l.job)
+	for _, job := range loaded {
+		if job.Status == "generating" || job.Status == "pending" {
+			job.Status = "error"
+			job.Error = "interrupted by restart"
+			s.saveLocked(job)
 		}
-		s.jobs[l.job.ID] = l.job
-		s.order = append(s.order, l.job.ID)
+		s.jobs[job.ID] = job
+		s.order = append(s.order, job.ID)
 	}
-
 	if len(loaded) > 0 {
 		logger.Info("loaded %d image jobs from disk", len(loaded))
 	}
@@ -303,100 +363,23 @@ func (s *ImageJobStore) jobDir(id string) string {
 	return filepath.Join(s.baseDir, id)
 }
 
-func (s *ImageJobStore) saveJob(job *ImageJob) {
-	dir := s.jobDir(job.ID)
-	os.MkdirAll(dir, 0755)
+func (s *ImageJobStore) imagePath(id string, index int) string {
+	return filepath.Join(s.jobDir(id), fmt.Sprintf("%d.png", index))
+}
+
+func (s *ImageJobStore) sourcePath(id string, index int) string {
+	return filepath.Join(s.jobDir(id), fmt.Sprintf("source_%d.png", index))
+}
+
+func (s *ImageJobStore) saveLocked(job *ImageJob) {
 	data, err := json.MarshalIndent(job, "", "  ")
 	if err != nil {
-		logger.Error("failed to marshal job %s: %v", job.ID, err)
+		logger.Error("failed to marshal image job %s: %v", job.ID, err)
 		return
 	}
-	if err := os.WriteFile(filepath.Join(dir, "job.json"), data, 0644); err != nil {
-		logger.Error("failed to save job %s: %v", job.ID, err)
+	if err := atomicWrite(filepath.Join(s.jobDir(job.ID), "job.json"), data); err != nil {
+		logger.Error("failed to save image job %s: %v", job.ID, err)
 	}
-}
-
-func (s *ImageJobStore) saveImage(jobID string, index int, data []byte) {
-	dir := s.jobDir(jobID)
-	os.MkdirAll(dir, 0755)
-	path := filepath.Join(dir, fmt.Sprintf("%d.png", index))
-	if err := os.WriteFile(path, data, 0644); err != nil {
-		logger.Error("failed to save image %s/%d: %v", jobID, index, err)
-	}
-}
-
-func (s *ImageJobStore) imagePath(jobID string, index int) string {
-	return filepath.Join(s.jobDir(jobID), fmt.Sprintf("%d.png", index))
-}
-
-func (s *ImageJobStore) sourcePath(jobID string, index int) string {
-	return filepath.Join(s.jobDir(jobID), fmt.Sprintf("source_%d.png", index))
-}
-
-func (s *ImageJobStore) saveSource(jobID string, index int, data []byte) {
-	dir := s.jobDir(jobID)
-	os.MkdirAll(dir, 0755)
-	path := filepath.Join(dir, fmt.Sprintf("source_%d.png", index))
-	if err := os.WriteFile(path, data, 0644); err != nil {
-		logger.Error("failed to save source image %s/%d: %v", jobID, index, err)
-	}
-}
-
-func (s *ImageJobStore) Create(job *ImageJob) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.jobs[job.ID] = job
-	s.order = append(s.order, job.ID)
-	s.saveJob(job)
-}
-
-func (s *ImageJobStore) Update(job *ImageJob) {
-	s.saveJob(job)
-}
-
-func (s *ImageJobStore) Get(id string) *ImageJob {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.jobs[id]
-}
-
-func (s *ImageJobStore) Delete(id string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, ok := s.jobs[id]; !ok {
-		return false
-	}
-	delete(s.jobs, id)
-	for i, oid := range s.order {
-		if oid == id {
-			s.order = append(s.order[:i], s.order[i+1:]...)
-			break
-		}
-	}
-	os.RemoveAll(s.jobDir(id))
-	return true
-}
-
-func (s *ImageJobStore) All() []*ImageJob {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	result := make([]*ImageJob, 0, len(s.order))
-	for _, id := range s.order {
-		result = append(result, s.jobs[id])
-	}
-	return result
-}
-
-type generateRequest struct {
-	Model          string   `json:"model"`
-	Prompt         string   `json:"prompt"`
-	NegativePrompt string   `json:"negative_prompt"`
-	Width          int      `json:"width"`
-	Height         int      `json:"height"`
-	Seed           *int     `json:"seed"`
-	Steps          *int     `json:"steps"`
-	GuidanceScale  *float64 `json:"guidance_scale"`
-	Count          int      `json:"count"`
 }
 
 type remoteGenerateRequest struct {
@@ -412,7 +395,6 @@ type remoteGenerateRequest struct {
 }
 
 type remoteHealthResponse struct {
-	Status         string   `json:"status"`
 	LoadedModel    *string  `json:"loaded_model"`
 	GenerateModels []string `json:"generate_models"`
 	EditModels     []string `json:"edit_models"`
@@ -425,8 +407,8 @@ type remoteGenerateResponse struct {
 	Height int      `json:"height"`
 }
 
-func imageHTTPRequest(method, url string, cfg config.ImageConfig, contentType string, body io.Reader) (*http.Response, error) {
-	req, err := http.NewRequest(method, url, body)
+func imageRequest(ctx context.Context, cfg config.ImageConfig, method, path, contentType string, body io.Reader) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, cfg.URL+path, body)
 	if err != nil {
 		return nil, err
 	}
@@ -439,23 +421,40 @@ func imageHTTPRequest(method, url string, cfg config.ImageConfig, contentType st
 	return http.DefaultClient.Do(req)
 }
 
-func (s *Server) handleImageModels(c *echo.Context) error {
+// --- Handlers ---
+
+func (s *Server) imageConfig() (config.ImageConfig, error) {
 	cfg := s.channel.image
 	if cfg.URL == "" {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "image service not configured"})
+		return cfg, httpError(http.StatusServiceUnavailable, "image service is not configured")
 	}
+	return cfg, nil
+}
 
-	resp, err := imageHTTPRequest("GET", cfg.URL+"/health", cfg, "", nil)
+// proxyImageJSON calls the image service and decodes its JSON reply into v.
+func (s *Server) proxyImageJSON(c *echo.Context, method, path string, v any) error {
+	cfg, err := s.imageConfig()
 	if err != nil {
-		return c.JSON(http.StatusBadGateway, map[string]string{"error": "image service unreachable"})
+		return err
+	}
+	ctx, cancel := context.WithTimeout(c.Request().Context(), 15*time.Second)
+	defer cancel()
+	resp, err := imageRequest(ctx, cfg, method, path, "", nil)
+	if err != nil {
+		return httpError(http.StatusBadGateway, "image service unreachable")
 	}
 	defer resp.Body.Close()
-
-	var health remoteHealthResponse
-	if err := json.NewDecoder(resp.Body).Decode(&health); err != nil {
-		return c.JSON(http.StatusBadGateway, map[string]string{"error": "invalid response from image service"})
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(v) != nil {
+		return httpError(http.StatusBadGateway, "invalid response from image service")
 	}
+	return nil
+}
 
+func (s *Server) handleImageModels(c *echo.Context) error {
+	var health remoteHealthResponse
+	if err := s.proxyImageJSON(c, "GET", "/health", &health); err != nil {
+		return err
+	}
 	return c.JSON(http.StatusOK, map[string]any{
 		"generate":     health.GenerateModels,
 		"edit":         health.EditModels,
@@ -465,51 +464,54 @@ func (s *Server) handleImageModels(c *echo.Context) error {
 }
 
 func (s *Server) handleImageUnload(c *echo.Context) error {
-	cfg := s.channel.image
-	if cfg.URL == "" {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "image service not configured"})
-	}
-
-	resp, err := imageHTTPRequest("POST", cfg.URL+"/unload", cfg, "", nil)
-	if err != nil {
-		return c.JSON(http.StatusBadGateway, map[string]string{"error": "image service unreachable"})
-	}
-	defer resp.Body.Close()
-
 	var result map[string]any
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return c.JSON(http.StatusBadGateway, map[string]string{"error": "invalid response from image service"})
+	if err := s.proxyImageJSON(c, "POST", "/unload", &result); err != nil {
+		return err
 	}
-
 	return c.JSON(http.StatusOK, result)
 }
 
+func (s *Server) submitImageJob(c *echo.Context, job *ImageJob, sources [][]byte) error {
+	if job.Model == "" {
+		return httpError(http.StatusBadRequest, "model is required")
+	}
+	if job.Type != "upscale" && job.Prompt == "" {
+		return httpError(http.StatusBadRequest, "prompt is required")
+	}
+	if job.Width < 0 || job.Height < 0 || job.Width > maxImageSide || job.Height > maxImageSide {
+		return httpError(http.StatusBadRequest, "width and height must be between 0 and %d", maxImageSide)
+	}
+	if job.Type != "upscale" {
+		job.Count = min(max(job.Count, 1), maxImageCount)
+	}
+	if err := s.imageJobs.Submit(job, sources); err != nil {
+		if errors.Is(err, errImageQueueFull) {
+			return httpError(http.StatusServiceUnavailable, "%v", err)
+		}
+		return err
+	}
+	return c.JSON(http.StatusAccepted, map[string]string{"id": job.ID})
+}
+
 func (s *Server) handleImageGenerate(c *echo.Context) error {
-	imageConfig := s.channel.image
-	if imageConfig.URL == "" {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "image service not configured"})
+	if _, err := s.imageConfig(); err != nil {
+		return err
 	}
-
-	var req generateRequest
-	if err := c.Bind(&req); err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid request"})
+	var req struct {
+		Model          string   `json:"model"`
+		Prompt         string   `json:"prompt"`
+		NegativePrompt string   `json:"negative_prompt"`
+		Width          int      `json:"width"`
+		Height         int      `json:"height"`
+		Seed           *int     `json:"seed"`
+		Steps          *int     `json:"steps"`
+		GuidanceScale  *float64 `json:"guidance_scale"`
+		Count          int      `json:"count"`
 	}
-
-	if req.Prompt == "" {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "prompt is required"})
+	if err := bindJSON(c, &req); err != nil {
+		return err
 	}
-	if req.Model == "" {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "model is required"})
-	}
-	if req.Count < 1 {
-		req.Count = 1
-	}
-	if req.Count > 4 {
-		req.Count = 4
-	}
-
-	job := &ImageJob{
-		ID:             utils.RandHex(8),
+	return s.submitImageJob(c, &ImageJob{
 		Type:           "generate",
 		Model:          req.Model,
 		Prompt:         req.Prompt,
@@ -520,251 +522,138 @@ func (s *Server) handleImageGenerate(c *echo.Context) error {
 		Steps:          req.Steps,
 		GuidanceScale:  req.GuidanceScale,
 		Count:          req.Count,
-		Status:         "pending",
-		CreatedAt:      time.Now(),
+	}, nil)
+}
+
+// readSourceImages reads the "images[]" files of a multipart request.
+func readSourceImages(c *echo.Context) ([][]byte, error) {
+	form, err := c.MultipartForm()
+	if err != nil {
+		return nil, httpError(http.StatusBadRequest, "multipart form required")
 	}
+	files := form.File["images[]"]
+	if len(files) == 0 {
+		return nil, httpError(http.StatusBadRequest, "at least one source image is required")
+	}
+	sources := make([][]byte, 0, len(files))
+	for _, fh := range files {
+		f, err := fh.Open()
+		if err != nil {
+			return nil, httpError(http.StatusBadRequest, "failed to read uploaded file")
+		}
+		data, err := io.ReadAll(f)
+		f.Close()
+		if err != nil {
+			return nil, httpError(http.StatusBadRequest, "failed to read uploaded file")
+		}
+		sources = append(sources, data)
+	}
+	return sources, nil
+}
 
-	s.imageJobs.Create(job)
-	s.imageJobs.Enqueue(job, imageConfig)
+// formInt parses an optional positive integer form field.
+func formInt(c *echo.Context, name string) *int {
+	if n, err := strconv.Atoi(c.FormValue(name)); err == nil && n > 0 {
+		return &n
+	}
+	return nil
+}
 
-	return c.JSON(http.StatusOK, map[string]string{"id": job.ID})
+func (s *Server) handleImageEdit(c *echo.Context) error {
+	if _, err := s.imageConfig(); err != nil {
+		return err
+	}
+	sources, err := readSourceImages(c)
+	if err != nil {
+		return err
+	}
+	job := &ImageJob{
+		Type:           "edit",
+		Model:          c.FormValue("model"),
+		Prompt:         c.FormValue("prompt"),
+		NegativePrompt: c.FormValue("negative_prompt"),
+		Steps:          formInt(c, "steps"),
+		Count:          1,
+	}
+	if n := formInt(c, "count"); n != nil {
+		job.Count = *n
+	}
+	if n, err := strconv.Atoi(c.FormValue("seed")); err == nil {
+		job.Seed = &n
+	}
+	if g, err := strconv.ParseFloat(c.FormValue("guidance_scale"), 64); err == nil && g > 0 {
+		job.GuidanceScale = &g
+	}
+	return s.submitImageJob(c, job, sources)
+}
+
+func (s *Server) handleImageUpscale(c *echo.Context) error {
+	if _, err := s.imageConfig(); err != nil {
+		return err
+	}
+	sources, err := readSourceImages(c)
+	if err != nil {
+		return err
+	}
+	return s.submitImageJob(c, &ImageJob{
+		Type:  "upscale",
+		Model: c.FormValue("model"),
+		Scale: formInt(c, "scale"),
+		Count: len(sources),
+	}, sources)
 }
 
 func (s *Server) handleImageJobs(c *echo.Context) error {
-	jobs := s.imageJobs.All()
-	return c.JSON(http.StatusOK, map[string]any{"jobs": jobs})
+	return c.JSON(http.StatusOK, map[string]any{"jobs": s.imageJobs.All()})
 }
 
 func (s *Server) handleImageJob(c *echo.Context) error {
-	id := c.Param("id")
-	job := s.imageJobs.Get(id)
-	if job == nil {
-		return c.JSON(http.StatusNotFound, map[string]string{"error": "job not found"})
+	job, ok := s.imageJobs.Get(c.Param("id"))
+	if !ok {
+		return httpError(http.StatusNotFound, "image job not found")
 	}
 	return c.JSON(http.StatusOK, job)
 }
 
 func (s *Server) handleImageDelete(c *echo.Context) error {
-	id := c.Param("id")
-	if !s.imageJobs.Delete(id) {
-		return c.JSON(http.StatusNotFound, map[string]string{"error": "job not found"})
+	if !s.imageJobs.Delete(c.Param("id")) {
+		return httpError(http.StatusNotFound, "image job not found")
 	}
-	return c.JSON(http.StatusOK, map[string]bool{"ok": true})
+	return c.NoContent(http.StatusNoContent)
 }
 
 func (s *Server) handleImageResultDelete(c *echo.Context) error {
+	index, err := strconv.Atoi(c.Param("index"))
+	if err != nil {
+		return httpError(http.StatusNotFound, "image not found")
+	}
+	remaining, ok := s.imageJobs.DeleteImage(c.Param("id"), index)
+	if !ok {
+		return httpError(http.StatusNotFound, "image not found")
+	}
+	return c.JSON(http.StatusOK, map[string]int{"image_count": remaining})
+}
+
+// serveJobImage serves result or source image index of a job, if it exists.
+func (s *Server) serveJobImage(c *echo.Context, source bool) error {
 	id := c.Param("id")
-	indexStr := c.Param("index")
-
-	job := s.imageJobs.Get(id)
-	if job == nil {
-		return c.JSON(http.StatusNotFound, map[string]string{"error": "job not found"})
+	job, ok := s.imageJobs.Get(id)
+	index, err := strconv.Atoi(c.Param("index"))
+	count, path := job.ImageCount, s.imageJobs.imagePath
+	if source {
+		count, path = job.SourceImages, s.imageJobs.sourcePath
 	}
-
-	index, err := strconv.Atoi(indexStr)
-	if err != nil || index < 0 || index >= job.ImageCount {
-		return c.JSON(http.StatusNotFound, map[string]string{"error": "image not found"})
+	if !ok || err != nil || index < 0 || index >= count {
+		return httpError(http.StatusNotFound, "image not found")
 	}
-
-	path := s.imageJobs.imagePath(id, index)
-	os.Remove(path)
-
-	// Shift remaining images down
-	for i := index + 1; i < job.ImageCount; i++ {
-		oldPath := s.imageJobs.imagePath(id, i)
-		newPath := s.imageJobs.imagePath(id, i-1)
-		os.Rename(oldPath, newPath)
-	}
-
-	job.ImageCount--
-	if job.ImageCount == 0 {
-		s.imageJobs.Delete(id)
-	} else {
-		s.imageJobs.Update(job)
-	}
-
-	return c.JSON(http.StatusOK, map[string]any{"ok": true, "image_count": job.ImageCount})
+	sandbox(c)
+	return c.File(path(id, index))
 }
 
 func (s *Server) handleImageResult(c *echo.Context) error {
-	id := c.Param("id")
-	indexStr := c.Param("index")
-
-	job := s.imageJobs.Get(id)
-	if job == nil {
-		return c.JSON(http.StatusNotFound, map[string]string{"error": "job not found"})
-	}
-
-	index, err := strconv.Atoi(indexStr)
-	if err != nil || index < 0 || index >= job.ImageCount {
-		return c.JSON(http.StatusNotFound, map[string]string{"error": "image not found"})
-	}
-
-	path := s.imageJobs.imagePath(id, index)
-	return c.File(path)
-}
-
-func (s *Server) handleImageEdit(c *echo.Context) error {
-	imageConfig := s.channel.image
-	if imageConfig.URL == "" {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "image service not configured"})
-	}
-
-	prompt := c.FormValue("prompt")
-	if prompt == "" {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "prompt is required"})
-	}
-	model := c.FormValue("model")
-	if model == "" {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "model is required"})
-	}
-
-	if err := c.Request().ParseMultipartForm(32 << 20); err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "multipart form required"})
-	}
-
-	files := c.Request().MultipartForm.File["images[]"]
-	if len(files) == 0 {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "at least one source image is required"})
-	}
-
-	countVal := 1
-	if v := c.FormValue("count"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n >= 1 && n <= 4 {
-			countVal = n
-		}
-	}
-
-	var seedVal *int
-	if v := c.FormValue("seed"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil {
-			seedVal = &n
-		}
-	}
-
-	var stepsVal *int
-	if v := c.FormValue("steps"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			stepsVal = &n
-		}
-	}
-
-	var guidanceVal *float64
-	if v := c.FormValue("guidance_scale"); v != "" {
-		if n, err := strconv.ParseFloat(v, 64); err == nil && n > 0 {
-			guidanceVal = &n
-		}
-	}
-
-	job := &ImageJob{
-		ID:             utils.RandHex(8),
-		Type:           "edit",
-		Model:          model,
-		Prompt:         prompt,
-		NegativePrompt: c.FormValue("negative_prompt"),
-		Seed:           seedVal,
-		Steps:          stepsVal,
-		GuidanceScale:  guidanceVal,
-		Count:          countVal,
-		SourceImages:   len(files),
-		Status:         "pending",
-		CreatedAt:      time.Now(),
-	}
-
-	s.imageJobs.Create(job)
-
-	for i, fh := range files {
-		src, err := fh.Open()
-		if err != nil {
-			s.imageJobs.Delete(job.ID)
-			return c.JSON(http.StatusBadRequest, map[string]string{"error": "failed to read uploaded file"})
-		}
-		data, err := io.ReadAll(src)
-		src.Close()
-		if err != nil {
-			s.imageJobs.Delete(job.ID)
-			return c.JSON(http.StatusBadRequest, map[string]string{"error": "failed to read uploaded file"})
-		}
-		s.imageJobs.saveSource(job.ID, i, data)
-	}
-
-	s.imageJobs.Enqueue(job, imageConfig)
-	return c.JSON(http.StatusOK, map[string]string{"id": job.ID})
+	return s.serveJobImage(c, false)
 }
 
 func (s *Server) handleImageSource(c *echo.Context) error {
-	id := c.Param("id")
-	indexStr := c.Param("index")
-
-	job := s.imageJobs.Get(id)
-	if job == nil {
-		return c.JSON(http.StatusNotFound, map[string]string{"error": "job not found"})
-	}
-
-	index, err := strconv.Atoi(indexStr)
-	if err != nil || index < 0 || index >= job.SourceImages {
-		return c.JSON(http.StatusNotFound, map[string]string{"error": "source image not found"})
-	}
-
-	path := s.imageJobs.sourcePath(id, index)
-	return c.File(path)
-}
-
-func (s *Server) handleImageUpscale(c *echo.Context) error {
-	imageConfig := s.channel.image
-	if imageConfig.URL == "" {
-		return c.JSON(http.StatusServiceUnavailable, map[string]string{"error": "image service not configured"})
-	}
-
-	model := c.FormValue("model")
-	if model == "" {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "model is required"})
-	}
-
-	if err := c.Request().ParseMultipartForm(32 << 20); err != nil {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "multipart form required"})
-	}
-
-	files := c.Request().MultipartForm.File["images[]"]
-	if len(files) == 0 {
-		return c.JSON(http.StatusBadRequest, map[string]string{"error": "at least one source image is required"})
-	}
-
-	var scaleVal *int
-	if v := c.FormValue("scale"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			scaleVal = &n
-		}
-	}
-
-	job := &ImageJob{
-		ID:           utils.RandHex(8),
-		Type:         "upscale",
-		Model:        model,
-		Scale:        scaleVal,
-		Count:        len(files),
-		SourceImages: len(files),
-		Status:       "pending",
-		CreatedAt:    time.Now(),
-	}
-
-	s.imageJobs.Create(job)
-
-	for i, fh := range files {
-		src, err := fh.Open()
-		if err != nil {
-			s.imageJobs.Delete(job.ID)
-			return c.JSON(http.StatusBadRequest, map[string]string{"error": "failed to read uploaded file"})
-		}
-		data, err := io.ReadAll(src)
-		src.Close()
-		if err != nil {
-			s.imageJobs.Delete(job.ID)
-			return c.JSON(http.StatusBadRequest, map[string]string{"error": "failed to read uploaded file"})
-		}
-		s.imageJobs.saveSource(job.ID, i, data)
-	}
-
-	s.imageJobs.Enqueue(job, imageConfig)
-	return c.JSON(http.StatusOK, map[string]string{"id": job.ID})
+	return s.serveJobImage(c, true)
 }
