@@ -1,3 +1,5 @@
+import { setUnauthorizedHandler } from "#lib/api/client.ts";
+
 // Session state of the web app against the gateway, as seen through the
 // reverse proxy. A signed-out proxy either redirects API calls to the identity
 // provider (forward auth) or answers 401; both mean "sign in again".
@@ -78,6 +80,7 @@ function createSession() {
   }
 
   function start() {
+    setUnauthorizedHandler(() => void check());
     check();
     const onVisible = () => {
       if (document.visibilityState === "visible") check();

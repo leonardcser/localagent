@@ -1,77 +1,54 @@
-import { getVAPIDPublicKey, subscribePush } from "#lib/api.ts";
+import { reportError } from "#lib/api/client.ts";
+import { subscribePush, vapidPublicKey } from "#lib/api/push.ts";
 import { registerServiceWorker } from "#lib/serviceWorker.ts";
+import { toasts } from "#lib/ui/toast.svelte.ts";
 
-function createPush() {
-  let permission = $state<NotificationPermission>(
-    typeof Notification !== "undefined" ? Notification.permission : "default",
-  );
+function urlBase64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
+  const padded = (base64 + "=".repeat((4 - (base64.length % 4)) % 4))
+    .replace(/-/g, "+")
+    .replace(/_/g, "/");
+  const raw = atob(padded);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
 
-  const supported =
+/** Web push for agent messages and task reminders. */
+class Push {
+  readonly supported =
     typeof window !== "undefined" &&
     "serviceWorker" in navigator &&
     "PushManager" in window &&
     "Notification" in window;
 
-  function refreshPermission() {
-    if (typeof Notification !== "undefined") {
-      permission = Notification.permission;
-    }
-  }
+  permission = $state<NotificationPermission>(
+    typeof Notification !== "undefined" ? Notification.permission : "default",
+  );
 
-  async function subscribe() {
-    if (!supported) return;
-
-    refreshPermission();
-
-    if (permission === "denied") {
-      window.alert(
-        "Notifications are blocked. Enable them in your browser or system notification settings, then try again.",
+  async enable() {
+    if (!this.supported) return;
+    if (Notification.permission === "denied") {
+      toasts.error(
+        "Notifications are blocked. Allow them in the browser or system settings.",
       );
       return;
     }
-
     try {
-      const perm = await Notification.requestPermission();
-      permission = perm;
-      if (perm !== "granted") return;
-
+      this.permission = await Notification.requestPermission();
+      if (this.permission !== "granted") return;
       const reg = await registerServiceWorker();
-      if (!reg) return;
-      const keyRes = await getVAPIDPublicKey();
-      if (!keyRes) return;
-
+      if (!reg) throw new Error("Service worker unavailable");
+      const key = await vapidPublicKey();
       const sub = await reg.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(keyRes)
-          .buffer as ArrayBuffer,
+        applicationServerKey: urlBase64ToBytes(key),
       });
-
       await subscribePush(sub);
-    } catch {
-      // subscription failed
+      toasts.show("Notifications are on");
+    } catch (err) {
+      reportError(err, "Couldn't enable notifications");
     }
   }
-
-  return {
-    get permission() {
-      return permission;
-    },
-    get supported() {
-      return supported;
-    },
-    subscribe,
-  };
 }
 
-function urlBase64ToUint8Array(base64String: string): Uint8Array {
-  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
-  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
-  const raw = atob(base64);
-  const arr = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) {
-    arr[i] = raw.charCodeAt(i);
-  }
-  return arr;
-}
-
-export const push = createPush();
+export const push = new Push();

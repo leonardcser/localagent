@@ -1,326 +1,137 @@
-import {
-  connectSSE,
-  getHistory,
-  getMockTimeline,
-  reportActive,
-  transcribeAudio,
-  type ActivityEventData,
-  type HistoryMessage,
-  sendMessage,
-  uploadFile,
-} from "#lib/api.ts";
-import { taskStore } from "#lib/stores/task.svelte.ts";
-import { nowTimestamp } from "#lib/utils.ts";
+import { getHistory, sendMessage, uploadFile } from "#lib/api/chat.ts";
+import { reportError } from "#lib/api/client.ts";
+import type { ActivityEvent, HistoryItem } from "#lib/api/types.ts";
+import { buildTimeline, isNoise, type RawItem } from "#lib/domain/timeline.ts";
 
-export type TimelineItem =
-  | {
-      kind: "message";
-      id: number;
-      role: string;
-      content: string;
-      timestamp: string;
-      media?: string[];
-      queued?: boolean;
-    }
-  | ({ kind: "activity"; id: number } & ActivityEventData);
+const DISMISSED_KEY = "agent-dismissed";
 
-export type MessageTimelineItem = Extract<TimelineItem, { kind: "message" }>;
-export type ActivityTimelineItem = Extract<TimelineItem, { kind: "activity" }>;
-
-let nextId = 0;
-
-function createChat() {
-  let timeline = $state<TimelineItem[]>([]);
-  let input = $state("");
-  let loading = $state(false);
-  let recording = $state(false);
-  let pendingMedia = $state<string[]>([]);
-  let dragging = $state(false);
-  let expandedGroups = $state<Record<string, boolean>>({});
-  let clientId: string | null = null;
-  let eventSource: EventSource | null = null;
-  let mediaRecorder: MediaRecorder | null = null;
-  let mediaStream = $state<MediaStream | null>(null);
-  let onSend: (() => void) | null = null;
-
-  function addMessage(msg: HistoryMessage) {
-    if (!msg.content && (!msg.media || msg.media.length === 0)) return;
-    timeline.push({
-      kind: "message",
-      ...msg,
-      timestamp: nowTimestamp(),
-      id: ++nextId,
-    });
+function loadDismissed(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? "[]"));
+  } catch {
+    return new Set();
   }
-
-  function addActivity(evt: ActivityEventData) {
-    // Any activity event means the agent is processing — dequeue first waiting message
-    for (const item of timeline) {
-      if (item.kind === "message" && item.queued) {
-        item.queued = false;
-        break;
-      }
-    }
-    timeline.push({ kind: "activity", ...evt, id: ++nextId });
-  }
-
-  async function init() {
-    const mockItems = getMockTimeline();
-    if (mockItems.length > 0) {
-      timeline = mockItems.map((item) => ({ ...item, id: ++nextId }));
-    } else {
-      try {
-        const history = await getHistory();
-        timeline = history.items
-          .map((item): TimelineItem | null => {
-            if (item.type === "message") {
-              if (item.role !== "user" && !item.content) return null;
-              return {
-                kind: "message",
-                role: item.role!,
-                content: item.content ?? "",
-                timestamp: item.timestamp,
-                media: item.media,
-                id: ++nextId,
-              };
-            }
-            return {
-              kind: "activity",
-              event_type: item.event_type!,
-              timestamp: item.timestamp,
-              message: item.message!,
-              detail: item.detail,
-              id: ++nextId,
-            };
-          })
-          .filter((item): item is TimelineItem => item !== null);
-      } catch {
-        // ignore
-      }
-    }
-
-    eventSource = connectSSE(
-      (msg) => {
-        loading = false;
-        addMessage(msg);
-      },
-      (evt) => {
-        addActivity(evt);
-      },
-      (processing) => {
-        loading = processing;
-      },
-      (id) => {
-        clientId = id;
-        reportActive(id, document.visibilityState === "visible");
-      },
-      () => {
-        sync();
-      },
-      (action, task) => {
-        taskStore.applyEvent(action, task);
-      },
-    );
-  }
-
-  async function send() {
-    const content = input.trim();
-    const media = [...pendingMedia];
-    if (!content && media.length === 0) return;
-
-    timeline.push({
-      kind: "message",
-      role: "user",
-      content,
-      timestamp: nowTimestamp(),
-      id: ++nextId,
-      media: media.length > 0 ? media : undefined,
-      queued: loading ? true : undefined,
-    });
-    input = "";
-    pendingMedia = [];
-    loading = true;
-    onSend?.();
-
-    try {
-      await sendMessage(content, media);
-    } catch {
-      loading = false;
-    }
-  }
-
-  let transcribing = $state(false);
-  let sendAfterTranscribe = false;
-  let inputBeforeRecording = "";
-
-  function stopRecording() {
-    mediaRecorder?.stop();
-    mediaRecorder = null;
-    recording = false;
-  }
-
-  async function toggleRecording() {
-    if (recording) {
-      sendAfterTranscribe = false;
-      stopRecording();
-      return;
-    }
-    inputBeforeRecording = input;
-    recording = true;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      mediaStream = stream;
-      const chunks: Blob[] = [];
-      mediaRecorder = new MediaRecorder(stream);
-      mediaRecorder.ondataavailable = (e) => {
-        if (e.data.size > 0) chunks.push(e.data);
-      };
-      mediaRecorder.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        mediaStream = null;
-        const blob = new Blob(chunks, { type: "audio/webm" });
-        const file = new File([blob], "voice.webm", { type: "audio/webm" });
-        transcribing = true;
-        const shouldSend = sendAfterTranscribe;
-        sendAfterTranscribe = false;
-        const text = await transcribeAudio(file);
-        transcribing = false;
-        const prefix = inputBeforeRecording.trim();
-        const transcribed = text?.trim() ?? "";
-        if (prefix && transcribed) {
-          input = prefix + " " + transcribed;
-        } else {
-          input = prefix || transcribed;
-        }
-        inputBeforeRecording = "";
-        if (shouldSend) {
-          await send();
-        }
-      };
-      mediaRecorder.start();
-    } catch {
-      recording = false;
-    }
-  }
-
-  function recordAndSend() {
-    if (!recording) return;
-    sendAfterTranscribe = true;
-    stopRecording();
-  }
-
-  async function attachFiles(files: FileList) {
-    const snapshot = [...files];
-    for (const file of snapshot) {
-      const path = await uploadFile(file);
-      if (path) pendingMedia.push(path);
-    }
-  }
-
-  async function handleDrop(files: FileList) {
-    dragging = false;
-    await attachFiles(files);
-  }
-
-  function removeMedia(index: number) {
-    pendingMedia.splice(index, 1);
-  }
-
-  async function sync() {
-    try {
-      const history = await getHistory();
-      timeline = history.items
-        .map((item): TimelineItem | null => {
-          if (item.type === "message") {
-            if (item.role !== "user" && !item.content) return null;
-            return {
-              kind: "message",
-              role: item.role!,
-              content: item.content ?? "",
-              timestamp: item.timestamp,
-              media: item.media,
-              id: ++nextId,
-            };
-          }
-          return {
-            kind: "activity",
-            event_type: item.event_type!,
-            timestamp: item.timestamp,
-            message: item.message!,
-            detail: item.detail,
-            id: ++nextId,
-          };
-        })
-        .filter((item): item is TimelineItem => item !== null);
-    } catch {
-      // ignore
-    }
-  }
-
-  function reportVisibility() {
-    if (clientId) {
-      reportActive(clientId, document.visibilityState === "visible");
-    }
-  }
-
-  function isGroupExpanded(key: string): boolean {
-    return !!expandedGroups[key];
-  }
-
-  function toggleGroupExpanded(key: string) {
-    expandedGroups[key] = !expandedGroups[key];
-  }
-
-  function destroy() {
-    eventSource?.close();
-  }
-
-  return {
-    get timeline() {
-      return timeline;
-    },
-    get input() {
-      return input;
-    },
-    set input(v: string) {
-      input = v;
-    },
-    get loading() {
-      return loading;
-    },
-    get recording() {
-      return recording;
-    },
-    get transcribing() {
-      return transcribing;
-    },
-    get mediaStream() {
-      return mediaStream;
-    },
-    get pendingMedia() {
-      return pendingMedia;
-    },
-    get dragging() {
-      return dragging;
-    },
-    set dragging(v: boolean) {
-      dragging = v;
-    },
-    set onSend(cb: (() => void) | null) {
-      onSend = cb;
-    },
-    init,
-    reportVisibility,
-    isGroupExpanded,
-    toggleGroupExpanded,
-    send,
-    toggleRecording,
-    recordAndSend,
-    attachFiles,
-    handleDrop,
-    removeMedia,
-    destroy,
-  };
 }
 
-export const chat = createChat();
+function toRaw(item: HistoryItem): RawItem {
+  return item.type === "message"
+    ? { ...item, content: item.content ?? "", media: item.media ?? [] }
+    : { ...item, type: "activity" };
+}
+
+/** The agent conversation: history, live messages, the outgoing draft. */
+class Chat {
+  items = $state<RawItem[]>([]);
+  loaded = $state(false);
+  processing = $state(false);
+  draft = $state("");
+  attachments = $state<string[]>([]);
+  uploading = $state(0);
+  /** Agent messages that arrived while the Agent page was not shown. */
+  unread = $state(0);
+  /** Set by the Agent page while it is mounted. */
+  viewing = false;
+  dismissed = $state(loadDismissed());
+  /** Bumped to ask the composer to take focus (palette, "c" shortcut). */
+  focusRequest = $state(0);
+
+  entries = $derived(buildTimeline(this.items));
+
+  private loading: Promise<void> | null = null;
+
+  /** Loads history once; later calls reuse the cached timeline. */
+  load(): Promise<void> {
+    this.loading ??= this.fetch();
+    return this.loading;
+  }
+
+  resync() {
+    if (this.loaded) void this.fetch();
+  }
+
+  private async fetch() {
+    try {
+      const history = await getHistory();
+      this.items = history.items.map(toRaw);
+      this.loaded = true;
+    } catch (err) {
+      this.loading = null;
+      reportError(err, "Couldn't load the conversation", () => this.load());
+    }
+  }
+
+  receive(content: string) {
+    this.processing = false;
+    this.items.push({
+      type: "message",
+      role: "assistant",
+      content,
+      timestamp: new Date().toISOString(),
+    });
+    if (!this.viewing && !isNoise(content)) this.unread++;
+  }
+
+  receiveActivity(event: ActivityEvent) {
+    const queued = this.items.find((i) => i.type === "message" && i.queued);
+    if (queued && queued.type === "message") queued.queued = false;
+    this.items.push({ type: "activity", ...event });
+  }
+
+  async send() {
+    const content = this.draft.trim();
+    const media = [...this.attachments];
+    if ((!content && media.length === 0) || this.uploading > 0) return;
+    const message: RawItem = {
+      type: "message",
+      role: "user",
+      content,
+      media,
+      timestamp: new Date().toISOString(),
+      queued: this.processing,
+    };
+    this.items.push(message);
+    this.draft = "";
+    this.attachments = [];
+    this.processing = true;
+    try {
+      await sendMessage(content, media);
+    } catch (err) {
+      this.processing = false;
+      this.items = this.items.filter((i) => i !== message);
+      this.draft = content;
+      this.attachments = media;
+      reportError(err, "Message not sent", () => this.send());
+    }
+  }
+
+  async attach(files: Iterable<File>) {
+    for (const file of files) {
+      this.uploading++;
+      try {
+        this.attachments.push(await uploadFile(file));
+      } catch (err) {
+        reportError(err, `Couldn't attach ${file.name}`);
+      } finally {
+        this.uploading--;
+      }
+    }
+  }
+
+  detach(index: number) {
+    this.attachments.splice(index, 1);
+  }
+
+  dismiss(key: string) {
+    this.dismissed = new Set([...this.dismissed, key]);
+    try {
+      localStorage.setItem(
+        DISMISSED_KEY,
+        JSON.stringify([...this.dismissed].slice(-500)),
+      );
+    } catch {
+      // Private mode: dismissal lasts for this session only.
+    }
+  }
+}
+
+export const chat = new Chat();
