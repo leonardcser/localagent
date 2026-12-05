@@ -125,10 +125,9 @@ func (sm *SessionManager) AddFullMessageWithMedia(sessionKey string, msg provide
 	now := time.Now()
 
 	sm.mu.Lock()
+	defer sm.mu.Unlock()
 	s := sm.getOrCreate(sessionKey)
 	s.messages = append(s.messages, storedMessage{Msg: msg, Ts: now, Media: media})
-	sm.mu.Unlock()
-
 	sm.appendRecord(sessionKey, msgRecord{
 		T:     recMsg,
 		Msg:   msg,
@@ -139,10 +138,9 @@ func (sm *SessionManager) AddFullMessageWithMedia(sessionKey string, msg provide
 
 func (sm *SessionManager) AddActivity(sessionKey string, evt activity.Event) {
 	sm.mu.Lock()
+	defer sm.mu.Unlock()
 	s := sm.getOrCreate(sessionKey)
 	s.Activity = append(s.Activity, evt)
-	sm.mu.Unlock()
-
 	sm.appendRecord(sessionKey, actRecord{
 		T:         recAct,
 		EventType: string(evt.Type),
@@ -232,13 +230,9 @@ func (sm *SessionManager) SetSummary(key string, summary string) {
 	now := time.Now()
 
 	sm.mu.Lock()
-	s, ok := sm.sessions[key]
-	if ok {
+	defer sm.mu.Unlock()
+	if s, ok := sm.sessions[key]; ok {
 		s.Summary = summary
-	}
-	sm.mu.Unlock()
-
-	if ok {
 		sm.appendRecord(key, sumRecord{
 			T:       recSum,
 			Content: summary,
@@ -292,6 +286,8 @@ func validateFilename(filename string) bool {
 	return filename != "." && filepath.IsLocal(filename) && !strings.ContainsAny(filename, `/\`)
 }
 
+// appendRecord appends one record to the session file. Callers hold sm.mu,
+// which orders appends and keeps them from racing a rewriteFile.
 func (sm *SessionManager) appendRecord(key string, record any) {
 	if sm.storage == "" {
 		return
@@ -317,7 +313,9 @@ func (sm *SessionManager) appendRecord(key string, record any) {
 	}
 	defer f.Close()
 
-	f.Write(data)
+	if _, err := f.Write(data); err != nil {
+		logger.Warn("session: failed to append to %s: %v", path, err)
+	}
 }
 
 func (sm *SessionManager) rewriteFile(key string, s *Session) {
@@ -373,7 +371,11 @@ func (sm *SessionManager) rewriteFile(key string, s *Session) {
 		}
 	}
 
-	f.Close()
+	if err := f.Close(); err != nil {
+		logger.Warn("session: failed to write %s: %v", tmpPath, err)
+		os.Remove(tmpPath)
+		return
+	}
 
 	if err := os.Rename(tmpPath, path); err != nil {
 		logger.Warn("session: failed to rename temp file: %v", err)
