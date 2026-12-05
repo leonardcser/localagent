@@ -66,6 +66,9 @@ func (s *Server) GetPushManager() *PushManager {
 }
 
 func (s *Server) setupRoutes() {
+	s.echo.GET("/api/session", s.handleSession)
+	s.echo.GET("/api/session/signin", s.handleSessionSignIn)
+
 	s.echo.POST("/api/messages", s.handleSendMessage)
 	s.echo.POST("/api/upload", s.handleUpload)
 	s.echo.GET("/api/history", s.handleHistory)
