@@ -59,10 +59,11 @@ uses the OpenAI-compatible chat completions API to talk to any LLM provider
   goes through the bus. Channels publish inbound; the agent consumes inbound,
   produces outbound; the dispatcher routes outbound to channels.
 - **`tools`** - Tool system. `Tool` interface (`Name`, `Description`,
-  `Parameters`, `Execute`). Optional interfaces: `ContextualTool` (receives
-  channel/chatID), `AsyncTool` (background execution with callback).
-  `ToolRegistry` manages registration and execution. `RunToolLoop` is a reusable
-  LLM-tool iteration loop used by subagents and memory flush.
+  `Parameters`, `Execute`). Optional interface: `ContextualTool` (receives
+  channel/chatID). `ToolRegistry` manages registration and execution.
+  `RunToolLoop` is a reusable LLM-tool iteration loop used by memory flush.
+  File tools are confined to the workspace (`fspath.go`, built on `os.Root`);
+  skill directories are readable too.
 - **`providers`** - `LLMProvider` interface and `HTTPProvider` implementation.
   Uses OpenAI-compatible `/v1/chat/completions` endpoint. `Message` type
   supports multimodal content (text + images via base64 data URLs).
@@ -72,9 +73,14 @@ uses the OpenAI-compatible chat completions API to talk to any LLM provider
 - **`session`** - JSONL-based session persistence. Stores messages, activity
   events, and summaries. Sessions are identified by keys like `web:default` or
   `cli:default`.
-- **`webchat`** - HTTP server (Echo v5) serving the SvelteKit SPA and API
-  endpoints (`/api/messages`, `/api/upload`, `/api/history`, `/api/events` SSE).
-  Static files are embedded via `//go:embed`.
+- **`webchat`** - HTTP server (Echo v5) serving the SvelteKit SPA and the JSON
+  API (`/api/messages`, `/api/upload`, `/api/history`, `/api/events` SSE,
+  tasks, blocks, links, images, voice). Errors are always `{"error": "..."}`
+  with a matching status; cross-origin state-changing requests are rejected.
+  Uploads are referenced by file name, never by server path. Static files are
+  embedded via `//go:embed`.
+- **`todo`** - Tasks, time blocks and links in SQLite. Validates input and
+  returns `ErrNotFound` / `*InvalidError`, which the API maps to 404 / 400.
 - **`prompts`** - All prompt templates loaded via `//go:embed` from `.txt` files
   in the same package.
 - **`skills`** - Skill system. Skills are `SKILL.md` files with YAML frontmatter
@@ -93,14 +99,7 @@ uses the OpenAI-compatible chat completions API to talk to any LLM provider
 
 `ToolResult` has three content fields: `ForLLM` (fed back to the LLM), `ForUser`
 (sent directly to the user), and `Silent` (suppresses user output). Constructor
-helpers: `SuccessResult`, `ErrorResult`, `SilentResult`, `AsyncResult`.
-
-### Subagent system
-
-Two tool types for delegating work: `spawn` (async, runs in background
-goroutine, reports via bus) and `subagent` (synchronous, blocks until complete).
-Both use `SubagentManager` which creates a separate tool registry (without
-spawn/subagent tools to prevent recursion).
+helpers: `NewToolResult`, `ErrorResult`, `SilentResult`.
 
 ### Frontend (`web/`)
 

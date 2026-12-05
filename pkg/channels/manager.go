@@ -7,37 +7,23 @@ import (
 	"sync"
 
 	"localagent/pkg/bus"
-	"localagent/pkg/config"
 	"localagent/pkg/constants"
 	"localagent/pkg/logger"
 )
 
+// Manager starts and stops channels and routes outbound bus messages to them.
 type Manager struct {
-	channels     map[string]Channel
-	bus          *bus.MessageBus
-	config       *config.Config
-	dispatchTask *asyncTask
-	mu           sync.RWMutex
+	channels       map[string]Channel
+	bus            *bus.MessageBus
+	stopDispatcher context.CancelFunc
+	mu             sync.RWMutex
 }
 
-type asyncTask struct {
-	cancel context.CancelFunc
-}
-
-func NewManager(cfg *config.Config, messageBus *bus.MessageBus) (*Manager, error) {
-	m := &Manager{
+func NewManager(messageBus *bus.MessageBus) *Manager {
+	return &Manager{
 		channels: make(map[string]Channel),
 		bus:      messageBus,
-		config:   cfg,
 	}
-
-	m.initChannels()
-
-	return m, nil
-}
-
-func (m *Manager) initChannels() {
-	logger.Info("initializing channel manager")
 }
 
 func (m *Manager) StartAll(ctx context.Context) error {
@@ -60,7 +46,7 @@ func (m *Manager) StartAll(ctx context.Context) error {
 	}
 
 	dispatchCtx, cancel := context.WithCancel(ctx)
-	m.dispatchTask = &asyncTask{cancel: cancel}
+	m.stopDispatcher = cancel
 	go m.dispatchOutbound(dispatchCtx)
 
 	logger.Info("all channels started")
@@ -73,9 +59,9 @@ func (m *Manager) StopAll(ctx context.Context) error {
 
 	logger.Info("stopping all channels")
 
-	if m.dispatchTask != nil {
-		m.dispatchTask.cancel()
-		m.dispatchTask = nil
+	if m.stopDispatcher != nil {
+		m.stopDispatcher()
+		m.stopDispatcher = nil
 	}
 
 	for name, channel := range m.channels {
@@ -123,20 +109,6 @@ func (m *Manager) dispatchOutbound(ctx context.Context) {
 	}
 }
 
-func (m *Manager) GetStatus() map[string]any {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	status := make(map[string]any)
-	for name, channel := range m.channels {
-		status[name] = map[string]any{
-			"enabled": true,
-			"running": channel.IsRunning(),
-		}
-	}
-	return status
-}
-
 func (m *Manager) GetEnabledChannels() []string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -152,28 +124,4 @@ func (m *Manager) RegisterChannel(name string, channel Channel) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.channels[name] = channel
-}
-
-func (m *Manager) UnregisterChannel(name string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	delete(m.channels, name)
-}
-
-func (m *Manager) SendToChannel(ctx context.Context, channelName, chatID, content string) error {
-	m.mu.RLock()
-	channel, exists := m.channels[channelName]
-	m.mu.RUnlock()
-
-	if !exists {
-		return fmt.Errorf("channel %s not found", channelName)
-	}
-
-	msg := bus.OutboundMessage{
-		Channel: channelName,
-		ChatID:  chatID,
-		Content: content,
-	}
-
-	return channel.Send(ctx, msg)
 }

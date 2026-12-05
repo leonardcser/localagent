@@ -278,11 +278,7 @@ func gatewayCmd() {
 		return tools.NewToolResult(text)
 	})
 
-	channelManager, err := channels.NewManager(cfg, msgBus)
-	if err != nil {
-		fmt.Printf("Error creating channel manager: %v\n", err)
-		os.Exit(1)
-	}
+	channelManager := channels.NewManager(msgBus)
 
 	webCh := webchat.NewWebChatChannel(&cfg.WebChat, msgBus, cfg.DataDir(), cfg.Tools.STT, cfg.Tools.TTS, cfg.Tools.Image)
 	webCh.SetSessionManager(agentLoop.GetSessionManager())

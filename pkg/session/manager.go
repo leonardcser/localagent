@@ -87,7 +87,6 @@ func NewSessionManager(storage string) *SessionManager {
 
 	if storage != "" {
 		os.MkdirAll(storage, 0755)
-		sm.migrateJSON()
 		sm.loadSessions()
 	}
 
@@ -271,11 +270,6 @@ func (sm *SessionManager) TruncateHistory(key string, keepLast int) {
 	sm.rewriteFile(key, s)
 }
 
-// Save is a no-op; writes are now immediate via append.
-func (sm *SessionManager) Save(key string) error {
-	return nil
-}
-
 // File I/O
 
 func sanitizeFilename(key string) string {
@@ -456,60 +450,4 @@ func (sm *SessionManager) loadJSONL(path string) {
 	}
 
 	sm.sessions[key] = s
-}
-
-// Migration from old JSON format
-
-func (sm *SessionManager) migrateJSON() {
-	files, err := os.ReadDir(sm.storage)
-	if err != nil {
-		return
-	}
-
-	for _, file := range files {
-		if file.IsDir() || filepath.Ext(file.Name()) != ".json" {
-			continue
-		}
-
-		jsonPath := filepath.Join(sm.storage, file.Name())
-		data, err := os.ReadFile(jsonPath)
-		if err != nil {
-			continue
-		}
-
-		var old struct {
-			Key      string              `json:"key"`
-			Messages []providers.Message `json:"messages"`
-			Summary  string              `json:"summary,omitempty"`
-			Created  time.Time           `json:"created"`
-			Updated  time.Time           `json:"updated"`
-		}
-		if err := json.Unmarshal(data, &old); err != nil {
-			continue
-		}
-
-		s := &Session{
-			Key:     old.Key,
-			Summary: old.Summary,
-		}
-
-		// Distribute timestamps between Created and Updated
-		for i, msg := range old.Messages {
-			var ts time.Time
-			if len(old.Messages) == 1 {
-				ts = old.Updated
-			} else {
-				frac := float64(i) / float64(len(old.Messages)-1)
-				dur := old.Updated.Sub(old.Created)
-				ts = old.Created.Add(time.Duration(float64(dur) * frac))
-			}
-			s.messages = append(s.messages, storedMessage{Msg: msg, Ts: ts})
-		}
-
-		sm.sessions[old.Key] = s
-		sm.rewriteFile(old.Key, s)
-
-		os.Remove(jsonPath)
-		logger.Info("session: migrated %s from JSON to JSONL", old.Key)
-	}
 }

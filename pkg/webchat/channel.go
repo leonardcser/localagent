@@ -67,7 +67,7 @@ type WebChatChannel struct {
 }
 
 func NewWebChatChannel(cfg *config.WebChatConfig, msgBus *bus.MessageBus, dataDir string, stt config.STTConfig, tts config.TTSConfig, image config.ImageConfig) *WebChatChannel {
-	base := channels.NewBaseChannel("web", cfg, msgBus, nil)
+	base := channels.NewBaseChannel("web", msgBus)
 	ch := &WebChatChannel{
 		BaseChannel: base,
 		config:      cfg,
@@ -204,15 +204,7 @@ func (ch *WebChatChannel) BroadcastLinkEvent(evt todo.LinkEvent) {
 	})
 }
 
-func (ch *WebChatChannel) IsAllowed(senderID string) bool {
-	return true
-}
-
 func (ch *WebChatChannel) HandleIncoming(content string, media []string, metadata map[string]string) {
-	if !ch.IsAllowed("web-user") {
-		return
-	}
-
 	sessionKey := webSessionKey
 
 	// Persist user message to session immediately so it survives page refresh

@@ -35,10 +35,10 @@ func (r *ToolRegistry) Get(name string) (Tool, bool) {
 }
 
 func (r *ToolRegistry) Execute(ctx context.Context, name string, args map[string]any) *ToolResult {
-	return r.ExecuteWithContext(ctx, name, args, "", "", nil)
+	return r.ExecuteWithContext(ctx, name, args, "", "")
 }
 
-func (r *ToolRegistry) ExecuteWithContext(ctx context.Context, name string, args map[string]any, channel, chatID string, asyncCallback AsyncCallback) *ToolResult {
+func (r *ToolRegistry) ExecuteWithContext(ctx context.Context, name string, args map[string]any, channel, chatID string) *ToolResult {
 	tool, ok := r.Get(name)
 	if !ok {
 		return ErrorResult(fmt.Sprintf("tool %q not found", name)).WithError(fmt.Errorf("tool not found"))
@@ -48,18 +48,12 @@ func (r *ToolRegistry) ExecuteWithContext(ctx context.Context, name string, args
 		contextualTool.SetContext(channel, chatID)
 	}
 
-	if asyncTool, ok := tool.(AsyncTool); ok && asyncCallback != nil {
-		asyncTool.SetCallback(asyncCallback)
-	}
-
 	start := time.Now()
 	result := tool.Execute(ctx, args)
 	duration := time.Since(start)
 
 	if result.IsError {
 		logger.Error("tool %s failed (%dms): %s", name, duration.Milliseconds(), result.ForLLM)
-	} else if result.Async {
-		logger.Info("tool %s started async (%dms)", name, duration.Milliseconds())
 	} else {
 		logger.Debug("tool %s completed (%dms)", name, duration.Milliseconds())
 	}

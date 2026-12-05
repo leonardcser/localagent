@@ -1,10 +1,8 @@
 package tools
 
-import "encoding/json"
-
 // ToolResult represents the structured return value from tool execution.
 // It provides clear semantics for different types of results and supports
-// async operations, user-facing messages, and error handling.
+// user-facing messages and error handling.
 type ToolResult struct {
 	// ForLLM is the content sent to the LLM for context.
 	// Required for all results.
@@ -22,10 +20,6 @@ type ToolResult struct {
 	// IsError indicates whether the tool execution failed.
 	// When true, the result should be treated as an error.
 	IsError bool `json:"is_error"`
-
-	// Async indicates whether the tool is running asynchronously.
-	// When true, the tool will complete later and notify via callback.
-	Async bool `json:"async"`
 
 	// Err is the underlying error (not JSON serialized).
 	// Used for internal error handling and logging.
@@ -60,27 +54,6 @@ func SilentResult(forLLM string) *ToolResult {
 		ForLLM:  forLLM,
 		Silent:  true,
 		IsError: false,
-		Async:   false,
-	}
-}
-
-// AsyncResult creates a ToolResult for async operations.
-// The task will run in the background and complete later.
-//
-// Use this for long-running operations like:
-// - Subagent spawns
-// - Background processing
-// - External API calls with callbacks
-//
-// Example:
-//
-//	result := AsyncResult("Subagent spawned, will report back")
-func AsyncResult(forLLM string) *ToolResult {
-	return &ToolResult{
-		ForLLM:  forLLM,
-		Silent:  false,
-		IsError: false,
-		Async:   true,
 	}
 }
 
@@ -95,19 +68,7 @@ func ErrorResult(message string) *ToolResult {
 		ForLLM:  message,
 		Silent:  false,
 		IsError: true,
-		Async:   false,
 	}
-}
-
-// MarshalJSON implements custom JSON serialization.
-// The Err field is excluded from JSON output via the json:"-" tag.
-func (tr *ToolResult) MarshalJSON() ([]byte, error) {
-	type Alias ToolResult
-	return json.Marshal(&struct {
-		*Alias
-	}{
-		Alias: (*Alias)(tr),
-	})
 }
 
 // WithError sets the Err field and returns the result for chaining.

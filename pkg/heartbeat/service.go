@@ -251,12 +251,6 @@ func (hs *HeartbeatService) executeHeartbeat() {
 		return
 	}
 
-	if result.Async {
-		hs.logInfo("Async task started: %s", result.ForLLM)
-		logger.Info("heartbeat: async task started: %s", result.ForLLM)
-		return
-	}
-
 	// For cron events, deliver unless already sent via message tool
 	if hp.isCronEvent {
 		if result.Silent {
@@ -322,22 +316,6 @@ func StripHeartbeatToken(raw string) (text string, shouldSkip bool) {
 		return stripped, true
 	}
 	return stripped, false
-}
-
-// RequestWakeNow triggers an immediate heartbeat with the given event text.
-func (hs *HeartbeatService) RequestWakeNow(text string) {
-	hs.mu.RLock()
-	eq := hs.eventQueue
-	hs.mu.RUnlock()
-
-	if eq == nil {
-		return
-	}
-
-	eq.EnqueueAndWake(Event{
-		Source:  "wake",
-		Message: text,
-	})
 }
 
 type heartbeatPrompt struct {
