@@ -579,6 +579,7 @@ func TestSpeakable(t *testing.T) {
 		"**Two** tasks:\n- groceries\n- laundry":         "Two tasks: groceries laundry",
 		"See [the page](https://a.b) or https://c.d now": "See the page or now",
 		"# Title\n`code` here":                           "Title code here",
+		"Nothing due \u2014 relax":                       "Nothing due, relax",
 	}
 	for in, want := range cases {
 		if got := speakable(in); got != want {

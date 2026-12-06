@@ -55,6 +55,7 @@ var (
 	listMark  = regexp.MustCompile(`(?m)^\s*(?:[-*+]|\d+[.)])\s+`)
 	heading   = regexp.MustCompile(`(?m)^\s*#+\s*`)
 	emphasis  = regexp.MustCompile("[*_`~]+")
+	dashes    = regexp.MustCompile(`\s*[\x{2013}\x{2014}]\s*`) // en and em dashes read as pauses
 	spaces    = regexp.MustCompile(`\s+`)
 	sentences = regexp.MustCompile(`[.!?](?:\s|$)`)
 )
@@ -70,6 +71,7 @@ func speakable(text string) string {
 	text = heading.ReplaceAllString(text, "")
 	text = listMark.ReplaceAllString(text, "")
 	text = emphasis.ReplaceAllString(text, "")
+	text = dashes.ReplaceAllString(text, ", ")
 	text = strings.TrimSpace(spaces.ReplaceAllString(text, " "))
 	if len(text) <= maxSpoken {
 		return text
