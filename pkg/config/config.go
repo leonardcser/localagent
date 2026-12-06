@@ -22,6 +22,7 @@ type Config struct {
 	Tools          ToolsConfig     `json:"tools"`
 	Heartbeat      HeartbeatConfig `json:"heartbeat"`
 	WebChat        WebChatConfig   `json:"webchat"`
+	Voice          VoiceConfig     `json:"voice"`
 	AllowedDomains []string        `json:"allowed_domains"`
 	mu             sync.RWMutex
 }
@@ -149,6 +150,22 @@ func (t TTSConfig) ResolveAPIKey() string {
 	return os.Getenv(t.APIKeyEnv)
 }
 
+// VoiceConfig sets up full-duplex voice calls. They need a duplex engine
+// URL and speech-to-text (tools.stt) for the user's side.
+type VoiceConfig struct {
+	URL       string `json:"url"`         // duplex engine WebSocket, e.g. wss://host/duplex/ws
+	APIKeyEnv string `json:"api_key_env"` // env var with the bearer token
+	Voice     string `json:"voice"`       // engine voice preset, e.g. NATF2
+	Persona   string `json:"persona"`     // engine persona; empty uses the built-in one
+}
+
+func (v VoiceConfig) ResolveAPIKey() string {
+	if v.APIKeyEnv == "" {
+		return ""
+	}
+	return os.Getenv(v.APIKeyEnv)
+}
+
 type ToolsConfig struct {
 	PDF           PDFConfig           `json:"pdf"`
 	STT           STTConfig           `json:"stt"`
@@ -239,7 +256,7 @@ func (c *Config) DataDir() string {
 }
 
 // ServiceDomains extracts host from configured service URLs
-// (provider API base, PDF, STT, Image).
+// (provider API base, tools, voice engine).
 func (c *Config) ServiceDomains() []string {
 	var domains []string
 	for _, rawURL := range []string{
@@ -250,6 +267,7 @@ func (c *Config) ServiceDomains() []string {
 		c.Tools.Image.URL,
 		c.Tools.HomeAssistant.URL,
 		c.Tools.Calendar.URL,
+		c.Voice.URL,
 	} {
 		if rawURL == "" {
 			continue

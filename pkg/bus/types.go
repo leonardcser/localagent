@@ -15,6 +15,7 @@ type OutboundMessage struct {
 	Channel string `json:"channel"`
 	ChatID  string `json:"chat_id"`
 	Content string `json:"content"`
+	Error   bool   `json:"error,omitempty"` // Content describes a failed turn
 }
 
 type MessageHandler func(InboundMessage) error

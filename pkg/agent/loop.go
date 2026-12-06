@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,17 +52,19 @@ type AgentLoop struct {
 
 // processOptions configures how a message is processed
 type processOptions struct {
-	SessionKey      string   // Session identifier for history/context
-	Channel         string   // Target channel for tool execution
-	ChatID          string   // Target chat ID for tool execution
-	SenderID        string   // Sender identifier (for activity events)
-	UserMessage     string   // User message content (may include prefix)
-	Media           []string // Media file paths attached to the message
-	DefaultResponse string   // Response when LLM returns empty
-	EnableSummary   bool     // Whether to trigger summarization
-	SendResponse    bool     // Whether to send response via bus
-	NoHistory       bool     // If true, don't load session history (for heartbeat)
-	Persisted       bool     // If true, user message was already saved to session by the channel
+	SessionKey      string         // Session identifier for history/context
+	Channel         string         // Target channel for tool execution
+	ChatID          string         // Target chat ID for tool execution
+	SenderID        string         // Sender identifier (for activity events)
+	UserMessage     string         // User message content (may include prefix)
+	Media           []string       // Media file paths attached to the message
+	DefaultResponse string         // Response when LLM returns empty
+	EnableSummary   bool           // Whether to trigger summarization
+	SendResponse    bool           // Whether to send response via bus
+	NoHistory       bool           // If true, don't load session history (for heartbeat)
+	ChannelPrompt   string         // Channel-specific system prompt section
+	LLMOptions      map[string]any // Extra LLM request fields for this turn
+	Persisted       bool           // If true, user message was already saved to session by the channel
 }
 
 // createToolRegistry creates a tool registry with common tools.
@@ -202,7 +205,8 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 			}
 
 			response, err := al.processMessage(ctx, msg)
-			if err != nil {
+			failed := err != nil
+			if failed {
 				response = fmt.Sprintf("Error processing message: %v", err)
 				// Persist the error response so it survives page reload
 				if msg.SessionKey != "" {
@@ -210,11 +214,13 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				}
 			}
 
-			if response != "" {
+			// A reply the message tool already delivered is not sent twice.
+			if response != "" && !al.deliveredByMessageTool(response) {
 				al.bus.PublishOutbound(bus.OutboundMessage{
 					Channel: msg.Channel,
 					ChatID:  msg.ChatID,
 					Content: response,
+					Error:   failed,
 				})
 			}
 		}
@@ -242,6 +248,15 @@ func (al *AgentLoop) WasMessageToolCalled() bool {
 	if tool, ok := al.tools.Get("message"); ok {
 		if mt, ok := tool.(*tools.MessageTool); ok {
 			return mt.WasCalled()
+		}
+	}
+	return false
+}
+
+func (al *AgentLoop) deliveredByMessageTool(content string) bool {
+	if tool, ok := al.tools.Get("message"); ok {
+		if mt, ok := tool.(*tools.MessageTool); ok {
+			return mt.Delivered(content)
 		}
 	}
 	return false
@@ -315,6 +330,15 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 	}
 	logger.Info("processing message from %s:%s session=%s: %s", msg.Channel, msg.SenderID, msg.SessionKey, logContent)
 
+	var channelPrompt string
+	var llmOptions map[string]any
+	if msg.Channel == constants.VoiceChannel {
+		// Someone is waiting on the call: answer from the tools without
+		// reasoning first, which cuts seconds off every result.
+		channelPrompt = fmt.Sprintf(prompts.VoiceSystem, msg.Metadata[constants.VoiceTranscriptKey])
+		llmOptions = noThinking
+	}
+
 	return al.runAgentLoop(ctx, processOptions{
 		SessionKey:      msg.SessionKey,
 		Channel:         msg.Channel,
@@ -326,6 +350,8 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 		EnableSummary:   true,
 		SendResponse:    false,
 		Persisted:       msg.Persisted,
+		ChannelPrompt:   channelPrompt,
+		LLMOptions:      llmOptions,
 	})
 }
 
@@ -374,6 +400,7 @@ func (al *AgentLoop) runAgentLoop(ctx context.Context, opts processOptions) (str
 		opts.Media,
 		opts.Channel,
 		opts.ChatID,
+		opts.ChannelPrompt,
 		opts.NoHistory,
 	)
 
@@ -466,10 +493,12 @@ func (al *AgentLoop) runLLMIteration(ctx context.Context, messages []providers.M
 		logger.Debug("full LLM request: iteration=%d messages=%s tools=%s", iteration, formatMessagesForLog(messages), formatToolsForLog(providerToolDefs))
 
 		// Call LLM
-		response, err := al.provider.Chat(ctx, messages, providerToolDefs, al.model, map[string]any{
+		options := map[string]any{
 			"max_tokens":  8192,
 			"temperature": 0.7,
-		})
+		}
+		maps.Copy(options, opts.LLMOptions)
+		response, err := al.provider.Chat(ctx, messages, providerToolDefs, al.model, options)
 
 		if err != nil {
 			logger.Error("LLM call failed: iteration=%d: %v", iteration, err)

@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"localagent/pkg/bus"
 	"localagent/pkg/session"
@@ -14,6 +15,7 @@ type MessageTool struct {
 	defaultChannel string
 	defaultChatID  string
 	called         bool
+	sent           string // last content sent this turn
 }
 
 func NewMessageTool(msgBus *bus.MessageBus, sessions *session.SessionManager) *MessageTool {
@@ -25,7 +27,7 @@ func (t *MessageTool) Name() string {
 }
 
 func (t *MessageTool) Description() string {
-	return "Send a message to the user. Use this when you want to communicate something."
+	return "Send a message to the user outside a conversation, e.g. from a heartbeat or scheduled job. Never use it to answer the user: your reply is delivered already."
 }
 
 func (t *MessageTool) Parameters() map[string]any {
@@ -45,10 +47,16 @@ func (t *MessageTool) SetContext(channel, chatID string) {
 	t.defaultChannel = channel
 	t.defaultChatID = chatID
 	t.called = false
+	t.sent = ""
 }
 
 func (t *MessageTool) WasCalled() bool {
 	return t.called
+}
+
+// Delivered reports whether content was already sent to the user this turn.
+func (t *MessageTool) Delivered(content string) bool {
+	return t.called && strings.TrimSpace(t.sent) == strings.TrimSpace(content)
 }
 
 func (t *MessageTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
@@ -76,6 +84,7 @@ func (t *MessageTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 	}
 
 	t.called = true
+	t.sent = content
 
 	return &ToolResult{
 		ForLLM: content,

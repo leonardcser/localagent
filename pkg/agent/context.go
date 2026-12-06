@@ -164,7 +164,9 @@ func (cb *ContextBuilder) LoadBootstrapFiles() string {
 	return result.String()
 }
 
-func (cb *ContextBuilder) BuildMessages(history []providers.Message, summary string, currentMessage string, media []string, channel, chatID string, includeHeartbeat bool) []providers.Message {
+// BuildMessages assembles the request for one turn. channelPrompt holds
+// channel-specific instructions (e.g. a voice call) and may be empty.
+func (cb *ContextBuilder) BuildMessages(history []providers.Message, summary string, currentMessage string, media []string, channel, chatID, channelPrompt string, includeHeartbeat bool) []providers.Message {
 	messages := []providers.Message{}
 
 	systemPrompt := cb.BuildSystemPrompt(includeHeartbeat)
@@ -172,6 +174,9 @@ func (cb *ContextBuilder) BuildMessages(history []providers.Message, summary str
 	// Add Current Session info if provided
 	if channel != "" && chatID != "" {
 		systemPrompt += fmt.Sprintf("\n\n## Current Session\nChannel: %s\nChat ID: %s", channel, chatID)
+	}
+	if channelPrompt != "" {
+		systemPrompt += "\n\n" + strings.TrimSpace(channelPrompt)
 	}
 
 	logger.Debug("system prompt built: %d chars, %d lines",

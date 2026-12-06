@@ -28,7 +28,6 @@
   "dependencies": {
     "@internationalized/date": "^3.12.4",
     "@lucide/svelte": "^1.88.0",
-    "@ricky0123/vad-web": "^0.0.31",
     "@tailwindcss/vite": "^4.3.5",
     "bits-ui": "^2.24.0",
     "clsx": "^2.1.1",

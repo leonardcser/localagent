@@ -75,14 +75,19 @@ func TranscribeAudio(ctx context.Context, filePath, serviceURL, apiKey string) (
 		return "", fmt.Errorf("open file: %w", err)
 	}
 	defer f.Close()
+	return Transcribe(ctx, f, filepath.Base(filePath), serviceURL, apiKey)
+}
 
+// Transcribe uploads audio named filename to a Whisper service and returns
+// the transcribed text.
+func Transcribe(ctx context.Context, audio io.Reader, filename, serviceURL, apiKey string) (string, error) {
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
-	part, err := w.CreateFormFile("file", filepath.Base(filePath))
+	part, err := w.CreateFormFile("file", filename)
 	if err != nil {
 		return "", fmt.Errorf("create form file: %w", err)
 	}
-	if _, err := io.Copy(part, f); err != nil {
+	if _, err := io.Copy(part, audio); err != nil {
 		return "", fmt.Errorf("copy file: %w", err)
 	}
 	if err := w.WriteField("response_format", "json"); err != nil {

@@ -1,17 +1,24 @@
 <script lang="ts">
-import Mic from "@lucide/svelte/icons/mic";
-import X from "@lucide/svelte/icons/x";
 import { onMount } from "svelte";
-import IconButton from "#lib/ui/IconButton.svelte";
 import { voice } from "./voice.svelte.ts";
 
-const labels = {
-  idle: "",
-  connecting: "Connecting",
-  listening: "Listening",
-  processing: "Thinking",
-  speaking: "Speaking",
-};
+let captionsEl = $state<HTMLElement>();
+
+const status = $derived(
+  voice.state === "connecting"
+    ? "Connecting"
+    : voice.state === "live"
+      ? voice.muted
+        ? "Muted"
+        : "Live"
+      : "Call ended",
+);
+
+$effect(() => {
+  // Keep the newest caption in view as text streams in.
+  void voice.captions.at(-1)?.text;
+  captionsEl?.scrollTo({ top: captionsEl.scrollHeight });
+});
 
 onMount(() => {
   const onKey = (e: KeyboardEvent) => {
@@ -25,64 +32,153 @@ onMount(() => {
 });
 </script>
 
-<div
-  role="dialog"
-  aria-modal="true"
-  aria-label="Voice mode"
-  class="fixed inset-0 z-[70] flex flex-col items-center justify-center bg-bg pt-safe pb-safe animate-[fade-in_200ms_var(--ease-out)]"
->
-  <div class="absolute top-[max(1rem,env(safe-area-inset-top))] right-4">
-    <IconButton icon={X} label="End voice mode" shortcut="esc" size="lg" variant="secondary" class="rounded-full" onclick={() => voice.stop()} />
+<div class="voice" role="dialog" aria-modal="true" aria-label="Voice call">
+  <header>
+    <span class="status" aria-live="polite">{status}</span>
+    <span class="who" class:on={voice.userSpeaking}>You</span>
+    <span class="who" class:on={voice.assistantSpeaking}>Assistant</span>
+  </header>
+
+  <div class="captions" bind:this={captionsEl} aria-live="polite">
+    {#each voice.captions as c (c.id)}
+      <p class={c.role} class:inject={c.inject}>{c.text}</p>
+    {:else}
+      {#if voice.state === "live"}<p class="hint">Say something</p>{/if}
+    {/each}
   </div>
 
-  <div class="flex w-full max-w-md flex-col items-center gap-6 px-8 text-center">
-    <div class="orb relative flex size-32 items-center justify-center" data-state={voice.state}>
-      <span class="ring"></span>
-      <span class="ring [animation-delay:0.5s]"></span>
-      <span class="core relative flex size-20 items-center justify-center rounded-full bg-fill-strong text-fg-muted transition-colors duration-300">
-        <Mic class="size-8" strokeWidth={1.75} />
-      </span>
-    </div>
-    <p class="text-base font-medium text-fg-muted" aria-live="polite">{labels[voice.state]}</p>
-    {#if voice.transcript}<p class="text-lg text-fg-muted">{voice.transcript}</p>{/if}
-    {#if voice.response}<p class="max-h-[40dvh] overflow-y-auto text-lg text-fg">{voice.response}</p>{/if}
-    {#if voice.error}<p class="text-base text-danger">{voice.error}</p>{/if}
-  </div>
+  {#if voice.error}
+    <p class="error">{voice.error}</p>
+  {/if}
+  {#if voice.agentWorking}
+    <p class="working">Working on it</p>
+  {/if}
+
+  <footer>
+    {#if voice.state === "ended"}
+      <button type="button" onclick={() => voice.stop()}>Close</button>
+    {:else}
+      <button type="button" aria-pressed={voice.muted} disabled={voice.state !== "live"} onclick={() => voice.toggleMute()}>
+        {voice.muted ? "Unmute" : "Mute"}
+      </button>
+      <button type="button" class="end" onclick={() => voice.stop()}>End</button>
+    {/if}
+  </footer>
 </div>
 
 <style>
-  .ring {
-    position: absolute;
+  .voice {
+    --fg: var(--color-fg, var(--color-text-primary));
+    --muted: var(--color-fg-muted, var(--color-text-muted));
+    --line: var(--color-border, rgba(127, 127, 127, 0.25));
+    position: fixed;
     inset: 0;
-    border-radius: 9999px;
-    border: 1.5px solid var(--color-accent);
-    opacity: 0;
+    z-index: 70;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: max(16px, env(safe-area-inset-top)) 20px max(16px, env(safe-area-inset-bottom));
+    background: var(--color-bg);
+    color: var(--fg);
   }
-  [data-state="listening"] .core,
-  [data-state="speaking"] .core {
+  header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .status {
+    margin-right: auto;
+    color: var(--fg);
+    font-weight: 500;
+  }
+  .who::before {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: var(--line);
+    transition: background 120ms;
+  }
+  .who.on::before {
     background: var(--color-accent);
-    color: var(--color-accent-fg);
   }
-  [data-state="listening"] .ring,
-  [data-state="speaking"] .ring {
-    animation: ripple 2s var(--ease-out) infinite;
+  .captions {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+    max-width: 640px;
+    margin: 0 auto;
+    padding-top: 20vh;
+    font-size: 18px;
+    line-height: 1.45;
   }
-  [data-state="processing"] .core {
-    animation: breathe 1.6s ease-in-out infinite;
+  .captions p {
+    margin: 0;
   }
-  @keyframes ripple {
-    from {
-      transform: scale(0.65);
-      opacity: 0.5;
-    }
-    to {
-      transform: scale(1.35);
-      opacity: 0;
-    }
+  .user {
+    color: var(--muted);
+    text-align: right;
   }
-  @keyframes breathe {
+  .inject {
+    border-left: 2px solid var(--color-accent);
+    padding-left: 10px;
+  }
+  .hint {
+    color: var(--muted);
+    text-align: center;
+  }
+  .error,
+  .working {
+    margin: 0;
+    text-align: center;
+    font-size: 14px;
+  }
+  .error {
+    color: var(--color-danger, var(--color-error));
+  }
+  .working {
+    color: var(--muted);
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+  footer {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+  }
+  button {
+    min-width: 96px;
+    height: 36px;
+    padding: 0 16px;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: transparent;
+    color: var(--fg);
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  button[aria-pressed="true"] {
+    background: var(--line);
+  }
+  .end {
+    border-color: transparent;
+    background: var(--color-danger, var(--color-error));
+    color: white;
+  }
+  @keyframes pulse {
     50% {
-      transform: scale(1.05);
+      opacity: 0.45;
     }
   }
 </style>

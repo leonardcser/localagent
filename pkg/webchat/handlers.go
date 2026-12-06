@@ -111,8 +111,8 @@ func (s *Server) handleHistory(c *echo.Context) error {
 		return c.JSON(http.StatusOK, resp)
 	}
 
-	resp.Summary = s.channel.sessions.GetSummary(webSessionKey)
-	for _, entry := range s.channel.sessions.GetTimeline(webSessionKey) {
+	resp.Summary = s.channel.sessions.GetSummary(WebSessionKey)
+	for _, entry := range s.channel.sessions.GetTimeline(WebSessionKey) {
 		ts := entry.Timestamp.Format(time.RFC3339)
 		if evt := entry.Activity; evt != nil {
 			resp.Items = append(resp.Items, timelineItem{
