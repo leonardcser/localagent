@@ -27,7 +27,7 @@ func (t *MessageTool) Name() string {
 }
 
 func (t *MessageTool) Description() string {
-	return "Send a message to the user. Use this when you want to communicate something."
+	return "Send a message to the user outside a conversation, e.g. from a heartbeat or scheduled job. Never use it to answer the user: your reply is delivered already."
 }
 
 func (t *MessageTool) Parameters() map[string]any {
