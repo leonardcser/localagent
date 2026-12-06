@@ -90,7 +90,7 @@ $effect(() => {
                     class={cn(
                       "relative flex size-ctl-sm items-center justify-center rounded-md text-sm tabular-nums text-fg outline-none transition-colors duration-100",
                       "hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent",
-                      "data-[today]:font-semibold data-[today]:text-accent",
+                      "data-[today]:font-semibold data-[today]:not-data-[selected]:text-accent",
                       "data-[outside-month]:text-fg-subtle/60",
                       "data-[selected]:bg-accent data-[selected]:text-accent-fg data-[selected]:hover:bg-accent",
                     )}
