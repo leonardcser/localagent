@@ -139,3 +139,26 @@ export function weekStartsOn(locale: string): 0 | 1 | 2 | 3 | 4 | 5 | 6 {
   }
   return 1;
 }
+
+/** Quick choices offered by every date picker, in this order. */
+export function dateShortcuts(
+  today: string = localDay(),
+): { label: string; day: string }[] {
+  const dow = parseDay(today).getDay();
+  const saturday = addDays(today, (6 - dow + 7) % 7 || 7);
+  const monday = addDays(today, (1 - dow + 7) % 7 || 7);
+  const out = [
+    { label: "Today", day: today },
+    { label: "Tomorrow", day: addDays(today, 1) },
+    { label: "This weekend", day: saturday },
+    { label: "Next week", day: monday },
+  ];
+  // On Friday "this weekend" is tomorrow+1; on Saturday it is next week's.
+  return out.filter((o, i) => out.findIndex((p) => p.day === o.day) === i);
+}
+
+/** Replaces the day of a due value and keeps its time, if any. */
+export function withDay(due: string | undefined, day: string): string {
+  const time = due ? dueTime(due) : undefined;
+  return time ? `${day}T${time}` : day;
+}

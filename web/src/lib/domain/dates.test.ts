@@ -1,12 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import {
   addDays,
+  dateShortcuts,
   addMonths,
   dayHeading,
   daysBetween,
   dueLabel,
   dueState,
   localDay,
+  withDay,
 } from "./dates.ts";
 
 describe("localDay", () => {
@@ -78,5 +80,28 @@ describe("dayHeading", () => {
     expect(dayHeading("2026-12-05", today)).toBe("Yesterday");
     expect(dayHeading("2026-12-04", today)).toBe("Friday 4 December");
     expect(dayHeading("2025-12-04", today)).toBe("Thursday 4 December 2025");
+  });
+});
+
+describe("dateShortcuts / withDay", () => {
+  test("weekend and next week from a Sunday and a Friday", () => {
+    // 2026-12-06 is a Sunday.
+    expect(dateShortcuts("2026-12-06").map((o) => o.day)).toEqual([
+      "2026-12-06",
+      "2026-12-07",
+      "2026-12-12",
+    ]);
+    expect(
+      dateShortcuts("2026-12-11").map((o) => `${o.label}:${o.day}`),
+    ).toEqual([
+      "Today:2026-12-11",
+      "Tomorrow:2026-12-12",
+      "Next week:2026-12-14",
+    ]);
+  });
+
+  test("keeps a due time", () => {
+    expect(withDay("2026-12-06T09:30", "2026-12-08")).toBe("2026-12-08T09:30");
+    expect(withDay(undefined, "2026-12-08")).toBe("2026-12-08");
   });
 });
