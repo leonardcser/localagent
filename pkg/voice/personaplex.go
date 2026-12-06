@@ -13,9 +13,10 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// setupTimeout bounds connecting plus the engine's prompt prefill (about 2 s
-// for a new persona).
-const setupTimeout = 30 * time.Second
+// setupTimeout bounds connecting, a cold start of the engine (6 to 12 s
+// measured, about 30 s once after a new checkpoint while it converts its
+// weights) and the prompt prefill (about 2 s for a new persona).
+const setupTimeout = 60 * time.Second
 
 const writeTimeout = 5 * time.Second
 
@@ -30,6 +31,7 @@ type PersonaPlex struct {
 
 type ppMessage struct {
 	Type      string  `json:"type"`
+	Loaded    *bool   `json:"loaded,omitempty"`
 	Code      string  `json:"code,omitempty"`
 	Message   string  `json:"message,omitempty"`
 	Audio     string  `json:"audio,omitempty"`
@@ -44,7 +46,7 @@ type ppMessage struct {
 	T         float64 `json:"t,omitempty"`
 }
 
-func (p *PersonaPlex) Dial(ctx context.Context) (Conn, error) {
+func (p *PersonaPlex) Dial(ctx context.Context, starting func()) (Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, setupTimeout)
 	defer cancel()
 
@@ -69,9 +71,14 @@ func (p *PersonaPlex) Dial(ctx context.Context) (Conn, error) {
 	stop := context.AfterFunc(ctx, func() { ws.SetReadDeadline(time.Now()) })
 	defer stop()
 
-	if err := p.expect(ws, "hello"); err != nil {
+	hello, err := p.expect(ws, "hello")
+	if err != nil {
 		ws.Close()
 		return nil, err
+	}
+	cold := hello.Loaded != nil && !*hello.Loaded
+	if cold && starting != nil {
+		starting()
 	}
 	config := ppMessage{Type: "config", Audio: "pcm16", Voice: p.Voice, Persona: p.Persona}
 	ws.SetWriteDeadline(time.Now().Add(writeTimeout))
@@ -79,8 +86,11 @@ func (p *PersonaPlex) Dial(ctx context.Context) (Conn, error) {
 		ws.Close()
 		return nil, fmt.Errorf("configure duplex engine: %w", err)
 	}
-	if err := p.expect(ws, "ready"); err != nil {
+	if _, err := p.expect(ws, "ready"); err != nil {
 		ws.Close()
+		if cold && !errors.Is(err, ErrStartFailed) {
+			err = fmt.Errorf("%w: %w", ErrStartFailed, err)
+		}
 		return nil, err
 	}
 	if !stop() {
@@ -95,30 +105,33 @@ func (p *PersonaPlex) Dial(ctx context.Context) (Conn, error) {
 }
 
 // expect reads control messages until one of type want arrives.
-func (p *PersonaPlex) expect(ws *websocket.Conn, want string) error {
+func (p *PersonaPlex) expect(ws *websocket.Conn, want string) (ppMessage, error) {
 	for {
 		kind, data, err := ws.ReadMessage()
 		if err != nil {
 			if websocket.IsCloseError(err, websocket.CloseTryAgainLater) {
-				return ErrBusy
+				return ppMessage{}, ErrBusy
 			}
-			return fmt.Errorf("duplex engine handshake: %w", err)
+			return ppMessage{}, fmt.Errorf("duplex engine handshake: %w", err)
 		}
 		if kind != websocket.TextMessage {
 			continue
 		}
 		var msg ppMessage
 		if err := json.Unmarshal(data, &msg); err != nil {
-			return fmt.Errorf("duplex engine handshake: %w", err)
+			return ppMessage{}, fmt.Errorf("duplex engine handshake: %w", err)
 		}
 		switch msg.Type {
 		case want:
-			return nil
+			return msg, nil
 		case "error":
-			if msg.Code == "busy" {
-				return ErrBusy
+			switch msg.Code {
+			case "busy":
+				return ppMessage{}, ErrBusy
+			case "unavailable":
+				return ppMessage{}, fmt.Errorf("%w: %s", ErrStartFailed, msg.Message)
 			}
-			return fmt.Errorf("duplex engine: %s: %s", msg.Code, msg.Message)
+			return ppMessage{}, fmt.Errorf("duplex engine: %s: %s", msg.Code, msg.Message)
 		}
 	}
 }

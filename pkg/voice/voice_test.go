@@ -35,6 +35,11 @@ type fakeDuplex struct {
 	hold   bool           // keep injects active until cancelled
 	drop   chan struct{}  // closing it drops the connection
 	config chan ppMessage
+	// cold makes the engine load its model first: hello says not loaded
+	// and ready follows after this long.
+	cold time.Duration
+	// startErr fails the cold start with an unavailable error.
+	startErr bool
 }
 
 func newFakeDuplex(t *testing.T) *fakeDuplex {
@@ -76,7 +81,8 @@ func (f *fakeDuplex) serve(ws *websocket.Conn) {
 		}
 		ws.WriteJSON(v)
 	}
-	write(ppMessage{Type: "hello"})
+	loaded := f.cold == 0 && !f.startErr
+	write(ppMessage{Type: "hello", Loaded: &loaded})
 	var cfg ppMessage
 	if err := ws.ReadJSON(&cfg); err != nil {
 		return
@@ -84,6 +90,11 @@ func (f *fakeDuplex) serve(ws *websocket.Conn) {
 	select {
 	case f.config <- cfg:
 	default:
+	}
+	time.Sleep(f.cold)
+	if f.startErr {
+		write(ppMessage{Type: "error", Code: "unavailable", Message: "engine failed to start: CUDA out of memory"})
+		return
 	}
 	write(ppMessage{Type: "ready"})
 
@@ -428,6 +439,41 @@ func TestEngineBusy(t *testing.T) {
 	b := h.dial(t)
 	e := b.expect("error", isType("error"))
 	if e.Code != "busy" {
+		t.Fatalf("error = %+v", e)
+	}
+	<-b.closed
+}
+
+func TestColdStartReportsStarting(t *testing.T) {
+	f := newFakeDuplex(t)
+	f.cold = 300 * time.Millisecond
+	h := newHarness(t, &PersonaPlex{URL: f.url()}, nil)
+	b := h.dial(t)
+	b.expect("starting", isType("starting"))
+	started := time.Now()
+	b.expect("ready", isType("ready"))
+	if waited := time.Since(started); waited < 200*time.Millisecond {
+		t.Fatalf("ready %s after starting, want after the cold start", waited)
+	}
+}
+
+func TestWarmStartSkipsStarting(t *testing.T) {
+	f := newFakeDuplex(t)
+	h := newHarness(t, &PersonaPlex{URL: f.url()}, nil)
+	b := h.dial(t)
+	if e := <-b.events; e.Type != "ready" {
+		t.Fatalf("first event = %+v, want ready", e)
+	}
+}
+
+func TestColdStartFailure(t *testing.T) {
+	f := newFakeDuplex(t)
+	f.startErr = true
+	h := newHarness(t, &PersonaPlex{URL: f.url()}, nil)
+	b := h.dial(t)
+	b.expect("starting", isType("starting"))
+	e := b.expect("error", isType("error"))
+	if e.Code != "unavailable" || !strings.Contains(e.Message, "could not start") {
 		t.Fatalf("error = %+v", e)
 	}
 	<-b.closed

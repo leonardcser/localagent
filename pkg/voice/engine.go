@@ -18,12 +18,18 @@ const (
 	frameBytes = FrameSamples * 2
 )
 
-// ErrBusy means the engine already serves another call.
-var ErrBusy = errors.New("voice engine is busy")
+var (
+	// ErrBusy means the engine already serves another call.
+	ErrBusy = errors.New("voice engine is busy")
+	// ErrStartFailed means the engine could not load its model.
+	ErrStartFailed = errors.New("voice engine failed to start")
+)
 
 // Engine opens duplex conversations. Every Conn is a fresh conversation.
 type Engine interface {
-	Dial(ctx context.Context) (Conn, error)
+	// Dial calls starting, if not nil, when the engine has to load its model
+	// before the conversation can begin (a cold start of several seconds).
+	Dial(ctx context.Context, starting func()) (Conn, error)
 }
 
 // Conn is one live conversation with a duplex engine. Output is clocked by

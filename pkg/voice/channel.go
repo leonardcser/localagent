@@ -112,13 +112,19 @@ func (c *Channel) Serve(ctx context.Context, browser *websocket.Conn) {
 		c.mu.Unlock()
 	}()
 
-	conn, err := c.opts.Engine.Dial(s.ctx)
+	conn, err := c.opts.Engine.Dial(s.ctx, func() {
+		logger.Info("voice: engine is starting")
+		s.send(clientEvent{Type: "starting"})
+	})
 	if err != nil {
 		switch {
 		case errors.Is(err, ErrBusy):
 			logger.Info("voice: engine busy")
 			reject(browser, "busy", "The voice engine is in another call.")
 		case s.ctx.Err() != nil:
+		case errors.Is(err, ErrStartFailed):
+			logger.Warn("voice: %v", err)
+			reject(browser, "unavailable", "The voice engine could not start. Try again in a moment.")
 		default:
 			logger.Warn("voice: %v", err)
 			reject(browser, "unavailable", "The voice engine is unreachable.")

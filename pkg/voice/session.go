@@ -43,7 +43,7 @@ const (
 // Messages from localagent to the browser (WS text frames). Audio goes in
 // binary frames.
 type clientEvent struct {
-	Type     string `json:"type"`               // ready, caption, speaking, agent, error
+	Type     string `json:"type"`               // starting, ready, caption, speaking, agent, error
 	Role     string `json:"role,omitempty"`     // user or assistant
 	Text     string `json:"text,omitempty"`     // caption text (assistant: a delta)
 	Inject   bool   `json:"inject,omitempty"`   // caption spoken from an agent result
