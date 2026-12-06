@@ -3,12 +3,15 @@ import "../app.css";
 import { Tooltip } from "bits-ui";
 import { ModeWatcher } from "mode-watcher";
 import { onMount } from "svelte";
+import { replaceState } from "$app/navigation";
+import { page } from "$app/state";
 import { localDay } from "#lib/domain/dates.ts";
 import CommandPalette from "#lib/features/shell/CommandPalette.svelte";
 import SessionNotice from "#lib/features/shell/SessionNotice.svelte";
 import ShortcutsDialog from "#lib/features/shell/ShortcutsDialog.svelte";
 import Sidebar from "#lib/features/shell/Sidebar.svelte";
 import TabBar from "#lib/features/shell/TabBar.svelte";
+import TaskDetailHost from "#lib/features/tasks/TaskDetailHost.svelte";
 import { installShortcuts } from "#lib/features/shell/shortcuts.svelte.ts";
 import VoiceOverlay from "#lib/features/voice/VoiceOverlay.svelte";
 import { voice } from "#lib/features/voice/voice.svelte.ts";
@@ -37,6 +40,16 @@ $effect(() => {
   return live.start();
 });
 
+// Deep links (push notifications, the palette from another tab) open a task
+// with ?select=<id>; it becomes in-page state so a reload lands on the list.
+$effect(() => {
+  const id = page.url.searchParams.get("select");
+  if (!id) return;
+  const url = new URL(page.url.href);
+  url.searchParams.delete("select");
+  replaceState(url, { taskId: id });
+});
+
 // Show "Reconnecting" only for drops that last, not for instant retries.
 let offline = $state(false);
 $effect(() => {
@@ -59,11 +72,20 @@ onMount(() => {
   };
   const timer = setInterval(tick, 60_000);
   document.addEventListener("visibilitychange", tick);
+  // Deletes wait for their Undo; send them before the page goes away.
+  const flush = (e: Event) => {
+    if (e.type === "pagehide" || document.visibilityState === "hidden")
+      tasks.flushDeletes();
+  };
+  document.addEventListener("visibilitychange", flush);
+  window.addEventListener("pagehide", flush);
   return () => {
     stopSession();
     stopShortcuts();
     clearInterval(timer);
     document.removeEventListener("visibilitychange", tick);
+    document.removeEventListener("visibilitychange", flush);
+    window.removeEventListener("pagehide", flush);
   };
 });
 </script>
@@ -85,6 +107,7 @@ onMount(() => {
           <TabBar />
         </div>
       </div>
+      <TaskDetailHost />
     </div>
 
     {#if offline}

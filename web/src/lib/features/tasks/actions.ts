@@ -1,0 +1,65 @@
+// Task actions shared by rows, menus, the batch bar, the detail panel and
+// keyboard shortcuts. Each takes the ids it applies to.
+
+import type { Task } from "#lib/api/types.ts";
+import { withDay } from "#lib/domain/dates.ts";
+import { tasks } from "#lib/stores/tasks.svelte.ts";
+
+const pick = (ids: string[]) =>
+  ids.map((id) => tasks.byId.get(id)).filter((t): t is Task => !!t);
+
+/** Completes open tasks, or reopens them when all are done. */
+export function toggleDone(ids: string[]) {
+  const list = pick(ids);
+  if (list.length && list.every((t) => t.status === "done"))
+    return tasks.setStatus(ids, "todo");
+  return tasks.complete(
+    list.filter((t) => t.status !== "done").map((t) => t.id),
+  );
+}
+
+/** Flags the tasks, or unflags them when all are flagged. */
+export function toggleFlag(ids: string[]) {
+  const all = pick(ids).every((t) => t.flagged);
+  return tasks.update(ids, { flagged: !all });
+}
+
+/** Sets the due day (keeping a time of day); null clears the date. */
+export function setDue(ids: string[], day: string | null) {
+  if (day === null) return tasks.update(ids, { due: null, reminders: null });
+  const list = pick(ids);
+  if (list.length === 1)
+    return tasks.update(ids, { due: withDay(list[0].due, day) });
+  return tasks.update(ids, { due: day });
+}
+
+/** Adds the tag to every task, or removes it when all have it. */
+export function toggleTag(ids: string[], tag: string) {
+  const list = pick(ids);
+  const all = list.every((t) => t.tags?.includes(tag));
+  return Promise.all(
+    list.map((t) => {
+      const tags = t.tags ?? [];
+      const next = all
+        ? tags.filter((x) => x !== tag)
+        : tags.includes(tag)
+          ? tags
+          : [...tags, tag];
+      return next === tags ? undefined : tasks.update(t.id, { tags: next });
+    }),
+  );
+}
+
+export function setStatus(ids: string[], status: Task["status"]) {
+  return tasks.setStatus(ids, status);
+}
+
+export function remove(ids: string[]) {
+  tasks.remove(ids);
+}
+
+export const statusLabels: Record<Task["status"], string> = {
+  todo: "To do",
+  doing: "In progress",
+  done: "Done",
+};

@@ -5,7 +5,12 @@ declare global {
     // interface Error {}
     // interface Locals {}
     // interface PageData {}
-    // interface PageState {}
+    interface PageState {
+      /** The task open in the detail panel or sheet. */
+      taskId?: string;
+      /** The detail added the history entry, so closing goes back. */
+      opened?: boolean;
+    }
     // interface Platform {}
   }
 }

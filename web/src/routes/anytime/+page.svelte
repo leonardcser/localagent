@@ -1,6 +1,6 @@
 <script lang="ts">
-import TasksView from "#lib/features/tasks/TasksView.svelte";
+import TaskList from "#lib/features/tasks/TaskList.svelte";
 </script>
 
 <svelte:head><title>Anytime · localagent</title></svelte:head>
-<TasksView title="Anytime" scope={{ list: "anytime" }} />
+<TaskList title="Anytime" scope={{ list: "anytime" }} />

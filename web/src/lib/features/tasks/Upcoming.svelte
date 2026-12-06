@@ -1,67 +1,85 @@
 <script lang="ts">
 import CalendarDays from "@lucide/svelte/icons/calendar-days";
-import { goto } from "$app/navigation";
-import type { Task } from "#lib/api/types.ts";
-import { dayHeading, daysBetween, parseDay } from "#lib/domain/dates.ts";
+import { tick } from "svelte";
+import { addDays, dueDay, parseDay } from "#lib/domain/dates.ts";
+import {
+  agenda,
+  flatten,
+  isOpen,
+  type TaskGroup,
+} from "#lib/domain/taskQuery.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
-import Checkbox from "#lib/ui/Checkbox.svelte";
-import EmptyState from "#lib/ui/EmptyState.svelte";
-import List from "#lib/ui/List.svelte";
-import ListRow from "#lib/ui/ListRow.svelte";
-import ListSection from "#lib/ui/ListSection.svelte";
+import Button from "#lib/ui/Button.svelte";
+import Calendar from "#lib/ui/Calendar.svelte";
 import Page from "#lib/ui/Page.svelte";
-import Skeleton from "#lib/ui/Skeleton.svelte";
-import Tag from "#lib/ui/Tag.svelte";
+import Popover from "#lib/ui/Popover.svelte";
+import Toolbar from "#lib/ui/Toolbar.svelte";
+import AddButton from "./AddButton.svelte";
+import ListSkeleton from "./ListSkeleton.svelte";
+import QuickAdd from "./QuickAdd.svelte";
+import TaskGroups from "./TaskGroups.svelte";
 
-// The coming two weeks day by day, later dates by month.
-let groups = $derived.by(() => {
-  const out: { key: string; title: string; tasks: Task[] }[] = [];
-  for (const { day, tasks: list } of tasks.upcoming) {
-    if (daysBetween(tasks.today, day) <= 14) {
-      out.push({ key: day, title: dayHeading(day, tasks.today), tasks: list });
-      continue;
-    }
-    const month = day.slice(0, 7);
-    const last = out.at(-1);
-    if (last?.key === month) last.tasks.push(...list);
-    else
-      out.push({
-        key: month,
-        title: parseDay(day).toLocaleDateString("en-GB", {
-          month: "long",
-          year: "numeric",
-        }),
-        tasks: [...list],
-      });
-  }
-  return out;
-});
+let groups = $derived(agenda(tasks.all, tasks.today, tasks.lingering));
+let count = $derived(flatten(groups).filter(isOpen).length);
+let marks = $derived(
+  new Set(
+    tasks.all.filter((t) => t.due && isOpen(t)).map((t) => dueDay(t.due ?? "")),
+  ),
+);
+
+let scrollEl = $state<HTMLElement>();
+let pickerOpen = $state(false);
+let picked = $state<string | undefined>();
+let month = $state(tasks.today);
+let monthLabel = $derived(
+  parseDay(month).toLocaleDateString("en-GB", { month: "long" }),
+);
+
+/** Scrolls to the day, or to the group holding it (a month), or the next one. */
+async function jump(day: string) {
+  picked = day;
+  pickerOpen = false;
+  await tick();
+  const sections = [
+    ...(scrollEl?.querySelectorAll<HTMLElement>("[data-day]") ?? []),
+  ];
+  const target =
+    sections.find((s) => s.dataset.day === day) ??
+    sections.findLast((s) => (s.dataset.day ?? "") <= day) ??
+    sections[0];
+  // Month groups: jump to the first row on or after the day.
+  const row = [
+    ...(target?.querySelectorAll<HTMLElement>("[data-due]") ?? []),
+  ].find((r) => (r.dataset.due ?? "") >= day);
+  (row ?? target)?.scrollIntoView({ block: "start", behavior: "smooth" });
+}
+
+let defaults = $derived({ due: addDays(tasks.today, 1) });
 </script>
 
-<Page title="Upcoming">
+{#snippet emptyDay(_group: TaskGroup)}
+  <span class="sr-only">Nothing scheduled</span>
+{/snippet}
+
+<Page title="Upcoming" subtitle={tasks.loaded && count ? String(count) : undefined} bind:scrollEl class="max-md:pb-24">
+  {#snippet actions()}
+    <Toolbar label="Upcoming actions">
+      <Popover bind:open={pickerOpen} align="end">
+        {#snippet trigger({ props })}
+          <Button {...props} icon={CalendarDays} variant="ghost">{monthLabel}</Button>
+        {/snippet}
+        <Calendar value={picked} bind:month {marks} onselect={jump} />
+      </Popover>
+    </Toolbar>
+  {/snippet}
+
+  <QuickAdd {defaults} placeholder="New task for tomorrow" />
+
   {#if !tasks.loaded}
-    <div class="flex flex-col gap-3 px-gutter pt-4">
-      {#each [60, 44, 52] as w}<Skeleton class="h-4" style="width:{w}%" />{/each}
-    </div>
-  {:else if groups.length === 0}
-    <EmptyState icon={CalendarDays} title="Nothing scheduled" description="Tasks with a due date after today show up here." />
+    <ListSkeleton />
   {:else}
-    {#each groups as group (group.key)}
-      <ListSection title={group.title} count={group.tasks.length}>
-        <List label={group.title}>
-          {#each group.tasks as task (task.id)}
-            <ListRow onclick={() => goto(`/anytime?select=${encodeURIComponent(task.id)}`)}>
-              {#snippet leading()}
-                <Checkbox checked={false} label="Complete {task.title}" onchange={() => tasks.complete(task.id)} />
-              {/snippet}
-              {task.title}
-              {#snippet trailing()}
-                {#each task.tags ?? [] as tag (tag)}<Tag {tag} />{/each}
-              {/snippet}
-            </ListRow>
-          {/each}
-        </List>
-      </ListSection>
-    {/each}
+    <TaskGroups {groups} label="Upcoming" showDate={false} empty={emptyDay} />
   {/if}
 </Page>
+
+<AddButton />
