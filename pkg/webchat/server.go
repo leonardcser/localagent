@@ -13,6 +13,7 @@ import (
 
 	"localagent/pkg/config"
 	"localagent/pkg/imagegen"
+	"localagent/pkg/linktitle"
 	"localagent/pkg/logger"
 	"localagent/pkg/todo"
 
@@ -33,6 +34,8 @@ type Server struct {
 	imageJobs   *imagegen.Store
 	pushManager *PushManager
 	todoService *todo.TodoService
+	// fetchTitle reads a page title for links saved without one.
+	fetchTitle func(ctx context.Context, url string) (string, error)
 
 	// ctx is the parent of every request context. Stop cancels it so that
 	// long-lived streams (SSE, voice) end and shutdown does not hang on them.
@@ -56,6 +59,7 @@ func NewServer(channel *WebChatChannel) *Server {
 		imageJobs:   channel.images,
 		pushManager: pm,
 		todoService: channel.todoService,
+		fetchTitle:  linktitle.Fetch,
 		ctx:         ctx,
 		cancel:      cancel,
 	}

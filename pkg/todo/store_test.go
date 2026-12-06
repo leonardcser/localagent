@@ -324,3 +324,23 @@ func TestBlockTimeRangeQuery(t *testing.T) {
 		t.Fatalf("expected slot starting at 3000, got %d", slots[0].StartAtMS)
 	}
 }
+
+func TestFillLinkTitleKeepsTypedTitles(t *testing.T) {
+	s := testService(t)
+	link, err := s.AddLink(Link{URL: "https://go.dev"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FillLinkTitle(link.ID, "  The Go   site "); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateLink(link.ID, map[string]any{"title": "Mine"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FillLinkTitle(link.ID, "Fetched later"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.ListLinks("")[0].Title; got != "Mine" {
+		t.Fatalf("title = %q", got)
+	}
+}

@@ -511,7 +511,27 @@ func (s *Server) handleLinkCreate(c *echo.Context) error {
 	if err != nil {
 		return todoError(err)
 	}
+	if created.Title == "" {
+		go s.fillLinkTitle(created.ID, created.URL)
+	}
 	return c.JSON(http.StatusCreated, created)
+}
+
+// fillLinkTitle titles a link the user saved without one; the "updated" link
+// event refreshes open clients. Links the agent saves are not fetched, so a
+// prompt cannot use this to reach hosts outside the egress whitelist.
+func (s *Server) fillLinkTitle(id, rawURL string) {
+	title, err := s.fetchTitle(s.ctx, rawURL)
+	if err != nil {
+		logger.Info("no title for link %s: %v", id, err)
+		return
+	}
+	if title == "" {
+		return
+	}
+	if err := s.todoService.FillLinkTitle(id, title); err != nil {
+		logger.Warn("saving title of link %s: %v", id, err)
+	}
 }
 
 func (s *Server) handleLinkUpdate(c *echo.Context) error {

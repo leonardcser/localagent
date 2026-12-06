@@ -308,6 +308,26 @@ func TestBlockAndLinkValidation(t *testing.T) {
 	link := decode[todo.Link](t, e.json("POST", "/api/links", map[string]any{"url": "https://go.dev", "title": "Go"}))
 	expect(t, e.json("PUT", "/api/links/"+link.ID, map[string]any{"title": "Go site"}), http.StatusOK)
 	expect(t, e.json("DELETE", "/api/links/"+link.ID, nil), http.StatusNoContent)
+
+	fetched := make(chan string, 1)
+	e.server.fetchTitle = func(_ context.Context, url string) (string, error) {
+		fetched <- url
+		return "The Go Blog", nil
+	}
+	events := make(chan todo.LinkEvent, 4)
+	e.server.todoService.SetLinkListener(func(evt todo.LinkEvent) { events <- evt })
+	untitled := decode[todo.Link](t, e.json("POST", "/api/links", map[string]any{"url": "https://go.dev/blog"}))
+	if url := <-fetched; url != "https://go.dev/blog" {
+		t.Fatalf("fetched %q", url)
+	}
+	for evt := range events {
+		if evt.Action == "updated" {
+			if evt.Link.ID != untitled.ID || evt.Link.Title != "The Go Blog" {
+				t.Fatalf("update event = %+v", evt)
+			}
+			break
+		}
+	}
 }
 
 func TestUnknownRoutesAndSPA(t *testing.T) {

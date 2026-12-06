@@ -657,6 +657,43 @@ func (s *TodoService) UpdateLink(linkID string, fields map[string]any) (*Link, e
 	return &link, nil
 }
 
+// FillLinkTitle sets the title of a link that still has none, so a title
+// fetched in the background never overwrites one the user typed meanwhile.
+func (s *TodoService) FillLinkTitle(linkID, title string) error {
+	var link Link
+	filled := false
+	err := s.inTx(func(q *dbq.Queries) error {
+		ctx := context.Background()
+		row, err := q.GetLink(ctx, linkID)
+		if err != nil {
+			return notFound(err, "link", linkID)
+		}
+		link = dbLinkToLink(row)
+		if link.Title != "" {
+			return nil
+		}
+		link.Title = title
+		if err := normalizeLink(&link); err != nil {
+			return err
+		}
+		link.UpdatedAtMS = time.Now().UnixMilli()
+		filled = true
+		return q.UpdateLink(ctx, dbq.UpdateLinkParams{
+			ID:          link.ID,
+			Url:         link.URL,
+			Title:       link.Title,
+			Description: link.Description,
+			Tags:        marshalTags(link.Tags),
+			UpdatedAtMs: link.UpdatedAtMS,
+		})
+	})
+	if err != nil || !filled {
+		return err
+	}
+	s.notifyLink(LinkEvent{Action: "updated", Link: link})
+	return nil
+}
+
 func (s *TodoService) RemoveLink(linkID string) error {
 	res, err := s.q.DeleteLink(context.Background(), linkID)
 	if err := deleted(res, err, "link", linkID); err != nil {
