@@ -8,7 +8,7 @@ const status = $derived(
   voice.state === "connecting"
     ? "Connecting"
     : voice.state === "starting"
-      ? "Starting voice…"
+      ? "Starting"
       : voice.state === "live"
         ? voice.muted
           ? "Muted"
@@ -36,7 +36,7 @@ onMount(() => {
 
 <div class="voice" role="dialog" aria-modal="true" aria-label="Voice call">
   <header>
-    <span class="status" aria-live="polite">{status}</span>
+    <span class="status" class:waiting={voice.state === "connecting" || voice.state === "starting"} aria-live="polite">{status}</span>
     <span class="who" class:on={voice.userSpeaking}>You</span>
     <span class="who" class:on={voice.assistantSpeaking}>Assistant</span>
   </header>
@@ -148,6 +148,9 @@ onMount(() => {
   }
   .working {
     color: var(--muted);
+  }
+  .working,
+  .status.waiting {
     animation: pulse 1.4s ease-in-out infinite;
   }
   footer {
