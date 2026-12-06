@@ -33,11 +33,11 @@ let {
 
 let isBlock = $derived(item.kind === "block");
 let minutes = $derived(segment ? segment.bottom - segment.top : 0);
-let timeLabel = $derived.by(() => {
-  if (!segment) return time ?? "";
-  if (item.kind === "task") return formatMinutes(segment.top);
-  return `${formatMinutes(segment.top)} – ${formatMinutes(segment.bottom)}`;
-});
+let start = $derived(segment ? formatMinutes(segment.top) : (time ?? ""));
+let end = $derived(
+  segment && item.kind === "block" ? formatMinutes(segment.bottom) : "",
+);
+let timeLabel = $derived(end ? `${start} – ${end}` : start);
 let label = $derived(
   `${item.kind === "block" ? "Time block" : "Task"}: ${item.title}${timeLabel ? `, ${timeLabel}` : ""}`,
 );
@@ -67,6 +67,7 @@ function onkeydown(e: KeyboardEvent) {
         ? "bg-[color-mix(in_oklab,var(--color-fg)_14%,var(--color-bg))] text-fg shadow-[inset_0_0_0_1px_var(--color-accent)]"
         : "bg-[color-mix(in_oklab,var(--color-fg)_8%,var(--color-bg))] text-fg hover:bg-[color-mix(in_oklab,var(--color-fg)_12%,var(--color-bg))]",
     segment && (minutes >= 40 ? "flex-col px-1.5 py-1" : "items-center gap-1.5 px-1.5"),
+    segment?.depth && "ring-1 ring-bg",
     lifted && "z-30 opacity-90 shadow-float",
   )}
   {style}
@@ -92,13 +93,15 @@ function onkeydown(e: KeyboardEvent) {
       selected && isBlock && "text-accent-fg",
     )}>{item.title}</span
   >
-  {#if segment && timeLabel}
+  {#if segment}
+    <!-- Narrow chips drop the end time instead of cutting the range. -->
     <span
       class={cn(
-        "truncate text-xs whitespace-nowrap tabular-nums",
+        "text-xs whitespace-nowrap tabular-nums",
         selected && isBlock ? "text-accent-fg/80" : "text-fg-muted",
         minutes < 40 && "ml-auto hidden shrink-0 @[8rem]:inline",
-      )}>{timeLabel}</span
+      )}
+      >{start}{#if end}<span class={minutes < 40 ? "hidden @[13rem]:inline" : "hidden @[6rem]:inline"}>{` – ${end}`}</span>{/if}</span
     >
   {/if}
   {#if onresize}

@@ -3,7 +3,7 @@ import {
   atMinutes,
   daysTouched,
   formatMinutes,
-  layoutColumns,
+  layoutOverlaps,
   minutesOn,
   monthGrid,
   parseMinutes,
@@ -149,33 +149,42 @@ describe("time on a day", () => {
   });
 });
 
-describe("layoutColumns", () => {
-  test("gives lone items the full width", () => {
-    const out = layoutColumns([
+describe("layoutOverlaps", () => {
+  test("gives lone and touching items the full width", () => {
+    const out = layoutOverlaps([
       { id: "a", start: 0, end: 60 },
       { id: "b", start: 60, end: 120 },
     ]);
-    expect(out.get("a")).toEqual({ id: "a", col: 0, cols: 1 });
-    expect(out.get("b")).toEqual({ id: "b", col: 0, cols: 1 });
+    expect(out.get("a")).toEqual({ id: "a", col: 0, cols: 1, depth: 0 });
+    expect(out.get("b")).toEqual({ id: "b", col: 0, cols: 1, depth: 0 });
   });
-  test("splits overlapping groups and reuses free columns", () => {
-    const out = layoutColumns([
+  test("puts items starting together side by side", () => {
+    const out = layoutOverlaps([
+      { id: "a", start: 540, end: 600 },
+      { id: "b", start: 555, end: 660 },
+    ]);
+    expect(out.get("a")).toMatchObject({ col: 0, cols: 2, depth: 0 });
+    expect(out.get("b")).toMatchObject({ col: 1, cols: 2, depth: 0 });
+  });
+  test("cascades a later overlapping item instead of halving both", () => {
+    const out = layoutOverlaps([
+      { id: "a", start: 540, end: 660 },
+      { id: "b", start: 600, end: 720 },
+      { id: "c", start: 800, end: 860 },
+    ]);
+    expect(out.get("a")).toMatchObject({ col: 0, cols: 1, depth: 0 });
+    expect(out.get("b")).toMatchObject({ col: 0, cols: 1, depth: 1 });
+    expect(out.get("c")).toMatchObject({ col: 0, cols: 1, depth: 0 });
+  });
+  test("reuses a free column in a row and paints in start order", () => {
+    const out = layoutOverlaps([
+      { id: "c", start: 20, end: 60 },
+      { id: "b", start: 0, end: 15 },
       { id: "a", start: 0, end: 120 },
-      { id: "b", start: 30, end: 60 },
-      { id: "c", start: 60, end: 90 },
-      { id: "d", start: 200, end: 260 },
     ]);
     expect(out.get("a")).toMatchObject({ col: 0, cols: 2 });
     expect(out.get("b")).toMatchObject({ col: 1, cols: 2 });
-    expect(out.get("c")).toMatchObject({ col: 1, cols: 2 });
-    expect(out.get("d")).toMatchObject({ col: 0, cols: 1 });
-  });
-  test("chains overlaps into one group", () => {
-    const out = layoutColumns([
-      { id: "a", start: 0, end: 60 },
-      { id: "b", start: 30, end: 90 },
-      { id: "c", start: 70, end: 120 },
-    ]);
-    expect(out.get("c")).toMatchObject({ col: 0, cols: 2 });
+    expect(out.get("c")).toMatchObject({ col: 1, cols: 2, depth: 0 });
+    expect([...out.keys()]).toEqual(["a", "b", "c"]);
   });
 });

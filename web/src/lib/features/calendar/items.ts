@@ -2,7 +2,7 @@ import type { Block, Task } from "#lib/api/types.ts";
 import {
   atMinutes,
   daysTouched,
-  layoutColumns,
+  layoutOverlaps,
   minutesOn,
   parseMinutes,
 } from "#lib/domain/calendar.ts";
@@ -92,25 +92,26 @@ export function isTimed(item: CalendarItem): boolean {
   return item.kind === "block" || item.minutes !== undefined;
 }
 
-/** An item's piece on one day of the hour grid, with its column. */
+/** An item's piece on one day of the hour grid, with its overlap layout. */
 export interface Segment {
   item: CalendarItem;
   top: number;
   bottom: number;
   col: number;
   cols: number;
+  depth: number;
   /** The item continues before or after this day. */
   clippedStart: boolean;
   clippedEnd: boolean;
 }
 
-/** Timed items laid out per day: wall-clock minutes and overlap columns. */
+/** Timed items laid out per day, in paint order: wall-clock minutes and overlap layout. */
 export function segmentsByDay(
   items: CalendarItem[],
   days: string[],
 ): Map<string, Segment[]> {
   const wanted = new Set(days);
-  const raw = new Map<string, Omit<Segment, "col" | "cols">[]>();
+  const raw = new Map<string, Omit<Segment, "col" | "cols" | "depth">[]>();
   for (const item of items) {
     if (!isTimed(item)) continue;
     const { start, end } = interval(item);
@@ -132,19 +133,28 @@ export function segmentsByDay(
   const out = new Map<string, Segment[]>();
   for (const [day, list] of raw) {
     // A short item still takes 15 minutes of room, so its title fits.
-    const cols = layoutColumns(
+    const layout = layoutOverlaps(
       list.map((s) => ({
         id: key(s.item),
         start: s.top,
         end: Math.max(s.bottom, s.top + 15),
       })),
     );
+    const order = [...layout.keys()];
     out.set(
       day,
-      list.map((s) => {
-        const c = cols.get(key(s.item));
-        return { ...s, col: c?.col ?? 0, cols: c?.cols ?? 1 };
-      }),
+      list
+        .map((s) => {
+          const { col, cols, depth } = layout.get(key(s.item)) ?? {
+            col: 0,
+            cols: 1,
+            depth: 0,
+          };
+          return { ...s, col, cols, depth };
+        })
+        .sort(
+          (a, b) => order.indexOf(key(a.item)) - order.indexOf(key(b.item)),
+        ),
     );
   }
   return out;

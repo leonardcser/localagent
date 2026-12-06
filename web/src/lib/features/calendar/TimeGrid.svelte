@@ -394,7 +394,10 @@ function pct(min: number) {
 
 function segmentStyle(s: Segment) {
   const height = Math.max(s.bottom - s.top, SNAP);
-  return `top:${pct(s.top)};height:calc(${pct(height)} - 1px);left:calc(${(s.col / s.cols) * 100}% + 1px);width:calc(${100 / s.cols}% - 3px)`;
+  // A cascaded item starts one indent further right and splits what is left.
+  const indent = `${s.depth * 0.75}rem`;
+  const share = `(100% - ${indent}) / ${s.cols}`;
+  return `top:${pct(s.top)};height:calc(${pct(height)} - 1px);left:calc(${indent} + ${share} * ${s.col} + 1px);width:calc(${share} - 3px)`;
 }
 
 function weekday(day: string) {
@@ -404,7 +407,10 @@ function weekday(day: string) {
 /** Scrolls to the working day, or to now when today is on screen. */
 export function scrollToStart() {
   if (!scroller || !bodyEl) return;
-  const target = days.includes(today) ? Math.max(0, nowMinutes - 120) : 7 * 60;
+  // Start on a whole hour with room above it, so its label is not clipped.
+  const target = days.includes(today)
+    ? Math.max(0, Math.floor(nowMinutes / 60) * 60 - 120)
+    : 7 * 60;
   const body = bodyEl.getBoundingClientRect();
   const sc = scroller.getBoundingClientRect();
   const head = headEl?.offsetHeight ?? 0;
@@ -413,7 +419,8 @@ export function scrollToStart() {
     sc.top +
     scroller.scrollTop +
     (target / MINUTES_PER_DAY) * body.height -
-    head;
+    head -
+    12;
 }
 
 let cols = $derived(

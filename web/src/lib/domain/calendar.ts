@@ -161,42 +161,54 @@ export interface Span {
 
 export interface Placed {
   id: string;
-  /** Column index inside its overlap group. */
+  /** Column inside its side-by-side row. */
   col: number;
-  /** Columns in the group; the item is 1/cols wide. */
+  /** Columns in the row; the item is 1/cols of the row's width. */
   cols: number;
+  /** Cascade level: each level is indented and drawn over the one below. */
+  depth: number;
 }
 
+/** Items starting less than this many minutes apart sit side by side. */
+export const SIDE_BY_SIDE_MINUTES = 30;
+
 /**
- * Side-by-side layout for one day: items that overlap in time share the
- * width of their group, each in the leftmost free column. Touching items
- * (one ends when the next starts) do not overlap.
+ * Overlap layout for one day, like a desktop calendar: items that start
+ * together split the width in a row; an item that starts later, while
+ * others are still running, cascades over them with an indent, so an item
+ * only gives up width where something overlaps it. Touching items (one ends
+ * when the next starts) do not overlap. The map's order is the paint order.
  */
-export function layoutColumns(spans: Span[]): Map<string, Placed> {
+export function layoutOverlaps(spans: Span[]): Map<string, Placed> {
   const sorted = [...spans].sort(
     (a, b) => a.start - b.start || b.end - a.end || a.id.localeCompare(b.id),
   );
-  const out = new Map<string, Placed>();
-  let group: Placed[] = [];
-  let colEnds: number[] = [];
-  let groupEnd = Number.NEGATIVE_INFINITY;
-
-  const flush = () => {
-    for (const p of group) p.cols = colEnds.length;
-    group = [];
-    colEnds = [];
-  };
-
-  for (const s of sorted) {
-    if (s.start >= groupEnd) flush();
-    let col = colEnds.findIndex((end) => end <= s.start);
-    if (col === -1) col = colEnds.length;
-    colEnds[col] = s.end;
-    const placed = { id: s.id, col, cols: 1 };
-    group.push(placed);
-    out.set(s.id, placed);
-    groupEnd = Math.max(groupEnd, s.end);
+  interface Row {
+    start: number;
+    depth: number;
+    /** End of each column, and the items in the row. */
+    colEnds: number[];
+    items: Placed[];
   }
-  flush();
+  const rows: Row[] = [];
+  const out = new Map<string, Placed>();
+  for (const s of sorted) {
+    const active = rows.filter((r) => r.colEnds.some((end) => end > s.start));
+    let row = active.findLast((r) => s.start - r.start < SIDE_BY_SIDE_MINUTES);
+    if (!row) {
+      const depth = active.length
+        ? Math.max(...active.map((r) => r.depth)) + 1
+        : 0;
+      row = { start: s.start, depth, colEnds: [], items: [] };
+      rows.push(row);
+    }
+    let col = row.colEnds.findIndex((end) => end <= s.start);
+    if (col === -1) col = row.colEnds.length;
+    row.colEnds[col] = s.end;
+    const placed = { id: s.id, col, cols: 0, depth: row.depth };
+    row.items.push(placed);
+    for (const p of row.items) p.cols = row.colEnds.length;
+    out.set(s.id, placed);
+  }
   return out;
 }
