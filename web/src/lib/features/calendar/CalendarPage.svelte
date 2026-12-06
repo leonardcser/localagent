@@ -5,8 +5,6 @@ import ChevronRight from "@lucide/svelte/icons/chevron-right";
 import Plus from "@lucide/svelte/icons/plus";
 import { onMount, tick } from "svelte";
 import { MediaQuery } from "svelte/reactivity";
-import { replaceState } from "$app/navigation";
-import { page } from "$app/state";
 import {
   atMinutes,
   type CalendarView,
@@ -19,9 +17,11 @@ import {
 } from "#lib/domain/calendar.ts";
 import { weekStartsOn } from "#lib/domain/dates.ts";
 import { palette } from "#lib/features/shell/palette.svelte.ts";
+import { taskUi } from "#lib/features/tasks/taskUi.svelte.ts";
 import { blocks } from "#lib/stores/blocks.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import Button from "#lib/ui/Button.svelte";
+import Calendar from "#lib/ui/Calendar.svelte";
 import Dialog from "#lib/ui/Dialog.svelte";
 import IconButton from "#lib/ui/IconButton.svelte";
 import Page from "#lib/ui/Page.svelte";
@@ -31,7 +31,6 @@ import { calendar, removeBlock } from "./calendar.svelte.ts";
 import Inspector from "./Inspector.svelte";
 import { buildItems, type CalendarItem, itemKey } from "./items.ts";
 import MonthGrid from "./MonthGrid.svelte";
-import MonthPicker from "./MonthPicker.svelte";
 import TimeGrid from "./TimeGrid.svelte";
 import WeekStrip from "./WeekStrip.svelte";
 
@@ -61,9 +60,11 @@ let title = $derived(
 
 let selection = $derived(calendar.selection);
 let selectedKey = $derived(
-  selection && selection.kind !== "draft"
-    ? itemKey(selection.kind, selection.id)
-    : undefined,
+  selection?.kind === "block"
+    ? itemKey("block", selection.id)
+    : taskUi.openId
+      ? itemKey("task", taskUi.openId)
+      : undefined,
 );
 let draft = $derived(selection?.kind === "draft" ? selection.draft : undefined);
 
@@ -144,15 +145,12 @@ $effect(() => {
   if (view === "month") scrolledFor = "";
 });
 
-// "n" (new task) lands here as ?new: draft a task on the day on screen.
-$effect(() => {
-  if (!page.url.searchParams.has("new")) return;
-  calendar.draft({ type: "task", day: calendar.anchor });
-  replaceState("/calendar", {});
-});
+// "n" (new task) drafts a task on the day on screen.
+const draftTask = () => calendar.draft({ type: "task", day: calendar.anchor });
 
 onMount(() => {
   void blocks.load();
+  taskUi.startNew = draftTask;
   const onkeydown = (e: KeyboardEvent) => {
     const el = e.target as HTMLElement | null;
     if (e.metaKey || e.ctrlKey || e.altKey || palette.open || !wide.current)
@@ -206,7 +204,10 @@ onMount(() => {
     e.preventDefault();
   };
   window.addEventListener("keydown", onkeydown);
-  return () => window.removeEventListener("keydown", onkeydown);
+  return () => {
+    window.removeEventListener("keydown", onkeydown);
+    if (taskUi.startNew === draftTask) taskUi.startNew = null;
+  };
 });
 
 // --- iPhone: swipe between days ---------------------------------------------
@@ -287,7 +288,7 @@ function sheetTitle(): string {
   if (!selection) return "";
   if (selection.kind === "draft")
     return selection.draft.type === "block" ? "New block" : "New task";
-  return selection.kind === "block" ? "Time block" : "Task";
+  return "Time block";
 }
 </script>
 
@@ -373,15 +374,15 @@ function sheetTitle(): string {
     {#if selection}<Inspector {selection} />{/if}
   </Dialog>
   <Dialog bind:open={monthOpen} title="Choose a day" hideTitle>
-    <MonthPicker
-      value={calendar.anchor}
-      {today}
-      {weekStart}
-      {marks}
-      onselect={(d) => {
-        calendar.anchor = d;
-        monthOpen = false;
-      }}
-    />
+    <div class="flex justify-center px-4 pt-2 pb-4">
+      <Calendar
+        value={calendar.anchor}
+        {marks}
+        onselect={(d) => {
+          calendar.anchor = d;
+          monthOpen = false;
+        }}
+      />
+    </div>
   </Dialog>
 {/if}

@@ -1,6 +1,5 @@
 <script lang="ts">
 import ArrowUpRight from "@lucide/svelte/icons/arrow-up-right";
-import CalendarPlus from "@lucide/svelte/icons/calendar-plus";
 import Trash2 from "@lucide/svelte/icons/trash-2";
 import X from "@lucide/svelte/icons/x";
 import { onMount, type Snippet, tick } from "svelte";
@@ -12,7 +11,7 @@ import {
   minutesOn,
   parseMinutes,
 } from "#lib/domain/calendar.ts";
-import { dueDay, dueTime, localDay } from "#lib/domain/dates.ts";
+import { localDay } from "#lib/domain/dates.ts";
 import { blocks } from "#lib/stores/blocks.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import Button from "#lib/ui/Button.svelte";
@@ -36,20 +35,13 @@ let block = $derived(
     ? blocks.all.find((b) => b.id === selection.id)
     : undefined,
 );
-let task = $derived.by(() => {
-  const id = selection.kind === "task" ? selection.id : block?.taskId;
-  return id ? tasks.all.find((t) => t.id === id) : undefined;
-});
+let task = $derived(
+  block ? tasks.all.find((t) => t.id === block?.taskId) : undefined,
+);
 let draft = $derived(selection.kind === "draft" ? selection.draft : undefined);
 
 let heading = $derived(
-  draft
-    ? draft.type === "block"
-      ? "New block"
-      : "New task"
-    : selection.kind === "block"
-      ? "Time block"
-      : "Task",
+  draft ? (draft.type === "block" ? "New block" : "New task") : "Time block",
 );
 
 // --- Editable time fields, reset whenever the selection changes ------------
@@ -77,15 +69,10 @@ function load(sel: Selection) {
       to = "";
     }
     note = "";
-  } else if (sel.kind === "block") {
+  } else {
     const b = blocks.all.find((x) => x.id === sel.id);
     if (b) setSpan(b.startAtMs, b.endAtMs);
     note = b?.note ?? "";
-  } else {
-    const t = tasks.all.find((x) => x.id === sel.id);
-    day = t?.due ? dueDay(t.due) : localDay();
-    from = t?.due ? (dueTime(t.due) ?? "") : "";
-    to = "";
   }
 }
 
@@ -133,13 +120,6 @@ function saveSpan() {
   }
 }
 
-function saveDue() {
-  if (!task || !day) return;
-  const m = parseMinutes(from);
-  const due = m === null ? day : `${day}T${formatMinutes(m)}`;
-  if (due !== task.due) void tasks.update(task.id, { due });
-}
-
 async function createBlock(t: Task) {
   const s = span();
   if (!s) return;
@@ -165,7 +145,7 @@ async function createTask(e: SubmitEvent) {
     title: name,
     due: m === null ? day : `${day}T${formatMinutes(m)}`,
   });
-  if (t) calendar.select("task", t.id);
+  if (t) openTask(t.id);
 }
 
 async function relink(t: Task) {
@@ -179,24 +159,9 @@ function saveNote() {
     void blocks.update(block.id, { note: note.trim() });
 }
 
-/** Plans time for the selected task: an hour at its due time, or at 09:00. */
-function planBlock(t: Task) {
-  const d = t.due ? dueDay(t.due) : localDay();
-  const time = t.due ? dueTime(t.due) : undefined;
-  const start = parseMinutes(time ?? "") ?? 9 * 60;
-  void blocks
-    .add({
-      taskId: t.id,
-      startAtMs: atMinutes(d, start),
-      endAtMs: atMinutes(d, start + 60),
-    })
-    .then((b) => b && calendar.select("block", b.id));
-}
-
-// Close the editor when its block or task disappears (deleted by the agent).
+// Close the editor when its block disappears (deleted by the agent).
 $effect(() => {
   if (selection.kind === "block" && blocks.loaded && !block) calendar.close();
-  if (selection.kind === "task" && tasks.loaded && !task) calendar.close();
 });
 
 onMount(() => () => saveNote());
@@ -251,7 +216,7 @@ onMount(() => () => saveNote());
         {@render field("Time", timeControl)}
         <Button type="submit" variant="primary" disabled={!title.trim()} class="self-end">Add task</Button>
       </form>
-    {:else if task}
+    {:else if block && task}
       <div class="flex items-start gap-2.5">
         <Checkbox
           checked={task.status === "done"}
@@ -264,39 +229,24 @@ onMount(() => () => saveNote());
         </p>
       </div>
 
-      {#if block}
-        {@render dateField(saveSpan)}
-        {@render spanField()}
-        <Textarea
-          bind:value={note}
-          placeholder="Note"
-          aria-label="Note"
-          class="min-h-ctl-md rounded-md bg-fill px-2.5 py-1.5 shadow-[inset_0_0_0_1px_var(--color-border)] focus:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_var(--color-selected)]"
-          onblur={saveNote}
-        />
-        {#if changingTask}
-          <TaskPicker bind:query onpick={relink} oncreate={async (name) => { const t = await tasks.add({ title: name }); if (t) await relink(t); }} />
-        {/if}
-        <div class="flex flex-wrap gap-2">
-          <Button icon={ArrowUpRight} onclick={() => task && openTask(task.id)}>Open task</Button>
-          {#if !changingTask}
-            <Button variant="ghost" onclick={() => (changingTask = true)}>Change task</Button>
-          {/if}
-        </div>
-      {:else}
-        {@render dateField(saveDue)}
-        {#snippet dueTimeControl()}
-          <Input type="time" step={900} bind:value={from} class="flex-1" aria-label="Time" onchange={saveDue} />
-          {#if from}
-            <Button variant="ghost" onclick={() => { from = ""; saveDue(); }}>All day</Button>
-          {/if}
-        {/snippet}
-        {@render field("Time", dueTimeControl)}
-        <div class="flex flex-wrap gap-2">
-          <Button icon={ArrowUpRight} onclick={() => task && openTask(task.id)}>Open task</Button>
-          <Button icon={CalendarPlus} variant="ghost" onclick={() => task && planBlock(task)}>Add time block</Button>
-        </div>
+      {@render dateField(saveSpan)}
+      {@render spanField()}
+      <Textarea
+        bind:value={note}
+        placeholder="Note"
+        aria-label="Note"
+        class="min-h-ctl-md rounded-md bg-fill px-2.5 py-1.5 shadow-[inset_0_0_0_1px_var(--color-border)] focus:shadow-[inset_0_0_0_1px_var(--color-accent),0_0_0_3px_var(--color-selected)]"
+        onblur={saveNote}
+      />
+      {#if changingTask}
+        <TaskPicker bind:query onpick={relink} oncreate={async (name) => { const t = await tasks.add({ title: name }); if (t) await relink(t); }} />
       {/if}
+      <div class="flex flex-wrap gap-2">
+        <Button icon={ArrowUpRight} onclick={() => task && openTask(task.id)}>Open task</Button>
+        {#if !changingTask}
+          <Button variant="ghost" onclick={() => (changingTask = true)}>Change task</Button>
+        {/if}
+      </div>
     {/if}
   </div>
 </div>

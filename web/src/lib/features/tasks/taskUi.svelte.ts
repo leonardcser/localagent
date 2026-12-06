@@ -20,21 +20,20 @@ class TaskUi {
   picker = $state<Picker | null>(null);
   /** Set to focus the quick-add field of the current page. */
   focusNew = $state(false);
-  /** The quick-add field of the current page, if it has one. */
-  quickAdd: HTMLInputElement | null = null;
+  /** How the current page starts a new task (its quick add, a calendar draft). */
+  startNew: (() => void) | null = null;
 
   get openId(): string | null {
     return page.state.taskId ?? null;
   }
 
   /**
-   * Starts a new task: focuses the page's quick add right away (iOS only
-   * shows the keyboard for a focus inside the tap), or opens the Inbox's.
+   * Starts a new task on the current page right away (iOS only shows the
+   * keyboard for a focus inside the tap), or in the Inbox's quick add.
    */
   newTask() {
-    if (this.quickAdd) {
-      this.quickAdd.scrollIntoView({ block: "nearest" });
-      this.quickAdd.focus();
+    if (this.startNew) {
+      this.startNew();
       return;
     }
     this.focusNew = true;

@@ -1,7 +1,7 @@
-import { goto } from "$app/navigation";
 import type { Block } from "#lib/api/types.ts";
 import type { CalendarView } from "#lib/domain/calendar.ts";
 import { localDay } from "#lib/domain/dates.ts";
+import { taskUi } from "#lib/features/tasks/taskUi.svelte.ts";
 import { blocks } from "#lib/stores/blocks.svelte.ts";
 import { toasts } from "#lib/ui/toast.svelte.ts";
 import type { ItemKind } from "./items.ts";
@@ -11,8 +11,9 @@ export type Draft =
   | { type: "block"; start: number; end: number }
   | { type: "task"; day: string; minutes?: number };
 
+/** What the calendar's editor shows: a block or a draft. Tasks open in the shared task detail. */
 export type Selection =
-  | { kind: ItemKind; id: string }
+  | { kind: "block"; id: string }
   | { kind: "draft"; draft: Draft };
 
 const VIEW_KEY = "calendar-view";
@@ -42,10 +43,16 @@ class CalendarState {
   }
 
   select(kind: ItemKind, id: string) {
+    if (kind === "task") {
+      openTask(id);
+      return;
+    }
+    taskUi.close();
     this.selection = { kind, id };
   }
 
   draft(draft: Draft) {
+    taskUi.close();
     this.selection = { kind: "draft", draft };
   }
 
@@ -56,12 +63,10 @@ class CalendarState {
 
 export const calendar = new CalendarState();
 
-/**
- * Opens a task's full detail. The task list owns the detail panel; the
- * calendar hands the task over instead of keeping its own copy.
- */
+/** Opens a task in the shared task detail, in place of the calendar's editor. */
 export function openTask(id: string) {
-  void goto(`/anytime?select=${encodeURIComponent(id)}`);
+  calendar.close();
+  taskUi.open(id);
 }
 
 /** Deletes a block, with Undo in the toast. */

@@ -27,10 +27,15 @@ let focused = $state(false);
 
 let parsed = $derived(parseQuickAdd(text, tasks.today, tasks.allTags));
 
+function focus() {
+  input?.scrollIntoView({ block: "nearest" });
+  input?.focus();
+}
+
 onMount(() => {
-  taskUi.quickAdd = input ?? null;
+  taskUi.startNew = focus;
   return () => {
-    if (taskUi.quickAdd === input) taskUi.quickAdd = null;
+    if (taskUi.startNew === focus) taskUi.startNew = null;
   };
 });
 
@@ -38,8 +43,7 @@ onMount(() => {
 $effect(() => {
   if (taskUi.focusNew && input) {
     taskUi.focusNew = false;
-    input.scrollIntoView({ block: "nearest" });
-    input.focus();
+    focus();
   }
 });
 
