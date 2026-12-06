@@ -127,3 +127,22 @@ func TestMessageTool_Parameters(t *testing.T) {
 		t.Error("Expected 'chat_id' property to be removed")
 	}
 }
+
+func TestMessageTool_Delivered(t *testing.T) {
+	tool := NewMessageTool(bus.NewMessageBus(), nil)
+	tool.SetContext("voice", "default")
+	if tool.Delivered("Nothing is due today.") {
+		t.Fatal("nothing was sent yet")
+	}
+	tool.Execute(context.Background(), map[string]any{"content": "Nothing is due today."})
+	if !tool.Delivered(" Nothing is due today.\n") {
+		t.Error("the sent reply should count as delivered")
+	}
+	if tool.Delivered("Something else.") {
+		t.Error("a different reply was not delivered")
+	}
+	tool.SetContext("voice", "default")
+	if tool.Delivered("Nothing is due today.") {
+		t.Error("a new turn starts with nothing delivered")
+	}
+}

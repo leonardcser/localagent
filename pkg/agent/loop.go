@@ -210,7 +210,8 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				}
 			}
 
-			if response != "" {
+			// A reply the message tool already delivered is not sent twice.
+			if response != "" && !al.deliveredByMessageTool(response) {
 				al.bus.PublishOutbound(bus.OutboundMessage{
 					Channel: msg.Channel,
 					ChatID:  msg.ChatID,
@@ -242,6 +243,15 @@ func (al *AgentLoop) WasMessageToolCalled() bool {
 	if tool, ok := al.tools.Get("message"); ok {
 		if mt, ok := tool.(*tools.MessageTool); ok {
 			return mt.WasCalled()
+		}
+	}
+	return false
+}
+
+func (al *AgentLoop) deliveredByMessageTool(content string) bool {
+	if tool, ok := al.tools.Get("message"); ok {
+		if mt, ok := tool.(*tools.MessageTool); ok {
+			return mt.Delivered(content)
 		}
 	}
 	return false
