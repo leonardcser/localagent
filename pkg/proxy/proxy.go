@@ -22,7 +22,7 @@ func New(wl *Whitelist) *Proxy {
 	p := &Proxy{
 		whitelist: wl,
 		direct: &http.Transport{
-			Proxy:                 nil, // no proxy — avoids loop
+			Proxy:                 nil, // no proxy, which avoids a loop
 			MaxIdleConns:          100,
 			IdleConnTimeout:       90 * time.Second,
 			TLSHandshakeTimeout:   10 * time.Second,

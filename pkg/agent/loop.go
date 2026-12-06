@@ -530,7 +530,7 @@ func (al *AgentLoop) runLLMIteration(ctx context.Context, messages []providers.M
 			al.emitActivity(opts.SessionKey, activity.Event{
 				Type:      activity.LLMTurn,
 				Timestamp: time.Now(),
-				Message:   fmt.Sprintf("LLM #%d — %d chars (%s)", iteration, len(finalContent), al.model),
+				Message:   fmt.Sprintf("LLM #%d: %d chars (%s)", iteration, len(finalContent), al.model),
 				Detail:    turnDetail,
 			})
 			break
@@ -547,7 +547,7 @@ func (al *AgentLoop) runLLMIteration(ctx context.Context, messages []providers.M
 		al.emitActivity(opts.SessionKey, activity.Event{
 			Type:      activity.LLMTurn,
 			Timestamp: time.Now(),
-			Message:   fmt.Sprintf("LLM #%d — calling %s (%s)", iteration, strings.Join(toolNames, ", "), al.model),
+			Message:   fmt.Sprintf("LLM #%d: calling %s (%s)", iteration, strings.Join(toolNames, ", "), al.model),
 			Detail: map[string]any{
 				"iteration": iteration,
 				"model":     al.model,
@@ -578,7 +578,7 @@ func (al *AgentLoop) runLLMIteration(ctx context.Context, messages []providers.M
 			al.emitActivity(opts.SessionKey, activity.Event{
 				Type:      activity.ToolExec,
 				Timestamp: time.Now(),
-				Message:   fmt.Sprintf("%s — %s", tc.Name, status),
+				Message:   fmt.Sprintf("%s: %s", tc.Name, status),
 				Detail: map[string]any{
 					"tool":   tc.Name,
 					"params": utils.Truncate(string(argsJSON), 500),

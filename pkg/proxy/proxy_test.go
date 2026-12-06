@@ -64,7 +64,7 @@ func TestWhitelist_PortMatching(t *testing.T) {
 	if wl.Allowed("api.example.com:443", "/") {
 		t.Error("expected port 443 to be denied")
 	}
-	// No port in request — pattern has port, request doesn't — no match
+	// No port in request: the pattern has a port and the request doesn't, so no match
 	if wl.Allowed("api.example.com", "/") {
 		t.Error("expected no-port request to be denied when pattern has port")
 	}
@@ -139,7 +139,7 @@ func TestProxy_HTTP_Allowed(t *testing.T) {
 }
 
 func TestProxy_HTTP_Denied(t *testing.T) {
-	wl := NewWhitelist() // empty — deny all non-private
+	wl := NewWhitelist() // empty: deny all non-private
 
 	p := New(wl)
 	if err := p.Start(); err != nil {
@@ -229,7 +229,7 @@ func TestProxy_LocalhostBypass(t *testing.T) {
 	}))
 	defer backend.Close()
 
-	wl := NewWhitelist() // empty — but localhost is always allowed
+	wl := NewWhitelist() // empty, but localhost is always allowed
 
 	p := New(wl)
 	if err := p.Start(); err != nil {

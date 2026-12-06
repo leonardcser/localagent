@@ -56,7 +56,7 @@ type HeartbeatService struct {
 	// Daily message budget
 	maxDailyMessages int
 	dailySentCount   int
-	dailyResetDate   string // "2006-01-02" — resets when date changes
+	dailyResetDate   string // "2006-01-02"; resets when the date changes
 
 	// Deduplication: suppress identical alerts within dedupWindow
 	lastAlertText   string
@@ -344,7 +344,7 @@ func (hs *HeartbeatService) buildPrompt() heartbeatPrompt {
 	tz, _ := now.Zone()
 	sent, max := hs.dailySent()
 	remaining := max - sent
-	budgetLine := fmt.Sprintf("Messages sent today: %d/%d. You have %d remaining — make them count.", sent, max, remaining)
+	budgetLine := fmt.Sprintf("Messages sent today: %d/%d. You have %d remaining; make them count.", sent, max, remaining)
 	return heartbeatPrompt{
 		text: fmt.Sprintf("%s\n\n%s\n\nCurrent time: %s (%s)", prompts.Heartbeat, budgetLine, now.Format("2006-01-02 15:04:05"), tz),
 	}
