@@ -41,8 +41,6 @@ type Options struct {
 	// Triage decides from the recent call transcript whether the latest user
 	// turn needs the agent. It is the cheap, silent "no action" path.
 	Triage func(ctx context.Context, transcript string) (bool, error)
-	// Mirror shows voice turns and results in the chat timeline.
-	Mirror func(role, content string)
 }
 
 // Channel is the voice channel on the bus. It serves one call at a time,
@@ -168,9 +166,6 @@ func (c *Channel) userTurn(s *session, text string) {
 
 func (c *Channel) publish(s *session, request string) {
 	s.setWorking(true)
-	if c.opts.Mirror != nil {
-		c.opts.Mirror("user", request)
-	}
 	c.Bus().PublishInbound(bus.InboundMessage{
 		Channel:    c.Name(),
 		SenderID:   "voice-user",
@@ -181,13 +176,9 @@ func (c *Channel) publish(s *session, request string) {
 	})
 }
 
-// Send receives the agent's reply to a voice turn: it is shown in the chat
-// and spoken in the call, if one is still active.
+// Send receives the agent's reply to a voice turn and speaks it in the call,
+// if one is still active.
 func (c *Channel) Send(_ context.Context, msg bus.OutboundMessage) error {
-	if c.opts.Mirror != nil {
-		c.opts.Mirror("assistant", msg.Content)
-	}
-
 	c.mu.Lock()
 	s := c.active
 	if !c.live {

@@ -137,12 +137,11 @@ type harness struct {
 	ch     *Channel
 	bus    *bus.MessageBus
 	srv    *httptest.Server
-	mirror chan string
 	served sync.WaitGroup
 }
 
 func newHarness(t *testing.T, engine Engine, triage func(context.Context, string) (bool, error)) *harness {
-	h := &harness{bus: bus.NewMessageBus(), mirror: make(chan string, 16)}
+	h := &harness{bus: bus.NewMessageBus()}
 	if triage == nil {
 		triage = func(context.Context, string) (bool, error) { return true, nil }
 	}
@@ -156,7 +155,6 @@ func newHarness(t *testing.T, engine Engine, triage func(context.Context, string
 			return "What tasks do I have today?", nil
 		},
 		Triage: triage,
-		Mirror: func(role, content string) { h.mirror <- role + ": " + content },
 	})
 	var up websocket.Upgrader
 	h.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -311,9 +309,6 @@ func TestCallRoundTrip(t *testing.T) {
 	if !strings.Contains(msg.Metadata[constants.VoiceTranscriptKey], "User: What tasks do I have today?") {
 		t.Fatalf("transcript = %q", msg.Metadata[constants.VoiceTranscriptKey])
 	}
-	if got := <-h.mirror; got != "user: What tasks do I have today?" {
-		t.Fatalf("mirror = %q", got)
-	}
 
 	h.ch.Send(context.Background(), bus.OutboundMessage{Channel: "voice", Content: "You have **two** tasks: [groceries](https://x.y) and laundry."})
 	inject := expectCtrl(t, f, "inject")
@@ -407,9 +402,6 @@ func TestAgentErrorIsSpokenBriefly(t *testing.T) {
 	if inject := expectCtrl(t, f, "inject"); inject.Text != errorSpoken {
 		t.Fatalf("inject = %q", inject.Text)
 	}
-	if got := <-h.mirror; !strings.Contains(got, "LLM call failed") {
-		t.Fatalf("mirror = %q", got)
-	}
 }
 
 func TestBatchesTurnsWhileAgentWorks(t *testing.T) {
@@ -500,7 +492,7 @@ func TestBrowserHangupReleasesCall(t *testing.T) {
 	next.expect("ready", isType("ready"))
 }
 
-func TestResultAfterHangupOnlyMirrors(t *testing.T) {
+func TestResultAfterHangupClearsTurn(t *testing.T) {
 	f := newFakeDuplex(t)
 	h := newHarness(t, &PersonaPlex{URL: f.url()}, nil)
 	b := h.dial(t)
@@ -509,11 +501,9 @@ func TestResultAfterHangupOnlyMirrors(t *testing.T) {
 	consumeInbound(t, h.bus)
 	b.ws.Close()
 	<-b.closed
-	<-h.mirror // the user turn
 	time.Sleep(200 * time.Millisecond)
-	h.ch.Send(context.Background(), bus.OutboundMessage{Content: "Two tasks."})
-	if got := <-h.mirror; got != "assistant: Two tasks." {
-		t.Fatalf("mirror = %q", got)
+	if err := h.ch.Send(context.Background(), bus.OutboundMessage{Content: "Two tasks."}); err != nil {
+		t.Fatal(err)
 	}
 	// The next call starts with no turn in flight.
 	h.ch.mu.Lock()
