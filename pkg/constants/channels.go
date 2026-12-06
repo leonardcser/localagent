@@ -11,3 +11,10 @@ var InternalChannels = map[string]bool{
 func IsInternalChannel(channel string) bool {
 	return InternalChannels[channel]
 }
+
+// VoiceChannel is the channel of full-duplex voice calls.
+const VoiceChannel = "voice"
+
+// VoiceTranscriptKey is the inbound metadata key holding the recent call
+// transcript of a voice turn.
+const VoiceTranscriptKey = "transcript"

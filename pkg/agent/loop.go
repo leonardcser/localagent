@@ -202,7 +202,8 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 			}
 
 			response, err := al.processMessage(ctx, msg)
-			if err != nil {
+			failed := err != nil
+			if failed {
 				response = fmt.Sprintf("Error processing message: %v", err)
 				// Persist the error response so it survives page reload
 				if msg.SessionKey != "" {
@@ -216,6 +217,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 					Channel: msg.Channel,
 					ChatID:  msg.ChatID,
 					Content: response,
+					Error:   failed,
 				})
 			}
 		}
