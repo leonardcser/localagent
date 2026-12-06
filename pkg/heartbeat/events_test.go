@@ -86,3 +86,19 @@ func TestEnqueueSetsTimestamp(t *testing.T) {
 		t.Fatal("EnqueuedAt not set correctly")
 	}
 }
+
+func TestStripHeartbeatToken(t *testing.T) {
+	for raw, want := range map[string]string{
+		"HEARTBEAT_OK":                       "",
+		"  **HEARTBEAT_OK**.  ":              "",
+		"Nothing new. HEARTBEAT_OK":          "",
+		"No message sent. Payments are open": "",
+		"":                                   "",
+		"Pay the insurance today, it is 8 days overdue.": "Pay the insurance today, it is 8 days overdue.",
+	} {
+		text, skip := StripHeartbeatToken(raw)
+		if text != want || skip != (want == "") {
+			t.Errorf("StripHeartbeatToken(%q) = %q, %v", raw, text, skip)
+		}
+	}
+}

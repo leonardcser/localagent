@@ -1,0 +1,5 @@
+Current summary:
+%s
+
+New messages:
+%s

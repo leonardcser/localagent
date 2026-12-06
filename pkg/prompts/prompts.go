@@ -17,11 +17,13 @@ var MemoryFlushSystem string
 //go:embed memory-flush-user.txt
 var MemoryFlushUser string
 
-//go:embed summarize-batch.txt
-var SummarizeBatch string
+//go:embed summarize-system.txt
+var SummarizeSystem string
 
-//go:embed summarize-merge.txt
-var SummarizeMerge string
+// SummarizeUser takes the current summary and the new transcript lines.
+//
+//go:embed summarize-user.txt
+var SummarizeUser string
 
 //go:embed heartbeat.txt
 var Heartbeat string

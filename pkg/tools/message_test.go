@@ -5,11 +5,12 @@ import (
 	"testing"
 
 	"localagent/pkg/bus"
+	"localagent/pkg/session"
 )
 
 func TestMessageTool_Execute_Success(t *testing.T) {
 	msgBus := bus.NewMessageBus()
-	tool := NewMessageTool(msgBus, nil)
+	tool := NewMessageTool(msgBus, session.NewSessionManager(""))
 	tool.SetContext("web", "default")
 
 	ctx := context.Background()
@@ -50,7 +51,7 @@ func TestMessageTool_Execute_Success(t *testing.T) {
 
 func TestMessageTool_Execute_MissingContent(t *testing.T) {
 	msgBus := bus.NewMessageBus()
-	tool := NewMessageTool(msgBus, nil)
+	tool := NewMessageTool(msgBus, session.NewSessionManager(""))
 	tool.SetContext("web", "default")
 
 	ctx := context.Background()
@@ -68,7 +69,7 @@ func TestMessageTool_Execute_MissingContent(t *testing.T) {
 
 func TestMessageTool_Execute_NoContext(t *testing.T) {
 	msgBus := bus.NewMessageBus()
-	tool := NewMessageTool(msgBus, nil)
+	tool := NewMessageTool(msgBus, session.NewSessionManager(""))
 
 	ctx := context.Background()
 	args := map[string]any{

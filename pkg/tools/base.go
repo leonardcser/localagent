@@ -1,6 +1,10 @@
 package tools
 
-import "context"
+import (
+	"context"
+
+	"localagent/pkg/session"
+)
 
 // Tool is the interface that all tools must implement.
 type Tool interface {
@@ -15,6 +19,14 @@ type Tool interface {
 type ContextualTool interface {
 	Tool
 	SetContext(channel, chatID string)
+}
+
+// SourcedTool is an optional interface for tools that post messages to the
+// user. The agent tells them what kind of turn they run in (a reply, a
+// heartbeat, a cron job), which becomes the source of what they post.
+type SourcedTool interface {
+	Tool
+	SetSource(src session.Source)
 }
 
 // DomainDeclarer is an optional interface that tools can implement

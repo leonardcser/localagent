@@ -3,14 +3,17 @@ package reminder
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"time"
 
 	"localagent/pkg/logger"
 	"localagent/pkg/todo"
-	"localagent/pkg/webchat"
 )
+
+// Notifier delivers a reminder that a task is due (when: "now", "in 1 hour").
+type Notifier interface {
+	Remind(taskID, title, when string)
+}
 
 // maxLateness bounds how late a missed reminder (e.g. while the gateway was
 // down) is still delivered. It must stay below the sent_reminders retention.
@@ -29,14 +32,14 @@ type taskRow struct {
 }
 
 type Service struct {
-	db   *sql.DB
-	push *webchat.PushManager
-	stop chan struct{}
-	done chan struct{}
+	db     *sql.DB
+	notify Notifier
+	stop   chan struct{}
+	done   chan struct{}
 }
 
-func NewService(db *sql.DB, push *webchat.PushManager) *Service {
-	return &Service{db: db, push: push, stop: make(chan struct{}), done: make(chan struct{})}
+func NewService(db *sql.DB, notify Notifier) *Service {
+	return &Service{db: db, notify: notify, stop: make(chan struct{}), done: make(chan struct{})}
 }
 
 func (s *Service) Start() {
@@ -116,14 +119,7 @@ func (s *Service) check() {
 				continue
 			}
 
-			body := fmt.Sprintf("Due %s", humanizeOffset(offsetKey))
-			s.push.SendPush(webchat.PushMessage{
-				Type:   "reminder",
-				Title:  t.title,
-				Body:   body,
-				URL:    "/tasks",
-				TaskID: t.id,
-			})
+			s.notify.Remind(t.id, t.title, humanizeOffset(offsetKey))
 
 			s.recordSent(t.id, offsetKey, fireAtMs, nowMs)
 			logger.Info("reminder: sent %s for task %q (%s)", offsetKey, t.title, t.id)

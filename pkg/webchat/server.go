@@ -84,6 +84,7 @@ func (s *Server) setupRoutes() {
 
 	e.POST("/api/messages", s.handleSendMessage)
 	e.GET("/api/history", s.handleHistory)
+	e.POST("/api/messages/:id/dismiss", s.handleDismiss)
 	e.GET("/api/events", s.handleSSE)
 	e.POST("/api/active", s.handleActive)
 	e.POST("/api/upload", s.handleUpload)

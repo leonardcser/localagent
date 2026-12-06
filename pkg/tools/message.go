@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"localagent/pkg/bus"
@@ -14,12 +13,13 @@ type MessageTool struct {
 	sessions       *session.SessionManager
 	defaultChannel string
 	defaultChatID  string
+	source         session.Source
 	called         bool
 	sent           string // last content sent this turn
 }
 
 func NewMessageTool(msgBus *bus.MessageBus, sessions *session.SessionManager) *MessageTool {
-	return &MessageTool{bus: msgBus, sessions: sessions}
+	return &MessageTool{bus: msgBus, sessions: sessions, source: session.SourceReply}
 }
 
 func (t *MessageTool) Name() string {
@@ -50,6 +50,10 @@ func (t *MessageTool) SetContext(channel, chatID string) {
 	t.sent = ""
 }
 
+func (t *MessageTool) SetSource(src session.Source) {
+	t.source = src
+}
+
 func (t *MessageTool) WasCalled() bool {
 	return t.called
 }
@@ -72,16 +76,7 @@ func (t *MessageTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 		return &ToolResult{ForLLM: "No target channel/chat specified", IsError: true}
 	}
 
-	t.bus.PublishOutbound(bus.OutboundMessage{
-		Channel: channel,
-		ChatID:  chatID,
-		Content: content,
-	})
-
-	if t.sessions != nil {
-		sessionKey := fmt.Sprintf("%s:%s", channel, chatID)
-		t.sessions.AddMessage(sessionKey, "assistant", content)
-	}
+	t.sessions.Deliver(t.bus, channel, chatID, t.source, content, nil)
 
 	t.called = true
 	t.sent = content

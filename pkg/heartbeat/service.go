@@ -262,7 +262,7 @@ func (hs *HeartbeatService) executeHeartbeat() {
 			response = result.ForLLM
 		}
 		if response != "" {
-			hs.sendResponseTo(channel, chatID, response)
+			hs.sendResponseTo(channel, chatID, session.SourceCron, response)
 		}
 		hs.logInfo("Cron event delivered: %s", result.ForLLM)
 		return
@@ -297,25 +297,18 @@ func (hs *HeartbeatService) executeHeartbeat() {
 }
 
 const heartbeatToken = "HEARTBEAT_OK"
-const maxAckChars = 300
 
-// StripHeartbeatToken removes the HEARTBEAT_OK token from a response.
-// Returns shouldSkip=true if the remaining text is short enough to be
-// just an acknowledgement (<=300 chars), meaning nothing to deliver.
-func StripHeartbeatToken(raw string) (text string, shouldSkip bool) {
-	stripped := strings.ReplaceAll(raw, heartbeatToken, "")
-	stripped = strings.TrimSpace(stripped)
-	// Trim trailing punctuation that often follows the token
-	stripped = strings.TrimRight(stripped, ".!,;:")
-	stripped = strings.TrimSpace(stripped)
-
-	if stripped == "" {
+// StripHeartbeatToken reads a heartbeat reply. The model answers
+// HEARTBEAT_OK when nothing deserves the user's attention, sometimes wrapped
+// in its reasoning; any reply containing the token, carrying no text, or
+// explaining that no message was sent means silence (skip). Otherwise text is
+// the message for the user.
+func StripHeartbeatToken(raw string) (text string, skip bool) {
+	text = strings.TrimSpace(raw)
+	if strings.Contains(text, heartbeatToken) || session.IsNoise(text) || strings.HasPrefix(text, "No message sent") {
 		return "", true
 	}
-	if len([]rune(stripped)) <= maxAckChars {
-		return stripped, true
-	}
-	return stripped, false
+	return text, false
 }
 
 type heartbeatPrompt struct {
@@ -488,20 +481,20 @@ func (hs *HeartbeatService) sendResponse(response string) {
 		return
 	}
 	platform, userID := hs.parseLastChannel(lastChannel)
-	hs.sendResponseTo(platform, userID, response)
+	hs.sendResponseTo(platform, userID, session.SourceHeartbeat, response)
 }
 
 // sendResponseTo sends a response to a specific channel/chatID and persists
 // it to the target session so it survives page refresh and provides context
 // for follow-up messages.
-func (hs *HeartbeatService) sendResponseTo(channel, chatID, response string) {
+func (hs *HeartbeatService) sendResponseTo(channel, chatID string, src session.Source, response string) {
 	hs.mu.RLock()
 	msgBus := hs.bus
 	sm := hs.sessions
 	hs.mu.RUnlock()
 
-	if msgBus == nil {
-		hs.logInfo("No message bus configured, heartbeat result not sent")
+	if msgBus == nil || sm == nil {
+		hs.logInfo("No message bus or sessions configured, heartbeat result not sent")
 		return
 	}
 
@@ -511,16 +504,10 @@ func (hs *HeartbeatService) sendResponseTo(channel, chatID, response string) {
 
 	// Persist to the target channel's session so the message survives
 	// page refresh and is included in follow-up conversation context.
-	if sm != nil {
-		sessionKey := fmt.Sprintf("%s:%s", channel, chatID)
-		sm.AddMessage(sessionKey, "assistant", response)
+	if _, ok := sm.Deliver(msgBus, channel, chatID, src, response, nil); !ok {
+		hs.logInfo("Heartbeat result dropped (empty or repeated): %s", response)
+		return
 	}
-
-	msgBus.PublishOutbound(bus.OutboundMessage{
-		Channel: channel,
-		ChatID:  chatID,
-		Content: response,
-	})
 
 	hs.logInfo("Heartbeat result sent to %s:%s", channel, chatID)
 }
