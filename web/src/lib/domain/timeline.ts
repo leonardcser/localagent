@@ -1,23 +1,48 @@
 // Turns the raw chat history (messages and activity events, oldest first)
 // into what the Agent page shows: day separators, the user's messages, the
 // agent's replies with their tool trace, and agent-initiated messages
-// (reminders, heartbeat, cron) as compact cards. Noise is dropped and
-// identical consecutive cards are collapsed.
+// (reminders, heartbeat, cron) as compact cards. The server already drops
+// noise and repeats; identical cards that still meet are collapsed.
 
-import type { ActivityEvent } from "#lib/api/types.ts";
+import type {
+  ActivityEvent,
+  ChatMessage,
+  MessageSource,
+} from "#lib/api/types.ts";
 import { localDay } from "./dates.ts";
 
 export type RawItem =
   | {
       type: "message";
+      /** Missing while a message sent from this tab is in flight. */
+      id?: number;
       role: "user" | "assistant";
+      source: MessageSource;
       content: string;
-      media?: string[];
+      media: string[];
       timestamp: string;
+      dismissed?: boolean;
       /** Sent from this tab, not yet picked up by the agent. */
       queued?: boolean;
     }
   | ({ type: "activity" } & ActivityEvent);
+
+/** A server message as raw items: its turn's activity, then the message. */
+export function fromMessage(m: ChatMessage): RawItem[] {
+  return [
+    ...(m.activity ?? []).map((a) => ({ type: "activity" as const, ...a })),
+    {
+      type: "message",
+      id: m.id,
+      role: m.role,
+      source: m.source,
+      content: m.content ?? "",
+      media: m.media ?? [],
+      timestamp: m.ts,
+      dismissed: m.dismissed,
+    },
+  ];
+}
 
 export type Entry =
   | { kind: "day"; key: string; day: string }
@@ -33,13 +58,19 @@ export type Entry =
       kind: "reply";
       key: string;
       content: string;
+      media: string[];
       timestamp: string;
       trace: ActivityEvent[];
     }
   | {
       kind: "card";
       key: string;
+      /** Ids of the messages the card stands for. */
+      ids: number[];
+      source: MessageSource;
       content: string;
+      media: string[];
+      dismissed: boolean;
       timestamp: string;
       /** How many identical messages in a row this card stands for. */
       count: number;
@@ -49,22 +80,6 @@ export type Entry =
   /** Activity of a turn still in progress (no message yet). */
   | { kind: "trace"; key: string; trace: ActivityEvent[] };
 
-/** Agent messages that carry no information for the user. */
-export function isNoise(content: string): boolean {
-  const text = content.trim();
-  if (!text) return true;
-  if (/^[\s*_`"'.:-]*HEARTBEAT_OK[\s*_`"'.!]*$/i.test(text)) return true;
-  if (/^(no response to give|no message sent)\b/i.test(text)) return true;
-  return false;
-}
-
-export function isError(content: string): boolean {
-  return /^Error processing message:/i.test(content.trim());
-}
-
-/** Agent messages within this window after a user message count as replies. */
-const REPLY_WINDOW_MS = 10 * 60_000;
-
 function time(ts: string): number {
   const t = Date.parse(ts);
   return Number.isNaN(t) ? 0 : t;
@@ -73,7 +88,6 @@ function time(ts: string): number {
 export function buildTimeline(items: RawItem[]): Entry[] {
   const out: Entry[] = [];
   let lastDay = "";
-  let lastUserAt = Number.NEGATIVE_INFINITY;
   let trace: ActivityEvent[] = [];
 
   function dayFor(ts: string) {
@@ -87,7 +101,7 @@ export function buildTimeline(items: RawItem[]): Entry[] {
   }
 
   items.forEach((item, i) => {
-    const key = `${item.timestamp}-${i}`;
+    const key = item.type === "message" && item.id ? `m${item.id}` : `i${i}`;
     if (item.type === "activity") {
       trace.push(item);
       return;
@@ -98,44 +112,46 @@ export function buildTimeline(items: RawItem[]): Entry[] {
         kind: "user",
         key,
         content: item.content,
-        media: item.media ?? [],
+        media: item.media,
         timestamp: item.timestamp,
         queued: item.queued ?? false,
       });
-      lastUserAt = time(item.timestamp) || Date.now();
       trace = [];
       return;
     }
     const content = item.content;
-    if (isNoise(content)) {
-      trace = [];
-      return;
-    }
     dayFor(item.timestamp);
-    if (isError(content)) {
+    if (item.source === "system") {
       out.push({ kind: "error", key, content, timestamp: item.timestamp });
-      trace = [];
-      return;
-    }
-    const at = time(item.timestamp) || Date.now();
-    if (at - lastUserAt <= REPLY_WINDOW_MS) {
+    } else if (item.source === "reply") {
       out.push({
         kind: "reply",
         key,
         content,
+        media: item.media,
         timestamp: item.timestamp,
         trace,
       });
     } else {
       const prev = out[out.length - 1];
-      if (prev?.kind === "card" && prev.content.trim() === content.trim()) {
+      if (
+        prev?.kind === "card" &&
+        item.media.length === 0 &&
+        prev.content.trim() === content.trim()
+      ) {
         prev.count++;
         prev.timestamp = item.timestamp;
+        if (item.id) prev.ids.push(item.id);
+        prev.dismissed &&= item.dismissed ?? false;
       } else {
         out.push({
           kind: "card",
           key,
+          ids: item.id ? [item.id] : [],
+          source: item.source,
           content,
+          media: item.media,
+          dismissed: item.dismissed ?? false,
           timestamp: item.timestamp,
           count: 1,
           trace,

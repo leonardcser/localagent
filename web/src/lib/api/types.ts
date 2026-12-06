@@ -4,8 +4,10 @@ export interface Task {
   id: string;
   title: string;
   description?: string;
-  status: "todo" | "done";
-  priority?: string;
+  status: "todo" | "doing" | "done";
+  flagged: boolean;
+  /** A link the task is about; "read later" tasks carry one. */
+  url?: string;
   due?: string;
   recurrence?: string;
   tags?: string[];
@@ -17,7 +19,12 @@ export interface Task {
   doneAtMs?: number;
 }
 
-/** A span of time set aside for a task. */
+/** Fields to change; `null` clears a field on the server. */
+export type TaskPatch = {
+  [K in keyof Task]?: Task[K] | null;
+};
+
+/** A time block: a span of the calendar reserved for a task. */
 export interface Block {
   id: string;
   taskId: string;
@@ -28,13 +35,55 @@ export interface Block {
 }
 
 export type BlockPatch = Partial<
-  Pick<Block, "taskId" | "startAtMs" | "endAtMs" | "note">
->;
-
-/** Fields to change; `null` clears a field on the server. */
-export type TaskPatch = {
-  [K in keyof Task]?: Task[K] | null;
+  Pick<Block, "taskId" | "startAtMs" | "endAtMs">
+> & {
+  note?: string | null;
 };
+
+/** A saved link of the link library. */
+export interface Link {
+  id: string;
+  url: string;
+  title?: string;
+  description?: string;
+  tags?: string[];
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export type LinkPatch = {
+  [K in "url" | "title" | "description" | "tags"]?: Link[K] | null;
+};
+
+export type ImageJobType = "generate" | "edit" | "upscale";
+
+/** An image job of the Images page; results are fetched by index. */
+export interface ImageJob {
+  id: string;
+  type: ImageJobType;
+  model: string;
+  prompt: string;
+  negative_prompt?: string;
+  width: number;
+  height: number;
+  seed?: number;
+  steps?: number;
+  guidance_scale?: number;
+  scale?: number;
+  count: number;
+  source_images?: number;
+  status: "pending" | "generating" | "done" | "error";
+  image_count: number;
+  error?: string;
+  created_at: string;
+}
+
+export interface ImageModels {
+  generate: string[];
+  edit: string[];
+  upscale: string[];
+  loaded_model: string | null;
+}
 
 export interface ActivityEvent {
   event_type: string;
@@ -43,17 +92,36 @@ export interface ActivityEvent {
   detail?: Record<string, unknown>;
 }
 
-export type HistoryItem =
-  | {
-      type: "message";
-      role: "user" | "assistant";
-      content: string;
-      media?: string[];
-      timestamp: string;
-    }
-  | ({ type: "activity" } & ActivityEvent);
+/**
+ * Where a chat message came from: typed by the user, said in a voice call,
+ * the agent's reply, or proactive (reminder, heartbeat, cron, system).
+ */
+export type MessageSource =
+  | "user"
+  | "voice"
+  | "reply"
+  | "reminder"
+  | "heartbeat"
+  | "cron"
+  | "system";
 
-export interface History {
-  summary?: string;
-  items: HistoryItem[];
+/** A message of the chat timeline, as history and live events carry it. */
+export interface ChatMessage {
+  /** Stable and increasing with time; the paging cursor. */
+  id: number;
+  ts: string;
+  role: "user" | "assistant";
+  source: MessageSource;
+  content?: string;
+  /** Upload names, see mediaUrl. */
+  media?: string[];
+  dismissed: boolean;
+  /** The tool trace of the turn that produced a reply. */
+  activity?: ActivityEvent[];
+}
+
+/** One page of history, oldest first; `has_more` when older pages exist. */
+export interface HistoryPage {
+  messages: ChatMessage[];
+  has_more: boolean;
 }

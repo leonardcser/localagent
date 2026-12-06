@@ -16,6 +16,7 @@ var migrations = []migration{
 	{3, migrateCreateLinks},
 	{4, migrateBackfillTaskOrder},
 	{5, migrateAddReminders},
+	{6, migrateFlagTasks},
 }
 
 func Migrate(db *sql.DB) error {
@@ -131,4 +132,20 @@ func migrateCreateBlocks(tx *sql.Tx) error {
 	}
 	_, err = tx.Exec(`CREATE INDEX idx_blocks_range ON blocks(start_at_ms, end_at_ms)`)
 	return err
+}
+
+// migrateFlagTasks replaces the task priority with a flag (high priority
+// becomes flagged) and gives tasks an optional URL.
+func migrateFlagTasks(tx *sql.Tx) error {
+	for _, stmt := range []string{
+		`ALTER TABLE tasks ADD COLUMN flagged INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE tasks ADD COLUMN url TEXT NOT NULL DEFAULT ''`,
+		`UPDATE tasks SET flagged = 1 WHERE priority = 'high'`,
+		`ALTER TABLE tasks DROP COLUMN priority`,
+	} {
+		if _, err := tx.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	return nil
 }

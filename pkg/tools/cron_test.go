@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"localagent/pkg/cron"
+	"localagent/pkg/session"
 )
 
 type stubJobExecutor struct {
@@ -23,7 +24,7 @@ func (s *stubJobExecutor) WasMessageToolCalled() bool {
 
 func TestCronExecuteJobErrorsOnEmptyFallbackResponse(t *testing.T) {
 	tool := NewCronTool(nil, &stubJobExecutor{
-		response:          emptyAgentResponse,
+		response:          session.EmptyReply,
 		messageToolCalled: false,
 	}, nil)
 
@@ -51,7 +52,7 @@ func TestCronExecuteJobErrorsOnEmptyFallbackResponse(t *testing.T) {
 
 func TestCronExecuteJobSucceedsWhenMessageToolWasUsed(t *testing.T) {
 	tool := NewCronTool(nil, &stubJobExecutor{
-		response:          emptyAgentResponse,
+		response:          session.EmptyReply,
 		messageToolCalled: true,
 	}, nil)
 

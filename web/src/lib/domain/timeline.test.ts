@@ -1,19 +1,24 @@
 import { describe, expect, test } from "bun:test";
+import type { MessageSource } from "#lib/api/types.ts";
 import {
   buildTimeline,
-  isNoise,
+  fromMessage,
   type RawItem,
   traceSummary,
 } from "./timeline.ts";
 
+let nextId = 1;
 const msg = (
-  role: "user" | "assistant",
+  source: MessageSource,
   content: string,
   timestamp: string,
 ): RawItem => ({
   type: "message",
-  role,
+  id: nextId++,
+  role: source === "user" ? "user" : "assistant",
+  source,
   content,
+  media: [],
   timestamp,
 });
 const tool = (name: string, timestamp: string): RawItem => ({
@@ -24,28 +29,20 @@ const tool = (name: string, timestamp: string): RawItem => ({
   timestamp,
 });
 
-describe("isNoise", () => {
-  test("drops heartbeat acks and empty replies", () => {
-    expect(isNoise("HEARTBEAT_OK")).toBe(true);
-    expect(isNoise("  **HEARTBEAT_OK**  ")).toBe(true);
-    expect(isNoise("")).toBe(true);
-    expect(isNoise("No message sent. Context check: ...")).toBe(true);
-    expect(isNoise("Morning flag: Insurance is overdue")).toBe(false);
-  });
-});
-
 describe("buildTimeline", () => {
   test("separates days and attaches the trace to the reply", () => {
     const out = buildTimeline([
       msg("user", "add milk", "2026-12-05T10:00:00+01:00"),
       tool("add_task", "2026-12-05T10:00:01+01:00"),
-      msg("assistant", "Added.", "2026-12-05T10:00:03+01:00"),
-      msg("assistant", "Morning!", "2026-12-06T09:00:00+01:00"),
+      msg("reply", "Added.", "2026-12-05T10:00:03+01:00"),
+      msg("heartbeat", "Morning!", "2026-12-05T10:01:00+01:00"),
+      msg("reminder", "Pay rent", "2026-12-06T09:00:00+01:00"),
     ]);
     expect(out.map((e) => e.kind)).toEqual([
       "day",
       "user",
       "reply",
+      "card",
       "day",
       "card",
     ]);
@@ -53,28 +50,51 @@ describe("buildTimeline", () => {
     expect(reply.kind === "reply" && reply.trace.length).toBe(1);
   });
 
-  test("collapses identical consecutive cards and hides noise", () => {
+  test("collapses identical consecutive cards and keeps their ids", () => {
     const out = buildTimeline([
-      msg("assistant", "Pay rent", "2026-12-06T09:00:00+01:00"),
-      msg("assistant", "HEARTBEAT_OK", "2026-12-06T09:00:06+01:00"),
-      msg("assistant", "Pay rent", "2026-12-06T09:00:12+01:00"),
-      msg("assistant", "Pay rent ", "2026-12-06T09:00:18+01:00"),
+      msg("cron", "Pay rent", "2026-12-06T09:00:00+01:00"),
+      msg("heartbeat", "Pay rent ", "2026-12-06T09:00:18+01:00"),
     ]);
     const cards = out.filter((e) => e.kind === "card");
     expect(cards).toHaveLength(1);
-    expect(cards[0].kind === "card" && cards[0].count).toBe(3);
+    const card = cards[0];
+    expect(card.kind === "card" && card.count).toBe(2);
+    expect(card.kind === "card" && card.ids.length).toBe(2);
   });
 
-  test("renders raw errors as error rows", () => {
+  test("renders system messages as error rows", () => {
     const out = buildTimeline([
       msg("user", "hi", "2026-12-06T09:00:00+01:00"),
       msg(
-        "assistant",
+        "system",
         "Error processing message: LLM call failed: 404",
         "2026-12-06T09:00:01+01:00",
       ),
     ]);
     expect(out[2].kind).toBe("error");
+  });
+
+  test("puts a server message's activity before it", () => {
+    const items = fromMessage({
+      id: 7,
+      ts: "2026-12-06T09:00:03+01:00",
+      role: "assistant",
+      source: "reply",
+      content: "Done",
+      dismissed: false,
+      activity: [
+        {
+          event_type: "tool_exec",
+          timestamp: "2026-12-06T09:00:01+01:00",
+          message: "add_task - success",
+          detail: { tool: "add_task" },
+        },
+      ],
+    });
+    const out = buildTimeline(items);
+    const reply = out[out.length - 1];
+    expect(reply.key).toBe("m7");
+    expect(reply.kind === "reply" && reply.trace.length).toBe(1);
   });
 
   test("keeps the activity of an unfinished turn", () => {

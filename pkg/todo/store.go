@@ -21,7 +21,8 @@ type Task struct {
 	Title       string   `json:"title"`
 	Description string   `json:"description,omitempty"`
 	Status      string   `json:"status"`
-	Priority    string   `json:"priority,omitempty"`
+	Flagged     bool     `json:"flagged"`
+	URL         string   `json:"url,omitempty"`
 	Due         string   `json:"due,omitempty"`
 	Recurrence  string   `json:"recurrence,omitempty"`
 	Tags        []string `json:"tags,omitempty"`
@@ -113,7 +114,7 @@ func deleted(res sql.Result, err error, what, id string) error {
 type TaskQuery struct {
 	ID        string // exact match by ID
 	Status    string // filter by status
-	Priority  string // filter by priority
+	Flagged   *bool  // filter by flag
 	Tag       string // filter by tag (any single tag)
 	ParentID  string // filter by parent ID ("none" = top-level only)
 	Search    string // full-text search in title + description
@@ -153,7 +154,7 @@ func (s *TodoService) QueryTasks(q TaskQuery) []Task {
 		if q.Tag != "" && !slices.Contains(t.Tags, q.Tag) {
 			continue
 		}
-		if q.Priority != "" && t.Priority != q.Priority {
+		if q.Flagged != nil && t.Flagged != *q.Flagged {
 			continue
 		}
 		if q.ParentID == "none" && t.ParentID != "" {
@@ -282,7 +283,8 @@ func (s *TodoService) AddTask(task Task) (*Task, error) {
 			Title:       task.Title,
 			Description: task.Description,
 			Status:      task.Status,
-			Priority:    task.Priority,
+			Flagged:     boolInt(task.Flagged),
+			Url:         task.URL,
 			Due:         task.Due,
 			Recurrence:  task.Recurrence,
 			Tags:        marshalTags(task.Tags),
@@ -339,7 +341,8 @@ func (s *TodoService) UpdateTask(taskID string, fields map[string]any) (*Task, e
 			Title:       task.Title,
 			Description: task.Description,
 			Status:      task.Status,
-			Priority:    task.Priority,
+			Flagged:     boolInt(task.Flagged),
+			Url:         task.URL,
 			Due:         task.Due,
 			Recurrence:  task.Recurrence,
 			Tags:        marshalTags(task.Tags),
@@ -401,7 +404,8 @@ func (s *TodoService) spawnNextOccurrence(task Task) {
 	s.AddTask(Task{
 		Title:       task.Title,
 		Description: task.Description,
-		Priority:    task.Priority,
+		Flagged:     task.Flagged,
+		URL:         task.URL,
 		Due:         nextDue,
 		Recurrence:  task.Recurrence,
 		Tags:        task.Tags,
@@ -670,7 +674,8 @@ func dbTaskToTask(r dbq.Task) Task {
 		Title:       r.Title,
 		Description: r.Description,
 		Status:      r.Status,
-		Priority:    r.Priority,
+		Flagged:     r.Flagged != 0,
+		URL:         r.Url,
 		Due:         r.Due,
 		Recurrence:  r.Recurrence,
 		ParentID:    r.ParentID,
@@ -715,6 +720,13 @@ func nullMillis(ms *int64) sql.NullInt64 {
 		return sql.NullInt64{}
 	}
 	return sql.NullInt64{Int64: *ms, Valid: true}
+}
+
+func boolInt(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func marshalTags(tags []string) string {

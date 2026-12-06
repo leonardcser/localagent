@@ -57,7 +57,14 @@ class Blocks {
   /** Optimistic: the block moves at once and snaps back on failure. */
   async update(id: string, patch: BlockPatch): Promise<Block | null> {
     const before = this.all.find((b) => b.id === id);
-    if (before) this.replace({ ...before, ...patch });
+    if (before) {
+      const { note, ...rest } = patch;
+      this.replace({
+        ...before,
+        ...rest,
+        ...(note !== undefined && { note: note ?? undefined }),
+      });
+    }
     try {
       const updated = await updateBlock(id, patch);
       this.replace(updated);

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"localagent/pkg/logger"
+	"localagent/pkg/session"
 	"localagent/pkg/todo"
 	"localagent/pkg/tools"
 	"localagent/pkg/utils"
@@ -37,20 +38,14 @@ type uploadResponse struct {
 }
 
 type historyResponse struct {
-	Summary string         `json:"summary,omitempty"`
-	Items   []timelineItem `json:"items"`
+	Messages []*ChatMessage `json:"messages"`
+	HasMore  bool           `json:"has_more"`
 }
 
-type timelineItem struct {
-	Type      string         `json:"type"`
-	Role      string         `json:"role,omitempty"`
-	Content   string         `json:"content,omitempty"`
-	Media     []string       `json:"media,omitempty"`
-	EventType string         `json:"event_type,omitempty"`
-	Message   string         `json:"message,omitempty"`
-	Detail    map[string]any `json:"detail,omitempty"`
-	Timestamp string         `json:"timestamp"`
-}
+const (
+	defaultHistoryLimit = 50
+	maxHistoryLimit     = 200
+)
 
 func httpError(code int, format string, args ...any) error {
 	return echo.NewHTTPError(code, fmt.Sprintf(format, args...))
@@ -101,50 +96,64 @@ func (s *Server) handleSendMessage(c *echo.Context) error {
 		paths = append(paths, path)
 	}
 
-	s.channel.HandleIncoming(req.Content, paths, nil)
-	return c.NoContent(http.StatusAccepted)
+	msg := s.channel.HandleIncoming(req.Content, paths, nil)
+	return c.JSON(http.StatusAccepted, chatMessage(msg))
 }
 
+// queryInt parses an optional non-negative integer query parameter.
+func queryInt(c *echo.Context, name string, def int64) (int64, error) {
+	v := c.QueryParam(name)
+	if v == "" {
+		return def, nil
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n < 0 {
+		return 0, httpError(http.StatusBadRequest, "%s must be a non-negative integer", name)
+	}
+	return n, nil
+}
+
+// handleHistory returns a page of the chat timeline: the newest messages, or
+// those older than ?before=<id>, oldest first.
 func (s *Server) handleHistory(c *echo.Context) error {
-	resp := historyResponse{Items: []timelineItem{}}
+	before, err := queryInt(c, "before", 0)
+	if err != nil {
+		return err
+	}
+	limit, err := queryInt(c, "limit", defaultHistoryLimit)
+	if err != nil {
+		return err
+	}
+	if limit < 1 || limit > maxHistoryLimit {
+		return httpError(http.StatusBadRequest, "limit must be between 1 and %d", maxHistoryLimit)
+	}
+
+	resp := historyResponse{Messages: []*ChatMessage{}}
 	if s.channel.sessions == nil {
 		return c.JSON(http.StatusOK, resp)
 	}
-
-	resp.Summary = s.channel.sessions.GetSummary(WebSessionKey)
-	for _, entry := range s.channel.sessions.GetTimeline(WebSessionKey) {
-		ts := entry.Timestamp.Format(time.RFC3339)
-		if evt := entry.Activity; evt != nil {
-			resp.Items = append(resp.Items, timelineItem{
-				Type:      "activity",
-				EventType: string(evt.Type),
-				Message:   evt.Message,
-				Detail:    evt.Detail,
-				Timestamp: ts,
-			})
-			continue
-		}
-		msg := entry.Message
-		switch {
-		case msg.Role == "tool" && msg.ToolName == "message":
-			resp.Items = append(resp.Items, timelineItem{Type: "message", Role: "assistant", Content: msg.Content, Timestamp: ts})
-		case msg.Role == "user" || msg.Role == "assistant":
-			resp.Items = append(resp.Items, timelineItem{Type: "message", Role: msg.Role, Content: msg.Content, Media: mediaNames(entry.Media), Timestamp: ts})
-		}
+	page, hasMore := s.channel.sessions.Page(WebSessionKey, before, int(limit))
+	for _, m := range page {
+		resp.Messages = append(resp.Messages, chatMessage(m))
 	}
+	resp.HasMore = hasMore
 	return c.JSON(http.StatusOK, resp)
 }
 
-// mediaNames strips stored media paths down to the upload names the API uses.
-func mediaNames(paths []string) []string {
-	if len(paths) == 0 {
-		return nil
+func (s *Server) handleDismiss(c *echo.Context) error {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		return httpError(http.StatusNotFound, "message not found")
 	}
-	names := make([]string, len(paths))
-	for i, p := range paths {
-		names[i] = filepath.Base(p)
+	switch err := s.channel.Dismiss(id); {
+	case errors.Is(err, session.ErrNotFound):
+		return httpError(http.StatusNotFound, "message %d not found", id)
+	case errors.Is(err, session.ErrNotDismissible):
+		return httpError(http.StatusBadRequest, "%v", err)
+	case err != nil:
+		return err
 	}
-	return names
+	return c.NoContent(http.StatusNoContent)
 }
 
 func (s *Server) handleSSE(c *echo.Context) error {

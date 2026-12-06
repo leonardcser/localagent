@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/url"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -24,10 +26,12 @@ import (
 // join it too.
 const WebSessionKey = "web:default"
 
+// OutgoingEvent is one server-sent event. Message events ("message") carry
+// the fields of a ChatMessage, the same shape GET /api/history returns;
+// "dismissed" events carry its id.
 type OutgoingEvent struct {
-	Type       string        `json:"type"`
-	Role       string        `json:"role,omitempty"`
-	Content    string        `json:"content,omitempty"`
+	Type string `json:"type"`
+	*ChatMessage
 	Event      *ActivityData `json:"event,omitempty"`
 	Processing *bool         `json:"processing,omitempty"`
 	ClientID   string        `json:"client_id,omitempty"`
@@ -35,6 +39,55 @@ type OutgoingEvent struct {
 	TaskData   *todo.Task    `json:"task,omitempty"`
 	BlockData  *todo.Block   `json:"block,omitempty"`
 	LinkData   *todo.Link    `json:"link,omitempty"`
+}
+
+// ChatMessage is a message of the chat timeline as the API sends it.
+type ChatMessage struct {
+	ID        int64          `json:"id"`
+	Ts        time.Time      `json:"ts"`
+	Role      string         `json:"role,omitempty"`
+	Source    string         `json:"source,omitempty"`
+	Content   string         `json:"content,omitempty"`
+	Media     []string       `json:"media,omitempty"`
+	Dismissed bool           `json:"dismissed"`
+	Activity  []ActivityData `json:"activity,omitempty"`
+}
+
+func chatMessage(m session.Message) *ChatMessage {
+	cm := &ChatMessage{
+		ID:        m.ID,
+		Ts:        m.Ts,
+		Role:      m.Role,
+		Source:    string(m.Source),
+		Content:   m.Content,
+		Media:     mediaNames(m.Media),
+		Dismissed: m.Dismissed,
+	}
+	for _, evt := range m.Activity {
+		cm.Activity = append(cm.Activity, activityData(evt))
+	}
+	return cm
+}
+
+func activityData(evt activity.Event) ActivityData {
+	return ActivityData{
+		EventType: string(evt.Type),
+		Timestamp: evt.Timestamp.Format(time.RFC3339Nano),
+		Message:   evt.Message,
+		Detail:    evt.Detail,
+	}
+}
+
+// mediaNames strips stored media paths down to the upload names the API uses.
+func mediaNames(paths []string) []string {
+	if len(paths) == 0 {
+		return nil
+	}
+	names := make([]string, len(paths))
+	for i, p := range paths {
+		names[i] = filepath.Base(p)
+	}
+	return names
 }
 
 type ActivityData struct {
@@ -87,8 +140,16 @@ func (ch *WebChatChannel) GetPushManager() *PushManager {
 	return nil
 }
 
+// SetSessionManager connects the chat to its session. Every message posted
+// to the web session (the user's from any device or call, replies, check-ins,
+// reminders) reaches the clients as a "message" event.
 func (ch *WebChatChannel) SetSessionManager(sm *session.SessionManager) {
 	ch.sessions = sm
+	sm.OnPost(func(key string, msg session.Message) {
+		if key == WebSessionKey {
+			ch.broadcast(OutgoingEvent{Type: "message", ChatMessage: chatMessage(msg)})
+		}
+	})
 }
 
 func (ch *WebChatChannel) SetTodoService(ts *todo.TodoService) {
@@ -116,19 +177,19 @@ func (ch *WebChatChannel) Stop(ctx context.Context) error {
 	return nil
 }
 
+// Send notifies about an agent message for the web chat. Clients already got
+// it when it was posted to the session; Send adds a push notification when no
+// client is looking.
 func (ch *WebChatChannel) Send(ctx context.Context, msg bus.OutboundMessage) error {
-	event := OutgoingEvent{
-		Type:    "message",
-		Role:    "assistant",
-		Content: msg.Content,
-	}
-	ch.broadcast(event)
-
-	if ch.server != nil && ch.server.pushManager != nil && !ch.hasActiveClient() {
-		go ch.server.pushManager.SendPush(PushMessage{
+	if pm := ch.GetPushManager(); pm != nil && !ch.hasActiveClient() {
+		body := msg.Content
+		if body == "" && len(msg.Media) > 0 {
+			body = "Sent an image"
+		}
+		go pm.SendPush(PushMessage{
 			Type:  "chat",
 			Title: "localagent",
-			Body:  utils.Truncate(msg.Content, 200),
+			Body:  utils.Truncate(body, 200),
 			URL:   "/",
 		})
 	}
@@ -141,36 +202,25 @@ func (ch *WebChatChannel) SetVoice(v *voice.Channel) {
 	ch.voice = v
 }
 
-// Mirror shows a message from another channel of the web session (a voice
-// call) in the chat timeline.
-func (ch *WebChatChannel) Mirror(role, content string) {
-	if role == "assistant" {
-		ch.Send(context.Background(), bus.OutboundMessage{Content: content})
-		return
-	}
-	ch.broadcast(OutgoingEvent{Type: "message", Role: role, Content: content})
-}
-
 func (ch *WebChatChannel) Emit(evt activity.Event) {
 	// processing_start is an internal signal, not a persisted activity event
 	if evt.Type == "processing_start" {
-		ch.processing.Store(true)
+		ch.setProcessing(true)
 		return
 	}
+	data := activityData(evt)
+	ch.broadcast(OutgoingEvent{Type: "activity", Event: &data})
 	if evt.Type == activity.Complete {
-		ch.processing.Store(false)
+		ch.setProcessing(false)
 	}
+}
 
-	event := OutgoingEvent{
-		Type: "activity",
-		Event: &ActivityData{
-			EventType: string(evt.Type),
-			Timestamp: evt.Timestamp.Format(time.RFC3339),
-			Message:   evt.Message,
-			Detail:    evt.Detail,
-		},
-	}
-	ch.broadcast(event)
+// setProcessing records whether the agent is working on a turn and tells
+// every client, so their indicators also stop when a turn ends without a
+// visible reply.
+func (ch *WebChatChannel) setProcessing(on bool) {
+	ch.processing.Store(on)
+	ch.broadcast(OutgoingEvent{Type: "status", Processing: &on})
 }
 
 func (ch *WebChatChannel) BroadcastTaskEvent(evt todo.TaskEvent) {
@@ -197,13 +247,47 @@ func (ch *WebChatChannel) BroadcastLinkEvent(evt todo.LinkEvent) {
 	})
 }
 
-func (ch *WebChatChannel) HandleIncoming(content string, media []string, metadata map[string]string) {
+// Remind posts a task reminder to the chat and sends it as a push
+// notification that opens the task. when is how soon it is due ("now",
+// "in 1 hour", "tomorrow").
+func (ch *WebChatChannel) Remind(taskID, title, when string) {
+	if ch.sessions != nil {
+		content := fmt.Sprintf("Reminder: **%s** is due %s.", title, when)
+		ch.sessions.Post(WebSessionKey, session.SourceReminder, "assistant", content, nil)
+	}
+	if pm := ch.GetPushManager(); pm != nil {
+		pm.SendPush(PushMessage{
+			Type:   "reminder",
+			Title:  title,
+			Body:   "Due " + when,
+			URL:    "/anytime?select=" + url.QueryEscape(taskID),
+			TaskID: taskID,
+		})
+	}
+}
+
+// Dismiss hides a proactive message and tells every client.
+func (ch *WebChatChannel) Dismiss(id int64) error {
+	if ch.sessions == nil {
+		return session.ErrNotFound
+	}
+	if err := ch.sessions.Dismiss(WebSessionKey, id); err != nil {
+		return err
+	}
+	ch.broadcast(OutgoingEvent{Type: "dismissed", ChatMessage: &ChatMessage{ID: id, Dismissed: true}})
+	return nil
+}
+
+// HandleIncoming stores a message from the user and queues it for the agent.
+// It returns the stored message.
+func (ch *WebChatChannel) HandleIncoming(content string, media []string, metadata map[string]string) session.Message {
 	sessionKey := WebSessionKey
 
 	// Persist user message to session immediately so it survives page refresh
 	// even if the agent hasn't picked it up from the bus yet.
+	msg := session.Message{Ts: time.Now(), Role: "user", Source: session.SourceUser, Content: content, Media: media}
 	if ch.sessions != nil {
-		ch.sessions.AddMessageWithMedia(sessionKey, "user", content, media)
+		msg, _ = ch.sessions.Post(sessionKey, session.SourceUser, "user", content, media)
 	}
 
 	ch.Bus().PublishInbound(bus.InboundMessage{
@@ -214,8 +298,9 @@ func (ch *WebChatChannel) HandleIncoming(content string, media []string, metadat
 		Media:      media,
 		SessionKey: sessionKey,
 		Metadata:   metadata,
-		Persisted:  true,
+		Persisted:  ch.sessions != nil,
 	})
+	return msg
 }
 
 func (ch *WebChatChannel) registerClient(id string) *sseClient {

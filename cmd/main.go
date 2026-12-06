@@ -254,8 +254,8 @@ func gatewayCmd() {
 		if channel == "" || chatID == "" {
 			channel, chatID = "cli", "direct"
 		}
-		// Snapshot history length so we can roll back HEARTBEAT_OK turns
-		prevLen := len(sessions.GetHistory("heartbeat"))
+		// Remember where the turn starts so HEARTBEAT_OK turns can be rolled back
+		lastID := sessions.LastID("heartbeat")
 		response, err := agentLoop.ProcessHeartbeat(context.Background(), prompt, channel, chatID)
 		if err != nil {
 			return tools.ErrorResult(fmt.Sprintf("Heartbeat error: %v", err))
@@ -265,7 +265,7 @@ func gatewayCmd() {
 		// delivered the message to the user and persisted it to the
 		// target session. Return silent to avoid duplicate delivery.
 		if agentLoop.WasMessageToolCalled() {
-			sessions.TruncateHistory("heartbeat", prevLen)
+			sessions.Rewind("heartbeat", lastID)
 			return tools.SilentResult("Heartbeat delivered via message tool")
 		}
 
@@ -276,7 +276,7 @@ func gatewayCmd() {
 		if skip {
 			// Remove the HEARTBEAT_OK turn from session so only
 			// actual alerts survive in the rolling history.
-			sessions.TruncateHistory("heartbeat", prevLen)
+			sessions.Rewind("heartbeat", lastID)
 			return tools.SilentResult("Heartbeat OK")
 		}
 		return tools.NewToolResult(text)
@@ -294,7 +294,7 @@ func gatewayCmd() {
 	agentLoop.SetActivityEmitter(webCh)
 
 	if cfg.Voice.URL != "" && cfg.Tools.STT.URL != "" {
-		voiceCh := newVoiceChannel(cfg, msgBus, agentLoop, webCh)
+		voiceCh := newVoiceChannel(cfg, msgBus, agentLoop)
 		webCh.SetVoice(voiceCh)
 		channelManager.RegisterChannel(constants.VoiceChannel, voiceCh)
 	}
@@ -340,11 +340,8 @@ func gatewayCmd() {
 		os.Exit(1)
 	}
 
-	var reminderService *reminder.Service
-	if pm := webCh.GetPushManager(); pm != nil {
-		reminderService = reminder.NewService(agentLoop.GetTodoService().DB(), pm)
-		reminderService.Start()
-	}
+	reminderService := reminder.NewService(agentLoop.GetTodoService().DB(), webCh)
+	reminderService.Start()
 
 	agentDone := make(chan struct{})
 	go func() {
@@ -367,9 +364,7 @@ func gatewayCmd() {
 	// Stop taking requests and producing work, let the agent finish its
 	// current turn, then close the database it uses.
 	channelManager.StopAll(shutdownCtx)
-	if reminderService != nil {
-		reminderService.Stop()
-	}
+	reminderService.Stop()
 	heartbeatService.Stop()
 	cronService.Stop()
 	select {
@@ -386,7 +381,7 @@ func gatewayCmd() {
 // newVoiceChannel wires voice calls: the duplex engine talks with the user,
 // Whisper transcribes the user's turns, and turns that need the agent join
 // the web session.
-func newVoiceChannel(cfg *config.Config, msgBus *bus.MessageBus, agentLoop *agent.AgentLoop, webCh *webchat.WebChatChannel) *voice.Channel {
+func newVoiceChannel(cfg *config.Config, msgBus *bus.MessageBus, agentLoop *agent.AgentLoop) *voice.Channel {
 	persona := cfg.Voice.Persona
 	if persona == "" {
 		persona = strings.TrimSpace(prompts.VoicePersona)
@@ -404,7 +399,6 @@ func newVoiceChannel(cfg *config.Config, msgBus *bus.MessageBus, agentLoop *agen
 			return tools.Transcribe(ctx, bytes.NewReader(wav), "turn.wav", stt.URL, stt.ResolveAPIKey())
 		},
 		Triage: agentLoop.VoiceTriage,
-		Mirror: webCh.Mirror,
 	})
 }
 

@@ -21,9 +21,7 @@ let pinned = $state(true);
 let dragging = $state(false);
 
 let visible = $derived.by(() => {
-  const list = chat.entries.filter(
-    (e) => !(e.kind === "card" && chat.dismissed.has(e.timestamp)),
-  );
+  const list = chat.entries.filter((e) => !(e.kind === "card" && e.dismissed));
   return list.filter(
     (e, i) => e.kind !== "day" || (list[i + 1] && list[i + 1].kind !== "day"),
   );
@@ -41,7 +39,7 @@ let windowed = $derived.by(() => {
   return slice;
 });
 
-let hasMore = $derived(visible.length > limit);
+let hasMore = $derived(visible.length > limit || chat.hasMore);
 let thinking = $derived(chat.processing && visible.at(-1)?.kind !== "trace");
 
 function toBottom(smooth = false) {
@@ -54,8 +52,9 @@ function toBottom(smooth = false) {
 }
 
 async function showEarlier() {
-  if (!scrollEl || !hasMore) return;
+  if (!scrollEl || !hasMore || chat.loadingEarlier) return;
   const fromBottom = scrollEl.scrollHeight - scrollEl.scrollTop;
+  if (visible.length <= limit + STEP) await chat.loadEarlier();
   limit += STEP;
   await tick();
   scrollEl.scrollTop = scrollEl.scrollHeight - fromBottom;

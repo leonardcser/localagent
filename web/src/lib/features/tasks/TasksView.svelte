@@ -124,7 +124,7 @@ async function batchSetPriority(priority: string) {
   const ids = [...selectedIds];
   selectedIds = new Set();
   await tasks.batchUpdate(ids, {
-    priority: priority || "",
+    flagged: priority === "high",
   } as Partial<Task>);
 }
 
@@ -243,7 +243,7 @@ function openDetail(task: Task) {
   tasks.selectedId = task.id;
   panelTitle = task.title;
   panelDescription = task.description ?? "";
-  panelPriority = task.priority ?? "";
+  panelPriority = task.flagged ? "high" : "";
   panelDue = task.due ?? "";
   panelRecurrence = task.recurrence ?? "";
   panelReminders = task.reminders ?? [];
@@ -346,7 +346,7 @@ async function handleAddSubmit(e: SubmitEvent) {
   const data: Partial<Task> = {
     title: panelTitle.trim(),
     description: panelDescription.trim() || undefined,
-    priority: panelPriority || undefined,
+    flagged: panelPriority === "high",
     due: panelDue || undefined,
     recurrence: panelRecurrence || undefined,
     reminders: panelReminders.length > 0 ? panelReminders : undefined,
@@ -595,7 +595,7 @@ $effect.pre(() => {
           value={panelPriority}
           onValueChange={(v) => {
             panelPriority = v;
-            autoSave({ priority: v || "" } as Partial<Task>);
+            autoSave({ flagged: v === "high" } as Partial<Task>);
           }}
         >
           <Select.Trigger

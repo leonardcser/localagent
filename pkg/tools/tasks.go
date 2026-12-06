@@ -39,10 +39,9 @@ func (t *QueryTasksTool) Parameters() map[string]any {
 				"enum":        []string{"todo", "doing", "done"},
 				"description": "Filter by status.",
 			},
-			"priority": map[string]any{
-				"type":        "string",
-				"enum":        []string{"low", "medium", "high"},
-				"description": "Filter by priority.",
+			"flagged": map[string]any{
+				"type":        "boolean",
+				"description": "Only flagged (true) or only unflagged (false) tasks.",
 			},
 			"tag": map[string]any{
 				"type":        "string",
@@ -92,8 +91,8 @@ func (t *QueryTasksTool) Execute(_ context.Context, args map[string]any) *ToolRe
 	if v, ok := args["status"].(string); ok {
 		q.Status = v
 	}
-	if v, ok := args["priority"].(string); ok {
-		q.Priority = v
+	if v, ok := args["flagged"].(bool); ok {
+		q.Flagged = &v
 	}
 	if v, ok := args["tag"].(string); ok {
 		q.Tag = v
@@ -172,8 +171,10 @@ func NewAddTaskTool(service *todo.TodoService) *AddTaskTool {
 	return &AddTaskTool{baseTodoTool{service}}
 }
 
-func (t *AddTaskTool) Name() string        { return "add_task" }
-func (t *AddTaskTool) Description() string { return "Create a new personal task/todo." }
+func (t *AddTaskTool) Name() string { return "add_task" }
+func (t *AddTaskTool) Description() string {
+	return "Create a new personal task/todo. Flag only what is truly important or urgent. When the task is about a web page (a form to fill, a page to act on), set url. To just bookmark a page, use add_link instead."
+}
 
 func (t *AddTaskTool) Parameters() map[string]any {
 	return map[string]any{
@@ -187,10 +188,13 @@ func (t *AddTaskTool) Parameters() map[string]any {
 				"type":        "string",
 				"description": "Task description with details.",
 			},
-			"priority": map[string]any{
+			"flagged": map[string]any{
+				"type":        "boolean",
+				"description": "Flag the task as important. Leave unset for ordinary tasks.",
+			},
+			"url": map[string]any{
 				"type":        "string",
-				"enum":        []string{"low", "medium", "high"},
-				"description": "Task priority.",
+				"description": "Absolute URL the task is about (an article, a form, a page to act on).",
 			},
 			"due": map[string]any{
 				"type":        "string",
@@ -229,8 +233,11 @@ func (t *AddTaskTool) Execute(_ context.Context, args map[string]any) *ToolResul
 	if v, ok := args["description"].(string); ok {
 		task.Description = v
 	}
-	if v, ok := args["priority"].(string); ok {
-		task.Priority = v
+	if v, ok := args["flagged"].(bool); ok {
+		task.Flagged = v
+	}
+	if v, ok := args["url"].(string); ok {
+		task.URL = v
 	}
 	if v, ok := args["due"].(string); ok {
 		task.Due = v
@@ -292,10 +299,13 @@ func (t *ModifyTasksTool) Parameters() map[string]any {
 				"type":        "string",
 				"description": "New description (action=update).",
 			},
-			"priority": map[string]any{
+			"flagged": map[string]any{
+				"type":        "boolean",
+				"description": "Flag (true) or unflag (false) the tasks (action=update).",
+			},
+			"url": map[string]any{
 				"type":        "string",
-				"enum":        []string{"low", "medium", "high"},
-				"description": "New priority (action=update).",
+				"description": "New URL, empty string to remove it (action=update).",
 			},
 			"due": map[string]any{
 				"type":        "string",
@@ -365,7 +375,7 @@ func (t *ModifyTasksTool) Execute(_ context.Context, args map[string]any) *ToolR
 	case "update":
 		patch := buildPatch(args)
 		if len(patch) == 0 {
-			return ErrorResult("no fields to update — provide at least one of: title, description, priority, due, recurrence, status, tags, reminders, parentId")
+			return ErrorResult("no fields to update — provide at least one of: title, description, flagged, url, due, recurrence, status, tags, reminders, parentId")
 		}
 		tasks, errs := t.service.BatchUpdate(ids, patch)
 		result.Tasks = tasks
@@ -388,7 +398,7 @@ func (t *ModifyTasksTool) Execute(_ context.Context, args map[string]any) *ToolR
 
 func buildPatch(args map[string]any) map[string]any {
 	patch := make(map[string]any)
-	for _, key := range []string{"title", "description", "priority", "due", "recurrence", "status", "parentId"} {
+	for _, key := range []string{"title", "description", "flagged", "url", "due", "recurrence", "status", "parentId"} {
 		if v, ok := args[key]; ok {
 			patch[key] = v
 		}

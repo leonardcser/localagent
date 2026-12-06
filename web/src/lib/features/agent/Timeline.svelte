@@ -25,14 +25,14 @@ let { entries }: { entries: Entry[] } = $props();
       {#if entry.kind === "user"}
         <UserMessage content={entry.content} media={entry.media} timestamp={entry.timestamp} queued={entry.queued} />
       {:else if entry.kind === "reply"}
-        <AgentReply key={entry.key} content={entry.content} timestamp={entry.timestamp} trace={entry.trace} />
+        <AgentReply key={entry.key} content={entry.content} media={entry.media} timestamp={entry.timestamp} trace={entry.trace} />
       {:else if entry.kind === "card"}
         <AgentCard
           content={entry.content}
           timestamp={entry.timestamp}
           count={entry.count}
           trace={entry.trace}
-          ondismiss={() => chat.dismiss(entry.timestamp)}
+          ondismiss={() => chat.dismiss(entry.ids)}
         />
       {:else if entry.kind === "error"}
         <ErrorRow content={entry.content} />

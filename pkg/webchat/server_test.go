@@ -181,6 +181,9 @@ func TestSendMessageOnlyAcceptsUploads(t *testing.T) {
 	up := decode[uploadResponse](t, e.upload("notes.txt", "hello"))
 	rec := e.json("POST", "/api/messages", map[string]any{"content": "see file", "media": []string{up.Name}})
 	expect(t, rec, http.StatusAccepted)
+	if sent := decode[ChatMessage](t, rec); sent.ID == 0 || sent.Source != "user" || sent.Media[0] != up.Name {
+		t.Fatalf("sent message = %+v", sent)
+	}
 
 	msg, ok := e.bus.ConsumeInbound(context.Background())
 	if !ok || len(msg.Media) != 1 || msg.Media[0] != filepath.Join(e.server.mediaDir, up.Name) {
@@ -188,8 +191,8 @@ func TestSendMessageOnlyAcceptsUploads(t *testing.T) {
 	}
 
 	history := decode[historyResponse](t, e.do(httptest.NewRequest("GET", "/api/history", nil)))
-	if len(history.Items) != 1 || len(history.Items[0].Media) != 1 || history.Items[0].Media[0] != up.Name {
-		t.Fatalf("history must expose upload names, not paths: %+v", history.Items)
+	if len(history.Messages) != 1 || len(history.Messages[0].Media) != 1 || history.Messages[0].Media[0] != up.Name {
+		t.Fatalf("history must expose upload names, not paths: %+v", history.Messages)
 	}
 
 	expectError(t, e.json("POST", "/api/messages", map[string]any{"content": "  "}), http.StatusBadRequest)
@@ -245,10 +248,10 @@ func TestTaskAPI(t *testing.T) {
 	expect(t, e.json("GET", "/api/tasks/"+task.ID, nil), http.StatusOK)
 	expectError(t, e.json("GET", "/api/tasks/missing", nil), http.StatusNotFound)
 
-	rec = e.json("PUT", "/api/tasks/"+task.ID, map[string]any{"due": nil, "tags": nil, "priority": "high"})
+	rec = e.json("PUT", "/api/tasks/"+task.ID, map[string]any{"due": nil, "tags": nil, "flagged": true})
 	expect(t, rec, http.StatusOK)
 	updated := decode[todo.Task](t, rec)
-	if updated.Due != "" || updated.Tags != nil || updated.Priority != "high" || updated.Title != "Write report" {
+	if updated.Due != "" || updated.Tags != nil || !updated.Flagged || updated.Title != "Write report" {
 		t.Fatalf("null must clear fields and others stay: %+v", updated)
 	}
 
@@ -265,7 +268,7 @@ func TestTaskAPI(t *testing.T) {
 		t.Fatalf("reopening must clear doneAtMs: %+v", reopened)
 	}
 
-	rec = e.json("POST", "/api/tasks/batch/update", map[string]any{"ids": []string{task.ID, "missing"}, "patch": map[string]any{"priority": "low"}})
+	rec = e.json("POST", "/api/tasks/batch/update", map[string]any{"ids": []string{task.ID, "missing"}, "patch": map[string]any{"flagged": false}})
 	expect(t, rec, http.StatusOK)
 	batch := decode[struct {
 		Updated []todo.Task `json:"updated"`
@@ -343,4 +346,55 @@ func (ch *WebChatChannel) clientCount() int {
 	ch.mu.RLock()
 	defer ch.mu.RUnlock()
 	return len(ch.clients)
+}
+
+func TestHistoryPagingAndDismiss(t *testing.T) {
+	e := newTestEnv(t)
+	sessions := e.server.channel.sessions
+	client := e.server.channel.registerClient("test")
+
+	sessions.Post(WebSessionKey, session.SourceUser, "user", "hi", nil)
+	sessions.Post(WebSessionKey, session.SourceReply, "assistant", "hello", nil)
+	for _, c := range []string{"HEARTBEAT_OK", "Pay the insurance", "Pay the insurance", ""} {
+		sessions.Deliver(e.bus, WebSessionKey, "web", "default", session.SourceHeartbeat, c, nil)
+	}
+	if out, _ := e.bus.SubscribeOutbound(context.Background()); out.ID != 3 || out.Source != "heartbeat" {
+		t.Fatalf("outbound = %+v", out)
+	}
+	for _, want := range []string{"user", "reply"} {
+		if evt := <-client.events; evt.Source != want {
+			t.Fatalf("SSE event = %+v, want %s", evt, want)
+		}
+	}
+	evt := <-client.events
+	data, _ := json.Marshal(evt)
+	var wire map[string]any
+	json.Unmarshal(data, &wire)
+	if wire["type"] != "message" || wire["id"] != 3.0 || wire["source"] != "heartbeat" || wire["role"] != "assistant" || wire["ts"] == nil || wire["content"] != "Pay the insurance" {
+		t.Fatalf("SSE message = %s", data)
+	}
+
+	page := decode[historyResponse](t, e.do(httptest.NewRequest("GET", "/api/history?limit=2", nil)))
+	if len(page.Messages) != 2 || !page.HasMore || page.Messages[0].Content != "hello" || page.Messages[1].Source != "heartbeat" {
+		t.Fatalf("first page = %+v", page)
+	}
+	page = decode[historyResponse](t, e.do(httptest.NewRequest("GET", "/api/history?limit=2&before=2", nil)))
+	if len(page.Messages) != 1 || page.HasMore || page.Messages[0].Content != "hi" {
+		t.Fatalf("second page = %+v", page)
+	}
+	for _, q := range []string{"limit=0", "limit=1000", "before=x", "before=-1"} {
+		expectError(t, e.do(httptest.NewRequest("GET", "/api/history?"+q, nil)), http.StatusBadRequest)
+	}
+
+	expectError(t, e.json("POST", "/api/messages/1/dismiss", nil), http.StatusBadRequest)
+	expectError(t, e.json("POST", "/api/messages/99/dismiss", nil), http.StatusNotFound)
+	expectError(t, e.json("POST", "/api/messages/abc/dismiss", nil), http.StatusNotFound)
+	expect(t, e.json("POST", "/api/messages/3/dismiss", nil), http.StatusNoContent)
+	if evt := <-client.events; evt.Type != "dismissed" || evt.ID != 3 {
+		t.Fatalf("SSE dismissed = %+v", evt)
+	}
+	page = decode[historyResponse](t, e.do(httptest.NewRequest("GET", "/api/history", nil)))
+	if !page.Messages[2].Dismissed {
+		t.Fatalf("dismissed not returned: %+v", page.Messages[2])
+	}
 }

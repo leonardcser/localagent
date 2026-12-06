@@ -1,12 +1,30 @@
 import { request } from "./client.ts";
-import type { History } from "./types.ts";
+import type { ChatMessage, HistoryPage } from "./types.ts";
 
-export function getHistory(signal?: AbortSignal): Promise<History> {
-  return request<History>("GET", "/api/history", undefined, { signal });
+/** The newest messages, or those before the message with id `before`. */
+export function getHistory(
+  opts: { before?: number; limit?: number; signal?: AbortSignal } = {},
+): Promise<HistoryPage> {
+  const query = new URLSearchParams();
+  if (opts.before) query.set("before", String(opts.before));
+  if (opts.limit) query.set("limit", String(opts.limit));
+  const qs = query.size ? `?${query}` : "";
+  return request<HistoryPage>("GET", `/api/history${qs}`, undefined, {
+    signal: opts.signal,
+  });
 }
 
-export function sendMessage(content: string, media: string[]): Promise<void> {
-  return request("POST", "/api/messages", { content, media });
+/** Sends a message and returns it as stored (with its id). */
+export function sendMessage(
+  content: string,
+  media: string[],
+): Promise<ChatMessage> {
+  return request<ChatMessage>("POST", "/api/messages", { content, media });
+}
+
+/** Hides a proactive message (reminder, check-in) on every device. */
+export function dismissMessage(id: number): Promise<void> {
+  return request("POST", `/api/messages/${id}/dismiss`);
 }
 
 /** Uploads a file and returns its name, to pass in `sendMessage` media. */

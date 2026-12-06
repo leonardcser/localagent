@@ -22,7 +22,10 @@ class Live {
         }
         break;
       case "message":
-        chat.receive(event.content);
+        chat.receive(event);
+        break;
+      case "dismissed":
+        chat.markDismissed([event.id]);
         break;
       case "activity":
         chat.receiveActivity(event.event);

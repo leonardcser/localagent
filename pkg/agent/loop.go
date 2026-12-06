@@ -60,7 +60,7 @@ type processOptions struct {
 	Media           []string       // Media file paths attached to the message
 	DefaultResponse string         // Response when LLM returns empty
 	EnableSummary   bool           // Whether to trigger summarization
-	SendResponse    bool           // Whether to send response via bus
+	Deliver         bool           // Whether to publish the reply to the channel
 	NoHistory       bool           // If true, don't load session history (for heartbeat)
 	ChannelPrompt   string         // Channel-specific system prompt section
 	LLMOptions      map[string]any // Extra LLM request fields for this turn
@@ -106,6 +106,10 @@ func createToolRegistry(workspace string, cfg *config.Config, msgBus *bus.Messag
 	registry.Register(tools.NewRemoveLinkTool(todoService))
 
 	registry.Register(tools.NewMessageTool(msgBus, sessions))
+
+	if cfg.Tools.Image.URL != "" {
+		registry.Register(tools.NewGenerateImageTool(cfg.Tools.Image, config.MediaDir(cfg.DataDir()), msgBus, sessions))
+	}
 
 	if cfg.Tools.PDF.URL != "" {
 		registry.Register(tools.NewPDFToTextTool(workspace, cfg.Tools.PDF.URL, cfg.Tools.PDF.ResolveAPIKey()))
@@ -204,24 +208,10 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 				continue
 			}
 
-			response, err := al.processMessage(ctx, msg)
-			failed := err != nil
-			if failed {
-				response = fmt.Sprintf("Error processing message: %v", err)
-				// Persist the error response so it survives page reload
-				if msg.SessionKey != "" {
-					al.sessions.AddMessage(msg.SessionKey, "assistant", response)
-				}
-			}
-
-			// A reply the message tool already delivered is not sent twice.
-			if response != "" && !al.deliveredByMessageTool(response) {
-				al.bus.PublishOutbound(bus.OutboundMessage{
-					Channel: msg.Channel,
-					ChatID:  msg.ChatID,
-					Content: response,
-					Error:   failed,
-				})
+			if _, err := al.processMessage(ctx, msg); err != nil {
+				// Persist the error so it survives page reload
+				al.sessions.Deliver(al.bus, msg.SessionKey, msg.Channel, msg.ChatID, session.SourceSystem,
+					fmt.Sprintf("Error processing message: %v", err), nil)
 			}
 		}
 	}
@@ -307,9 +297,7 @@ func (al *AgentLoop) ProcessHeartbeat(ctx context.Context, content, channel, cha
 		Channel:         channel,
 		ChatID:          chatID,
 		UserMessage:     content,
-		DefaultResponse: "I've completed processing but have no response to give.",
-		EnableSummary:   false,
-		SendResponse:    false,
+		DefaultResponse: session.EmptyReply,
 	})
 
 	// Trim heartbeat session to keep only recent turns
@@ -346,9 +334,9 @@ func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage)
 		SenderID:        msg.SenderID,
 		UserMessage:     msg.Content,
 		Media:           msg.Media,
-		DefaultResponse: "I've completed processing but have no response to give.",
+		DefaultResponse: session.EmptyReply,
 		EnableSummary:   true,
-		SendResponse:    false,
+		Deliver:         true,
 		Persisted:       msg.Persisted,
 		ChannelPrompt:   channelPrompt,
 		LLMOptions:      llmOptions,
@@ -373,7 +361,7 @@ func (al *AgentLoop) runAgentLoop(ctx context.Context, opts processOptions) (str
 	}
 
 	// 1. Update tool contexts
-	al.updateToolContexts(opts.Channel, opts.ChatID)
+	al.updateToolContexts(opts)
 
 	// 2. Build messages (skip history for heartbeat)
 	var history []providers.Message
@@ -406,7 +394,11 @@ func (al *AgentLoop) runAgentLoop(ctx context.Context, opts processOptions) (str
 
 	// 3. Save user message to session (skip if already persisted by channel)
 	if !opts.Persisted {
-		al.sessions.AddMessageWithMedia(opts.SessionKey, "user", opts.UserMessage, opts.Media)
+		src := session.SourceUser
+		if opts.Channel == constants.VoiceChannel {
+			src = session.SourceVoice
+		}
+		al.sessions.Post(opts.SessionKey, src, "user", opts.UserMessage, opts.Media)
 	}
 
 	// 4. Signal processing started (for webchat processing indicator)
@@ -429,15 +421,7 @@ func (al *AgentLoop) runAgentLoop(ctx context.Context, opts processOptions) (str
 		return "", err
 	}
 
-	// If last tool had ForUser content and we already sent it, we might not need to send final response
-	// This is controlled by the tool's Silent flag and ForUser content
-
-	// 6. Handle empty response
-	if finalContent == "" {
-		finalContent = opts.DefaultResponse
-	}
-
-	// 7. Emit completion activity (before saving message so it sorts earlier in timeline)
+	// 6. Emit completion activity (before saving message so it sorts earlier in timeline)
 	al.emitActivity(opts.SessionKey, activity.Event{
 		Type:      activity.Complete,
 		Timestamp: time.Now(),
@@ -449,24 +433,26 @@ func (al *AgentLoop) runAgentLoop(ctx context.Context, opts processOptions) (str
 		},
 	})
 
-	// 8. Save final assistant message to session
-	al.sessions.AddMessage(opts.SessionKey, "assistant", finalContent)
+	// 7. Save the reply to the session and publish it. Empty replies and
+	// noise (HEARTBEAT_OK) are never stored or shown.
+	// A reply the message tool already delivered is not sent twice.
+	if opts.Deliver {
+		if !al.deliveredByMessageTool(finalContent) {
+			al.sessions.Deliver(al.bus, opts.SessionKey, opts.Channel, opts.ChatID, session.SourceReply, finalContent, nil)
+		}
+	} else {
+		al.sessions.Post(opts.SessionKey, session.SourceReply, "assistant", finalContent, nil)
+	}
+	if strings.TrimSpace(finalContent) == "" {
+		finalContent = opts.DefaultResponse
+	}
 
-	// 9. Optional: summarization
+	// 8. Optional: summarization
 	if opts.EnableSummary {
 		al.maybeSummarize(opts.SessionKey, tokenCount)
 	}
 
-	// 10. Optional: send response via bus
-	if opts.SendResponse {
-		al.bus.PublishOutbound(bus.OutboundMessage{
-			Channel: opts.Channel,
-			ChatID:  opts.ChatID,
-			Content: finalContent,
-		})
-	}
-
-	// 11. Log response
+	// 9. Log response
 	responsePreview := utils.Truncate(finalContent, 120)
 	logger.Info("response: %s (session=%s iterations=%d len=%d)", responsePreview, opts.SessionKey, iteration, len(finalContent))
 
@@ -591,16 +577,6 @@ func (al *AgentLoop) runLLMIteration(ctx context.Context, messages []providers.M
 				},
 			})
 
-			// Send ForUser content to user immediately if not Silent
-			if !toolResult.Silent && toolResult.ForUser != "" && opts.SendResponse {
-				al.bus.PublishOutbound(bus.OutboundMessage{
-					Channel: opts.Channel,
-					ChatID:  opts.ChatID,
-					Content: toolResult.ForUser,
-				})
-				logger.Debug("sent tool result to user: %s content_len=%d", tc.Name, len(toolResult.ForUser))
-			}
-
 			toolResultMsg := tools.BuildToolResultMessage(tc.ID, tc.Name, toolResult)
 			messages = append(messages, toolResultMsg)
 
@@ -612,13 +588,37 @@ func (al *AgentLoop) runLLMIteration(ctx context.Context, messages []providers.M
 	return finalContent, iteration, lastTokenCount, nil
 }
 
-// updateToolContexts updates the context for tools that need channel/chatID info.
-func (al *AgentLoop) updateToolContexts(channel, chatID string) {
-	// Use ContextualTool interface instead of type assertions
-	if tool, ok := al.tools.Get("message"); ok {
-		if mt, ok := tool.(tools.ContextualTool); ok {
-			mt.SetContext(channel, chatID)
+// updateToolContexts tells the tools that post to the user where to post
+// and as what.
+func (al *AgentLoop) updateToolContexts(opts processOptions) {
+	src := turnSource(opts.SessionKey)
+	// Replies go to the conversation of the turn; heartbeat and cron turns
+	// run in their own sessions and post to the chat of their channel.
+	chatKey := opts.SessionKey
+	if src != session.SourceReply {
+		chatKey = opts.Channel + ":" + opts.ChatID
+	}
+	for _, name := range al.tools.List() {
+		tool, _ := al.tools.Get(name)
+		if st, ok := tool.(tools.SourcedTool); ok {
+			st.SetTurn(chatKey, src)
 		}
+		if ct, ok := tool.(tools.ContextualTool); ok {
+			ct.SetContext(opts.Channel, opts.ChatID)
+		}
+	}
+}
+
+// turnSource is the source of what a turn of the given session posts to the
+// user: heartbeat and cron turns run in their own sessions.
+func turnSource(sessionKey string) session.Source {
+	switch {
+	case sessionKey == "heartbeat":
+		return session.SourceHeartbeat
+	case strings.HasPrefix(sessionKey, "cron-"):
+		return session.SourceCron
+	default:
+		return session.SourceReply
 	}
 }
 
@@ -756,100 +756,104 @@ func formatToolsForLog(tools []providers.ToolDefinition) string {
 	return result.String()
 }
 
-// summarizeSession summarizes the conversation history for a session.
+// summarizeSession folds the older part of the session into its summary,
+// keeping the last few messages verbatim for continuity. The summary only
+// replaces what the model sees; the user's timeline keeps every message.
 func (al *AgentLoop) summarizeSession(sessionKey string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 
-	history := al.sessions.GetHistory(sessionKey)
-	summary := al.sessions.GetSummary(sessionKey)
-
-	// Keep last 4 messages for continuity
-	if len(history) <= 4 {
+	const keep = 4
+	history, ids := al.sessions.Context(sessionKey)
+	if len(history) <= keep {
+		return
+	}
+	cut := len(history) - keep
+	// Do not separate tool results from the call that produced them.
+	for cut > 0 && history[cut].Role == "tool" {
+		cut--
+	}
+	if cut == 0 {
 		return
 	}
 
-	toSummarize := history[:len(history)-4]
-
-	// Oversized Message Guard
-	// Skip messages larger than 50% of context window to prevent summarizer overflow
-	maxMessageTokens := al.contextWindow / 2
-	validMessages := make([]providers.Message, 0)
+	// Only the conversation itself is summarized; messages too large for
+	// the summarizer are skipped.
+	maxMessageChars := al.contextWindow * 3 / 2
+	var lines []string
 	omitted := false
-
-	for _, m := range toSummarize {
-		if m.Role != "user" && m.Role != "assistant" {
+	for _, m := range history[:cut] {
+		if (m.Role != "user" && m.Role != "assistant") || strings.TrimSpace(m.Content) == "" {
 			continue
 		}
-		// Estimate tokens for this message
-		msgTokens := len(m.Content) / 4
-		if msgTokens > maxMessageTokens {
+		if len(m.Content) > maxMessageChars {
 			omitted = true
 			continue
 		}
-		validMessages = append(validMessages, m)
+		lines = append(lines, fmt.Sprintf("%s: %s", m.Role, strings.TrimSpace(m.Content)))
 	}
 
-	if len(validMessages) == 0 {
+	summary := al.sessions.GetSummary(sessionKey)
+	for _, chunk := range chunkLines(lines, al.contextWindow) {
+		next, err := al.summarizeChunk(ctx, summary, chunk)
+		if err != nil {
+			logger.Warn("summarization failed for session %s: %v", sessionKey, err)
+			return
+		}
+		summary = next
+	}
+	if summary == "" {
 		return
 	}
-
-	// Multi-Part Summarization
-	// Split into two parts if history is significant
-	var finalSummary string
-	if len(validMessages) > 10 {
-		mid := len(validMessages) / 2
-		part1 := validMessages[:mid]
-		part2 := validMessages[mid:]
-
-		s1, _ := al.summarizeBatch(ctx, part1, "")
-		s2, _ := al.summarizeBatch(ctx, part2, "")
-
-		// Merge them
-		mergePrompt := fmt.Sprintf(prompts.SummarizeMerge, s1, s2)
-		resp, err := al.provider.Chat(ctx, []providers.Message{{Role: "user", Content: mergePrompt}}, nil, al.model, map[string]any{
-			"max_tokens":  1024,
-			"temperature": 0.3,
-		})
-		if err == nil {
-			finalSummary = resp.Content
-		} else {
-			finalSummary = s1 + " " + s2
-		}
-	} else {
-		finalSummary, _ = al.summarizeBatch(ctx, validMessages, summary)
+	if omitted {
+		summary += "\n[Note: Some oversized messages were omitted from this summary.]"
 	}
-
-	if omitted && finalSummary != "" {
-		finalSummary += "\n[Note: Some oversized messages were omitted from this summary for efficiency.]"
-	}
-
-	if finalSummary != "" {
-		al.sessions.SetSummary(sessionKey, finalSummary)
-		al.sessions.TruncateHistory(sessionKey, 4)
-	}
+	al.sessions.Compact(sessionKey, summary, ids[cut-1])
+	logger.Info("summarized session %s up to message %d", sessionKey, ids[cut-1])
 }
 
-// summarizeBatch summarizes a batch of messages.
-func (al *AgentLoop) summarizeBatch(ctx context.Context, batch []providers.Message, existingSummary string) (string, error) {
-	var prompt strings.Builder
-	prompt.WriteString(strings.TrimSpace(prompts.SummarizeBatch) + "\n")
-	if existingSummary != "" {
-		prompt.WriteString("Existing context: " + existingSummary + "\n")
+// chunkLines splits transcript lines into chunks that fit in half of a
+// context window of the given size in tokens (about three characters each).
+func chunkLines(lines []string, contextWindow int) [][]string {
+	budget := contextWindow * 3 / 2
+	var chunks [][]string
+	var cur []string
+	size := 0
+	for _, l := range lines {
+		if size+len(l) > budget && len(cur) > 0 {
+			chunks = append(chunks, cur)
+			cur, size = nil, 0
+		}
+		cur = append(cur, l)
+		size += len(l)
 	}
-	prompt.WriteString("\nCONVERSATION:\n")
-	for _, m := range batch {
-		fmt.Fprintf(&prompt, "%s: %s\n", m.Role, m.Content)
+	if len(cur) > 0 {
+		chunks = append(chunks, cur)
 	}
+	return chunks
+}
 
-	response, err := al.provider.Chat(ctx, []providers.Message{{Role: "user", Content: prompt.String()}}, nil, al.model, map[string]any{
+// summarizeChunk returns the summary updated with a chunk of transcript.
+func (al *AgentLoop) summarizeChunk(ctx context.Context, summary string, chunk []string) (string, error) {
+	if summary == "" {
+		summary = "(none yet)"
+	}
+	user := fmt.Sprintf(prompts.SummarizeUser, summary, strings.Join(chunk, "\n"))
+	resp, err := al.provider.Chat(ctx, []providers.Message{
+		{Role: "system", Content: strings.TrimSpace(prompts.SummarizeSystem)},
+		{Role: "user", Content: user},
+	}, nil, al.model, map[string]any{
 		"max_tokens":  1024,
 		"temperature": 0.3,
 	})
 	if err != nil {
 		return "", err
 	}
-	return response.Content, nil
+	out := strings.TrimSpace(resp.Content)
+	if out == "" {
+		return "", fmt.Errorf("empty summary")
+	}
+	return out, nil
 }
 
 // estimateTokens estimates the number of tokens in a message list.

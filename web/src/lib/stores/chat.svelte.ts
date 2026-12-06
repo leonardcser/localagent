@@ -1,28 +1,27 @@
-import { getHistory, sendMessage, uploadFile } from "#lib/api/chat.ts";
+import {
+  dismissMessage,
+  getHistory,
+  sendMessage,
+  uploadFile,
+} from "#lib/api/chat.ts";
 import { reportError } from "#lib/api/client.ts";
-import type { ActivityEvent, HistoryItem } from "#lib/api/types.ts";
-import { buildTimeline, isNoise, type RawItem } from "#lib/domain/timeline.ts";
+import type { ActivityEvent, ChatMessage } from "#lib/api/types.ts";
+import {
+  buildTimeline,
+  fromMessage,
+  type RawItem,
+} from "#lib/domain/timeline.ts";
 
-const DISMISSED_KEY = "agent-dismissed";
-
-function loadDismissed(): Set<string> {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? "[]"));
-  } catch {
-    return new Set();
-  }
-}
-
-function toRaw(item: HistoryItem): RawItem {
-  return item.type === "message"
-    ? { ...item, content: item.content ?? "", media: item.media ?? [] }
-    : { ...item, type: "activity" };
-}
+/** Messages fetched per history page. */
+const PAGE = 50;
 
 /** The agent conversation: history, live messages, the outgoing draft. */
 class Chat {
   items = $state<RawItem[]>([]);
   loaded = $state(false);
+  /** Older messages exist on the server. */
+  hasMore = $state(false);
+  loadingEarlier = $state(false);
   processing = $state(false);
   draft = $state("");
   attachments = $state<string[]>([]);
@@ -31,7 +30,6 @@ class Chat {
   unread = $state(0);
   /** Set by the Agent page while it is mounted. */
   viewing = false;
-  dismissed = $state(loadDismissed());
   /** Bumped to ask the composer to take focus (palette, "c" shortcut). */
   focusRequest = $state(0);
 
@@ -39,7 +37,7 @@ class Chat {
 
   private loading: Promise<void> | null = null;
 
-  /** Loads history once; later calls reuse the cached timeline. */
+  /** Loads the newest page once; later calls reuse the cached timeline. */
   load(): Promise<void> {
     this.loading ??= this.fetch();
     return this.loading;
@@ -51,8 +49,17 @@ class Chat {
 
   private async fetch() {
     try {
-      const history = await getHistory();
-      this.items = history.items.map(toRaw);
+      const page = await getHistory({ limit: PAGE });
+      // Keep older pages already loaded when they connect to the new one.
+      const first = page.messages[0]?.id;
+      const older =
+        first && this.oldestId !== undefined && this.oldestId < first
+          ? this.items.filter(
+              (i) => i.type === "message" && i.id !== undefined && i.id < first,
+            )
+          : [];
+      this.items = [...older, ...page.messages.flatMap(fromMessage)];
+      if (older.length === 0) this.hasMore = page.has_more;
       this.loaded = true;
     } catch (err) {
       this.loading = null;
@@ -60,15 +67,48 @@ class Chat {
     }
   }
 
-  receive(content: string) {
-    this.processing = false;
-    this.items.push({
-      type: "message",
-      role: "assistant",
-      content,
-      timestamp: new Date().toISOString(),
-    });
-    if (!this.viewing && !isNoise(content)) this.unread++;
+  private get oldestId(): number | undefined {
+    for (const i of this.items) if (i.type === "message" && i.id) return i.id;
+    return undefined;
+  }
+
+  /** Fetches the page before the oldest loaded message. */
+  async loadEarlier() {
+    const before = this.oldestId;
+    if (!this.hasMore || this.loadingEarlier || before === undefined) return;
+    this.loadingEarlier = true;
+    try {
+      const page = await getHistory({ before, limit: PAGE });
+      this.items = [...page.messages.flatMap(fromMessage), ...this.items];
+      this.hasMore = page.has_more;
+    } catch (err) {
+      reportError(err, "Couldn't load earlier messages");
+    } finally {
+      this.loadingEarlier = false;
+    }
+  }
+
+  /** A message posted to the conversation, from any device or a call. */
+  receive(message: ChatMessage) {
+    if (this.items.some((i) => i.type === "message" && i.id === message.id))
+      return;
+    if (message.source === "user") {
+      // Our own message, in flight: adopt the stored id.
+      const mine = this.items.find(
+        (i) =>
+          i.type === "message" &&
+          i.id === undefined &&
+          i.role === "user" &&
+          i.content === (message.content ?? ""),
+      );
+      if (mine?.type === "message") {
+        mine.id = message.id;
+        mine.timestamp = message.ts;
+        return;
+      }
+    }
+    this.items.push(...fromMessage({ ...message, activity: [] }));
+    if (message.role === "assistant" && !this.viewing) this.unread++;
   }
 
   receiveActivity(event: ActivityEvent) {
@@ -84,20 +124,27 @@ class Chat {
     const message: RawItem = {
       type: "message",
       role: "user",
+      source: "user",
       content,
       media,
       timestamp: new Date().toISOString(),
       queued: this.processing,
     };
     this.items.push(message);
+    // The array holds a reactive proxy of the message, not the object itself.
+    const item = this.items[this.items.length - 1];
     this.draft = "";
     this.attachments = [];
     this.processing = true;
     try {
-      await sendMessage(content, media);
+      const stored = await sendMessage(content, media);
+      if (item.type === "message" && item.id === undefined) {
+        item.id = stored.id;
+        item.timestamp = stored.ts;
+      }
     } catch (err) {
       this.processing = false;
-      this.items = this.items.filter((i) => i !== message);
+      this.items = this.items.filter((i) => i !== item);
       this.draft = content;
       this.attachments = media;
       reportError(err, "Message not sent", () => this.send());
@@ -121,15 +168,23 @@ class Chat {
     this.attachments.splice(index, 1);
   }
 
-  dismiss(key: string) {
-    this.dismissed = new Set([...this.dismissed, key]);
+  /** Marks messages dismissed locally (also used for live "dismissed" events). */
+  markDismissed(ids: number[]) {
+    for (const i of this.items)
+      if (i.type === "message" && i.id && ids.includes(i.id))
+        i.dismissed = true;
+  }
+
+  /** Hides a card on every device; it comes back if the server refuses. */
+  async dismiss(ids: number[]) {
+    this.markDismissed(ids);
     try {
-      localStorage.setItem(
-        DISMISSED_KEY,
-        JSON.stringify([...this.dismissed].slice(-500)),
-      );
-    } catch {
-      // Private mode: dismissal lasts for this session only.
+      await Promise.all(ids.map(dismissMessage));
+    } catch (err) {
+      for (const i of this.items)
+        if (i.type === "message" && i.id && ids.includes(i.id))
+          i.dismissed = false;
+      reportError(err, "Couldn't dismiss the message");
     }
   }
 }

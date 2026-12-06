@@ -15,7 +15,6 @@ import (
 )
 
 const defaultJobTimeout = 10 * time.Minute
-const emptyAgentResponse = "I've completed processing but have no response to give."
 
 type JobExecutor interface {
 	ProcessDirectWithChannel(ctx context.Context, content, sessionKey, channel, chatID string) (string, error)
@@ -412,7 +411,7 @@ func (t *CronTool) ExecuteJob(ctx context.Context, job *cron.CronJob) (string, e
 		// deliver via the message tool. Treat the generic empty-response
 		// fallback as a failure so the scheduler records an error instead of
 		// announcing a fabricated success message.
-		if !t.executor.WasMessageToolCalled() && strings.TrimSpace(response) == emptyAgentResponse {
+		if !t.executor.WasMessageToolCalled() && strings.TrimSpace(response) == session.EmptyReply {
 			return "", errors.New("agent completed without a user-facing response")
 		}
 
@@ -434,20 +433,11 @@ func (t *CronTool) announceResult(channel, chatID string, job *cron.CronJob, res
 		content.WriteString(response)
 	}
 
-	msg := content.String()
-
 	t.mu.RLock()
 	sm := t.sessions
 	t.mu.RUnlock()
 
 	if sm != nil {
-		sessionKey := fmt.Sprintf("%s:%s", channel, chatID)
-		sm.AddMessage(sessionKey, "assistant", msg)
+		sm.Deliver(t.msgBus, channel+":"+chatID, channel, chatID, session.SourceCron, content.String(), nil)
 	}
-
-	t.msgBus.PublishOutbound(bus.OutboundMessage{
-		Channel: channel,
-		ChatID:  chatID,
-		Content: msg,
-	})
 }
