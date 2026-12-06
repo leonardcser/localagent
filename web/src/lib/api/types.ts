@@ -24,6 +24,67 @@ export type TaskPatch = {
   [K in keyof Task]?: Task[K] | null;
 };
 
+/** A time block: a span of the calendar reserved for a task. */
+export interface Block {
+  id: string;
+  taskId: string;
+  startAtMs: number;
+  endAtMs: number;
+  note?: string;
+  createdAtMs: number;
+}
+
+export type BlockPatch = Partial<
+  Pick<Block, "taskId" | "startAtMs" | "endAtMs">
+> & {
+  note?: string | null;
+};
+
+/** A saved link of the link library. */
+export interface Link {
+  id: string;
+  url: string;
+  title?: string;
+  description?: string;
+  tags?: string[];
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export type LinkPatch = {
+  [K in "url" | "title" | "description" | "tags"]?: Link[K] | null;
+};
+
+export type ImageJobType = "generate" | "edit" | "upscale";
+
+/** An image job of the Images page; results are fetched by index. */
+export interface ImageJob {
+  id: string;
+  type: ImageJobType;
+  model: string;
+  prompt: string;
+  negative_prompt?: string;
+  width: number;
+  height: number;
+  seed?: number;
+  steps?: number;
+  guidance_scale?: number;
+  scale?: number;
+  count: number;
+  source_images?: number;
+  status: "pending" | "generating" | "done" | "error";
+  image_count: number;
+  error?: string;
+  created_at: string;
+}
+
+export interface ImageModels {
+  generate: string[];
+  edit: string[];
+  upscale: string[];
+  loaded_model: string | null;
+}
+
 export interface ActivityEvent {
   event_type: string;
   timestamp: string;
