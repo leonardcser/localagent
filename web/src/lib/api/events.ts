@@ -1,9 +1,10 @@
-import type { ActivityEvent, Task } from "./types.ts";
+import type { ActivityEvent, ChatMessage, Task } from "./types.ts";
 
 /** Everything the gateway pushes over /api/events. */
 export type LiveEvent =
   | { type: "status"; processing: boolean; client_id?: string }
-  | { type: "message"; role: "assistant"; content: string }
+  | ({ type: "message" } & ChatMessage)
+  | { type: "dismissed"; id: number }
   | { type: "activity"; event: ActivityEvent }
   | { type: "task"; action: "created" | "updated" | "deleted"; task: Task };
 

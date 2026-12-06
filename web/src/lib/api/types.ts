@@ -31,17 +31,32 @@ export interface ActivityEvent {
   detail?: Record<string, unknown>;
 }
 
-export type HistoryItem =
-  | {
-      type: "message";
-      role: "user" | "assistant";
-      content: string;
-      media?: string[];
-      timestamp: string;
-    }
-  | ({ type: "activity" } & ActivityEvent);
+/** Where a chat message came from. Everything but user and reply is proactive. */
+export type MessageSource =
+  | "user"
+  | "reply"
+  | "reminder"
+  | "heartbeat"
+  | "cron"
+  | "system";
 
-export interface History {
-  summary?: string;
-  items: HistoryItem[];
+/** A message of the chat timeline, as history and live events carry it. */
+export interface ChatMessage {
+  /** Stable and increasing with time; the paging cursor. */
+  id: number;
+  ts: string;
+  role: "user" | "assistant";
+  source: MessageSource;
+  content?: string;
+  /** Upload names, see mediaUrl. */
+  media?: string[];
+  dismissed: boolean;
+  /** The tool trace of the turn that produced a reply. */
+  activity?: ActivityEvent[];
+}
+
+/** One page of history, oldest first; `has_more` when older pages exist. */
+export interface HistoryPage {
+  messages: ChatMessage[];
+  has_more: boolean;
 }

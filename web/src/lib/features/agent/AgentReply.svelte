@@ -3,6 +3,7 @@ import Check from "@lucide/svelte/icons/check";
 import Copy from "@lucide/svelte/icons/copy";
 import Square from "@lucide/svelte/icons/square";
 import Volume2 from "@lucide/svelte/icons/volume-2";
+import { mediaUrl } from "#lib/api/chat.ts";
 import type { ActivityEvent } from "#lib/api/types.ts";
 import { clockTime } from "#lib/domain/dates.ts";
 import IconButton from "#lib/ui/IconButton.svelte";
@@ -13,10 +14,16 @@ import { readAloud } from "./readAloud.svelte.ts";
 let {
   key,
   content,
+  media = [],
   timestamp,
   trace,
-}: { key: string; content: string; timestamp: string; trace: ActivityEvent[] } =
-  $props();
+}: {
+  key: string;
+  content: string;
+  media?: string[];
+  timestamp: string;
+  trace: ActivityEvent[];
+} = $props();
 
 let copied = $state(false);
 
@@ -31,7 +38,12 @@ let speaking = $derived(readAloud.current === key);
 
 <article class="group flex flex-col gap-1">
   {#if trace.length > 0}<ActivityTrace {trace} />{/if}
-  <Prose source={content} class="text-base text-fg" />
+  {#each media as name (name)}
+    <a href={mediaUrl(name)} target="_blank" rel="noopener" class="self-start">
+      <img src={mediaUrl(name)} alt="" class="max-h-96 max-w-full rounded-lg border border-border" loading="lazy" />
+    </a>
+  {/each}
+  {#if content}<Prose source={content} class="text-base text-fg" />{/if}
   <div
     class="-ml-1.5 flex h-ctl-sm items-center gap-0.5 opacity-0 transition-opacity duration-100 group-focus-within:opacity-100 group-hover:opacity-100 touch:opacity-100"
   >
