@@ -375,7 +375,7 @@ func (t *ModifyTasksTool) Execute(_ context.Context, args map[string]any) *ToolR
 	case "update":
 		patch := buildPatch(args)
 		if len(patch) == 0 {
-			return ErrorResult("no fields to update — provide at least one of: title, description, flagged, url, due, recurrence, status, tags, reminders, parentId")
+			return ErrorResult("no fields to update; provide at least one of: title, description, flagged, url, due, recurrence, status, tags, reminders, parentId")
 		}
 		tasks, errs := t.service.BatchUpdate(ids, patch)
 		result.Tasks = tasks
