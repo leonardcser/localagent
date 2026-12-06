@@ -11,39 +11,39 @@ import {
 } from "#lib/api/tasks.ts";
 import type { Task, TaskPatch } from "#lib/api/types.ts";
 import { dueDay, localDay } from "#lib/domain/dates.ts";
-import { inArea } from "#lib/domain/tags.ts";
+import { isOpen } from "#lib/domain/taskQuery.ts";
+import { toasts } from "#lib/ui/toast.svelte.ts";
 
-/** Which tasks a page shows. Set by the route. */
-export type TaskScope =
-  | { list: "today" | "inbox" | "anytime" | "logbook" }
-  | { area: string };
+/** How long a completed task stays in place before it leaves the list. */
+const LINGER_MS = 1200;
+/** How long a delete can be undone before it is sent. */
+const UNDO_MS = 5000;
 
-/** Open tasks: dated first (overdue leading), then flagged, then title. */
-function byDue(a: Task, b: Task): number {
-  if (!!a.due !== !!b.due) return a.due ? -1 : 1;
-  if (a.due && b.due && a.due !== b.due) return a.due.localeCompare(b.due);
-  if (a.flagged !== b.flagged) return a.flagged ? -1 : 1;
-  return a.title.localeCompare(b.title) || a.order - b.order;
-}
+const plural = (n: number, word: string) =>
+  n === 1 ? `1 ${word}` : `${n} ${word}s`;
 
-const isOpen = (t: Task) => t.status !== "done";
-
-/** All tasks, cached for the whole app and kept live by the shell. */
+/**
+ * All tasks, cached for the whole app and kept live by the shell. Every
+ * mutation is optimistic: the change shows at once and is rolled back with
+ * an error toast if the server refuses it.
+ */
 class Tasks {
   all = $state<Task[]>([]);
   loaded = $state(false);
-  scope = $state<TaskScope>({ list: "today" });
-  search = $state("");
-  filterPriority = $state("");
-  selectedId = $state("");
   /** Local "today", refreshed by the shell when the day changes. */
   today = $state(localDay());
+  /** Just completed tasks that stay visible in their list for a moment. */
+  lingering = $state(new Set<string>());
 
   private loading: Promise<void> | null = null;
+  /** Deleted ids whose server call waits for the undo window. */
+  private hidden = new Set<string>();
+  private pending = new Set<{
+    timer: ReturnType<typeof setTimeout>;
+    send: () => void;
+  }>();
 
-  get tasks() {
-    return this.all;
-  }
+  byId = $derived(new Map(this.all.map((t) => [t.id, t])));
 
   allTags = $derived(
     [...new Set(this.all.flatMap((t) => t.tags ?? []))].sort(),
@@ -51,26 +51,17 @@ class Tasks {
 
   counts = $derived.by(() => {
     let today = 0;
-    let overdue = 0;
     let inbox = 0;
-    let anytime = 0;
-    let logbook = 0;
     const areas: Record<string, number> = {};
     for (const t of this.all) {
-      if (!isOpen(t)) {
-        logbook++;
-        continue;
-      }
-      anytime++;
-      if (!t.due) inbox++;
-      else if (dueDay(t.due) <= this.today) {
-        today++;
-        if (dueDay(t.due) < this.today) overdue++;
-      }
+      if (!isOpen(t)) continue;
+      if (!t.due) {
+        if (!t.parentId) inbox++;
+      } else if (dueDay(t.due) <= this.today) today++;
       for (const tag of new Set((t.tags ?? []).flatMap(prefixes)))
         areas[tag] = (areas[tag] ?? 0) + 1;
     }
-    return { today, overdue, inbox, anytime, logbook, areas };
+    return { today, inbox, areas };
   });
 
   private children = $derived.by(() => {
@@ -81,98 +72,13 @@ class Tasks {
       list.push(t);
       map.set(t.parentId, list);
     }
+    for (const list of map.values())
+      list.sort((a, b) => a.order - b.order || a.createdAtMs - b.createdAtMs);
     return map;
   });
 
-  private inScope(t: Task): boolean {
-    const s = this.scope;
-    if ("area" in s) return (t.tags ?? []).some((tag) => inArea(tag, s.area));
-    switch (s.list) {
-      case "today":
-        return !!t.due && dueDay(t.due) <= this.today;
-      case "inbox":
-        return !t.due;
-      case "anytime":
-      case "logbook":
-        return true;
-    }
-  }
-
-  get isLogbook() {
-    return "list" in this.scope && this.scope.list === "logbook";
-  }
-
-  filtered = $derived.by(() => {
-    let result = this.all;
-    if (this.search) {
-      const q = this.search.toLowerCase();
-      return result.filter(
-        (t) =>
-          t.title.toLowerCase().includes(q) ||
-          (t.description?.toLowerCase().includes(q) ?? false),
-      );
-    }
-    result = result.filter(
-      (t) => (this.isLogbook ? !isOpen(t) : isOpen(t)) && this.inScope(t),
-    );
-    if (this.filterPriority)
-      result = result.filter(
-        (t) => (t.flagged ? "high" : "") === this.filterPriority,
-      );
-    return this.isLogbook
-      ? [...result].sort((a, b) => (b.doneAtMs ?? 0) - (a.doneAtMs ?? 0))
-      : [...result].sort(byDue);
-  });
-
-  /** Tasks completed today that belong to this view (shown under the list). */
-  completedFiltered = $derived.by(() => {
-    if (this.isLogbook || this.search) return [];
-    return this.all
-      .filter(
-        (t) =>
-          !isOpen(t) &&
-          this.inScope(t) &&
-          (!t.doneAtMs || localDay(new Date(t.doneAtMs)) === this.today),
-      )
-      .sort((a, b) => a.order - b.order);
-  });
-
-  topLevelFiltered = $derived(this.filtered.filter((t) => !t.parentId));
-  topLevelCompletedFiltered = $derived(
-    this.completedFiltered.filter((t) => !t.parentId),
-  );
-
-  /** Open tasks with a due date after today, by day. */
-  upcoming = $derived.by(() => {
-    const days = new Map<string, Task[]>();
-    for (const t of this.all) {
-      if (!isOpen(t) || !t.due || dueDay(t.due) <= this.today) continue;
-      const day = dueDay(t.due);
-      const list = days.get(day) ?? [];
-      list.push(t);
-      days.set(day, list);
-    }
-    return [...days.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([day, list]) => ({ day, tasks: list.sort(byDue) }));
-  });
-
-  get hasActiveFilters() {
-    return this.filterPriority !== "";
-  }
-
-  clearFilters() {
-    this.filterPriority = "";
-  }
-
   subtasksOf(id: string): Task[] {
-    return [...(this.children.get(id) ?? [])].sort(
-      (a, b) => Number(!isOpen(a)) - Number(!isOpen(b)) || a.order - b.order,
-    );
-  }
-
-  isParent(id: string): boolean {
-    return this.children.has(id);
+    return this.children.get(id) ?? [];
   }
 
   /** Loads once; pages render from the cache immediately after that. */
@@ -187,7 +93,9 @@ class Tasks {
 
   private async fetch() {
     try {
-      this.all = await listTasks();
+      const list = await listTasks();
+      // Deletes waiting for their undo window stay hidden.
+      this.all = list.filter((t) => !this.hidden.has(t.id));
       this.loaded = true;
     } catch (err) {
       this.loading = null;
@@ -195,69 +103,180 @@ class Tasks {
     }
   }
 
-  private replace(task: Task) {
-    this.all = this.all.map((t) => (t.id === task.id ? task : t));
+  private patchLocal(ids: Set<string>, fn: (t: Task) => Task) {
+    this.all = this.all.map((t) => (ids.has(t.id) ? fn(t) : t));
   }
 
-  async add(task: TaskPatch): Promise<Task | null> {
+  private merge(updated: Task[]) {
+    const map = new Map(updated.map((t) => [t.id, t]));
+    this.all = this.all.map((t) => map.get(t.id) ?? t);
+  }
+
+  /** Adds a task; it shows at once under a temporary id. */
+  async add(patch: TaskPatch): Promise<Task | null> {
+    const now = Date.now();
+    const tempId = `new-${now}-${Math.random().toString(36).slice(2, 7)}`;
+    const draft: Task = {
+      ...(stripNulls(patch) as Partial<Task>),
+      id: tempId,
+      title: patch.title ?? "",
+      status: "todo",
+      flagged: patch.flagged ?? false,
+      order: patch.order ?? now,
+      createdAtMs: now,
+      updatedAtMs: now,
+    };
+    this.all = [...this.all, draft];
     try {
-      const created = await createTask(task);
-      if (!this.all.some((t) => t.id === created.id))
-        this.all = [...this.all, created];
+      const created = await createTask({ status: "todo", ...patch });
+      const rest = this.all.filter((t) => t.id !== tempId);
+      this.all = rest.some((t) => t.id === created.id)
+        ? rest
+        : [...rest, created];
       return created;
     } catch (err) {
-      reportError(err, "Couldn't add the task", () => this.add(task));
+      this.all = this.all.filter((t) => t.id !== tempId);
+      reportError(err, "Couldn't add the task", () => this.add(patch));
       return null;
     }
   }
 
-  /** Optimistic: the change shows at once and is rolled back on failure. */
-  async update(id: string, patch: TaskPatch): Promise<Task | null> {
-    const before = this.all.find((t) => t.id === id);
-    if (before) this.replace({ ...before, ...stripNulls(patch) });
-    try {
-      const updated = await updateTask(id, patch);
-      this.replace(updated);
-      return updated;
-    } catch (err) {
-      if (before) this.replace(before);
-      reportError(err, "Couldn't save the task", () => this.update(id, patch));
-      return null;
-    }
-  }
-
-  async complete(id: string): Promise<Task | null> {
-    const before = this.all.find((t) => t.id === id);
-    if (before)
-      this.replace({ ...before, status: "done", doneAtMs: Date.now() });
-    try {
-      const done = await completeTask(id);
-      this.replace(done);
-      // A recurring task spawns its next occurrence on the server.
-      if (before?.recurrence) void this.fetch();
-      return done;
-    } catch (err) {
-      if (before) this.replace(before);
-      reportError(err, "Couldn't complete the task", () => this.complete(id));
-      return null;
-    }
-  }
-
-  async remove(id: string): Promise<boolean> {
+  /** Changes one or more tasks at once. */
+  async update(ids: string | string[], patch: TaskPatch): Promise<void> {
+    const list = typeof ids === "string" ? [ids] : ids;
+    const set = new Set(list);
     const before = this.all;
-    this.all = this.all.filter((t) => t.id !== id && t.parentId !== id);
+    const local = stripNulls(patch);
+    this.patchLocal(set, (t) => ({ ...t, ...local }));
     try {
-      await deleteTask(id);
-      return true;
+      if (list.length === 1) this.merge([await updateTask(list[0], patch)]);
+      else this.merge((await batchUpdateTasks(list, patch)).updated);
     } catch (err) {
       this.all = before;
-      reportError(err, "Couldn't delete the task", () => this.remove(id));
-      return false;
+      reportError(err, "Couldn't save", () => this.update(list, patch));
     }
   }
 
-  reorder(id: string, order: number) {
-    return this.update(id, { order });
+  /** Completes tasks, keeps them in place briefly and offers Undo. */
+  async complete(ids: string | string[]): Promise<void> {
+    const list = typeof ids === "string" ? [ids] : ids;
+    const set = new Set(list);
+    const before = this.all;
+    const at = Date.now();
+    const recurring = this.all.filter((t) => set.has(t.id) && t.recurrence);
+    this.patchLocal(set, (t) => ({ ...t, status: "done", doneAtMs: at }));
+    this.linger(list);
+    try {
+      if (list.length === 1) this.merge([await completeTask(list[0])]);
+      else this.merge((await batchCompleteTasks(list)).completed);
+    } catch (err) {
+      this.all = before;
+      reportError(err, "Couldn't complete", () => this.complete(list));
+      return;
+    }
+    toasts.show(
+      list.length === 1
+        ? `Completed "${truncate(before.find((t) => t.id === list[0])?.title ?? "")}"`
+        : `Completed ${plural(list.length, "task")}`,
+      {
+        action: {
+          label: "Undo",
+          run: () => this.undoComplete(list, recurring, at),
+        },
+      },
+    );
+  }
+
+  /** Reopens tasks; a repeating task's spawned next occurrence is removed. */
+  private async undoComplete(ids: string[], recurring: Task[], at: number) {
+    const spawned = this.all.filter((t) =>
+      recurring.some(
+        (r) =>
+          t.id !== r.id &&
+          isOpen(t) &&
+          t.title === r.title &&
+          t.recurrence === r.recurrence &&
+          t.createdAtMs >= at - 1000,
+      ),
+    );
+    await this.setStatus(ids, "todo");
+    if (spawned.length) await this.removeNow(spawned.map((t) => t.id));
+  }
+
+  async setStatus(ids: string | string[], status: Task["status"]) {
+    if (status === "done") return this.complete(ids);
+    return this.update(ids, { status });
+  }
+
+  private linger(ids: string[]) {
+    this.lingering = new Set([...this.lingering, ...ids]);
+    setTimeout(() => {
+      const next = new Set(this.lingering);
+      for (const id of ids) next.delete(id);
+      this.lingering = next;
+    }, LINGER_MS);
+  }
+
+  /** Removes tasks (and their subtasks) now; the server call waits for Undo. */
+  remove(ids: string | string[]) {
+    const list = typeof ids === "string" ? [ids] : ids;
+    const set = new Set(list);
+    const removed = this.all.filter(
+      (t) => set.has(t.id) || (t.parentId && set.has(t.parentId)),
+    );
+    for (const t of removed) this.hidden.add(t.id);
+    const gone = new Set(removed.map((t) => t.id));
+    this.all = this.all.filter((t) => !gone.has(t.id));
+
+    const pending = {
+      timer: setTimeout(() => send(), UNDO_MS),
+      send: () => send(),
+    };
+    const send = () => {
+      clearTimeout(pending.timer);
+      this.pending.delete(pending);
+      void this.removeNow(list, removed);
+    };
+    this.pending.add(pending);
+
+    const title = removed.find((t) => t.id === list[0])?.title ?? "";
+    toasts.show(
+      list.length === 1
+        ? `Deleted "${truncate(title)}"`
+        : `Deleted ${plural(list.length, "task")}`,
+      {
+        action: {
+          label: "Undo",
+          run: () => {
+            clearTimeout(pending.timer);
+            this.pending.delete(pending);
+            for (const id of gone) this.hidden.delete(id);
+            this.all = [...this.all, ...removed];
+          },
+        },
+      },
+    );
+  }
+
+  /** Sends deletes still inside their undo window (the page is going away). */
+  flushDeletes() {
+    for (const p of [...this.pending]) p.send();
+  }
+
+  private async removeNow(ids: string[], restore: Task[] = []) {
+    const gone = new Set(ids);
+    this.all = this.all.filter(
+      (t) => !gone.has(t.id) && !gone.has(t.parentId ?? ""),
+    );
+    try {
+      if (ids.length === 1) await deleteTask(ids[0]);
+      else await batchDeleteTasks(ids);
+    } catch (err) {
+      if (restore.length) this.all = [...this.all, ...restore];
+      reportError(err, "Couldn't delete");
+    } finally {
+      for (const t of restore) this.hidden.delete(t.id);
+    }
   }
 
   applyEvent(action: "created" | "updated" | "deleted", task: Task) {
@@ -265,49 +284,18 @@ class Tasks {
       this.all = this.all.filter(
         (t) => t.id !== task.id && t.parentId !== task.id,
       );
-    } else if (this.all.some((t) => t.id === task.id)) {
-      this.replace(task);
+    } else if (this.hidden.has(task.id)) {
+      return;
+    } else if (this.byId.has(task.id)) {
+      this.merge([task]);
     } else {
       this.all = [...this.all, task];
     }
   }
+}
 
-  async batchUpdate(ids: string[], patch: TaskPatch) {
-    try {
-      const res = await batchUpdateTasks(ids, patch);
-      const map = new Map(res.updated.map((t) => [t.id, t]));
-      this.all = this.all.map((t) => map.get(t.id) ?? t);
-    } catch (err) {
-      reportError(err, "Couldn't update the tasks");
-    }
-  }
-
-  async batchComplete(ids: string[]) {
-    const before = this.all;
-    this.all = this.all.map((t) =>
-      ids.includes(t.id) ? { ...t, status: "done", doneAtMs: Date.now() } : t,
-    );
-    try {
-      const res = await batchCompleteTasks(ids);
-      const map = new Map(res.completed.map((t) => [t.id, t]));
-      this.all = this.all.map((t) => map.get(t.id) ?? t);
-    } catch (err) {
-      this.all = before;
-      reportError(err, "Couldn't complete the tasks");
-    }
-  }
-
-  async batchDelete(ids: string[]) {
-    const before = this.all;
-    const set = new Set(ids);
-    this.all = this.all.filter((t) => !set.has(t.id));
-    try {
-      await batchDeleteTasks(ids);
-    } catch (err) {
-      this.all = before;
-      reportError(err, "Couldn't delete the tasks");
-    }
-  }
+function truncate(s: string, n = 32): string {
+  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 }
 
 /** "a::b::c" -> ["a", "a::b", "a::b::c"], for area counts. */
