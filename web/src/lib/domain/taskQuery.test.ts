@@ -159,6 +159,17 @@ describe("searchTasks", () => {
       "Pay insurance bill:done",
     ]);
   });
+
+  test("past runs of a repeating task show once", () => {
+    const all = [
+      task({ title: "Water plants", recurrence: "weekly" }),
+      task({ title: "Water plants", status: "done" }),
+      task({ title: "Water plants", status: "done" }),
+    ];
+    expect(
+      searchTasks(all, "water").map((t) => `${t.title}:${t.status}`),
+    ).toEqual(["Water plants:todo", "Water plants:done"]);
+  });
 });
 
 describe("boardColumns", () => {

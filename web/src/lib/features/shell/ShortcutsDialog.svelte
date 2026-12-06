@@ -5,7 +5,7 @@ import { shortcutGroups, shortcuts } from "./shortcuts.svelte.ts";
 </script>
 
 <Dialog bind:open={shortcuts.helpOpen} title="Keyboard shortcuts">
-  <div class="grid gap-x-8 gap-y-5 overflow-y-auto px-4 pt-3 pb-5 sm:grid-cols-2">
+  <div class="grid min-h-0 gap-x-8 gap-y-5 overflow-y-auto px-4 pt-3 pb-5 sm:grid-cols-2">
     {#each shortcutGroups() as group (group.title)}
       <section>
         <h3 class="mb-1.5 text-sm font-medium text-fg-subtle">{group.title}</h3>

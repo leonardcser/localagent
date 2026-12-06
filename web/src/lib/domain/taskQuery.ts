@@ -254,14 +254,25 @@ function subsequence(q: string, s: string): boolean {
   return false;
 }
 
-/** Tasks matching `query`, best first. */
+/**
+ * Tasks matching `query`, best first. Done tasks with the same title (the
+ * past runs of a repeating task) show once.
+ */
 export function searchTasks(all: Task[], query: string, limit = 50): Task[] {
+  const seen = new Set<string>();
   return all
     .map((t) => ({ t, s: searchScore(t, query) }))
     .filter((x) => x.s > 0)
     .sort((a, b) => b.s - a.s || byPriority(a.t, b.t))
-    .slice(0, limit)
-    .map((x) => x.t);
+    .map((x) => x.t)
+    .filter((t) => {
+      if (isOpen(t)) return true;
+      const key = t.title.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, limit);
 }
 
 export interface BoardColumn {
