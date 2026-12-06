@@ -5,7 +5,8 @@
 
 import workletUrl from "./worklet.ts?worker&url";
 
-export type CallState = "idle" | "connecting" | "live" | "ended";
+/** `starting`: the voice engine is loading its model (a cold start). */
+export type CallState = "idle" | "connecting" | "starting" | "live" | "ended";
 
 export interface Caption {
   id: number;
@@ -17,7 +18,7 @@ export interface Caption {
 }
 
 interface ServerEvent {
-  type: "ready" | "caption" | "speaking" | "agent" | "error";
+  type: "starting" | "ready" | "caption" | "speaking" | "agent" | "error";
   role?: "user" | "assistant";
   text?: string;
   inject?: boolean;
@@ -182,12 +183,17 @@ class Voice {
       this.ws = null;
       if (this.state === "connecting")
         this.fail("Could not reach the voice server.");
+      else if (this.state === "starting")
+        this.fail("The voice engine could not start.");
       else if (this.state === "live") this.fail("The call ended.");
     };
   }
 
   private handle(e: ServerEvent) {
     switch (e.type) {
+      case "starting":
+        if (this.state === "connecting") this.state = "starting";
+        break;
       case "ready":
         this.state = "live";
         break;

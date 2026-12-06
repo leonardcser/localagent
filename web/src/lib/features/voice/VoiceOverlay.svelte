@@ -7,11 +7,13 @@ let captionsEl = $state<HTMLElement>();
 const status = $derived(
   voice.state === "connecting"
     ? "Connecting"
-    : voice.state === "live"
-      ? voice.muted
-        ? "Muted"
-        : "Live"
-      : "Call ended",
+    : voice.state === "starting"
+      ? "Starting voice…"
+      : voice.state === "live"
+        ? voice.muted
+          ? "Muted"
+          : "Live"
+        : "Call ended",
 );
 
 $effect(() => {
@@ -43,7 +45,8 @@ onMount(() => {
     {#each voice.captions as c (c.id)}
       <p class={c.role} class:inject={c.inject}>{c.text}</p>
     {:else}
-      {#if voice.state === "live"}<p class="hint">Say something</p>{/if}
+      {#if voice.state === "live"}<p class="hint">Say something</p>
+      {:else if voice.state === "starting"}<p class="hint">This takes a few seconds</p>{/if}
     {/each}
   </div>
 
