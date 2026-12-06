@@ -111,7 +111,7 @@ func (t *GenerateImageTool) Execute(ctx context.Context, args map[string]any) *T
 		Count:          1,
 	})
 	if err != nil {
-		return ErrorResult(fmt.Sprintf("image generation failed: %v", err))
+		return ErrorResult(fmt.Sprintf("image generation failed: %v. Tell the user instead of retrying.", err))
 	}
 	images, err := resp.Decode()
 	if err != nil || len(images) == 0 {
