@@ -171,9 +171,9 @@ func NewAddTaskTool(service *todo.TodoService) *AddTaskTool {
 	return &AddTaskTool{baseTodoTool{service}}
 }
 
-func (t *AddTaskTool) Name() string        { return "add_task" }
+func (t *AddTaskTool) Name() string { return "add_task" }
 func (t *AddTaskTool) Description() string {
-	return "Create a new personal task/todo. Flag only what is truly important or urgent. To save a link to read later, set url and add the tag \"read later\"."
+	return "Create a new personal task/todo. Flag only what is truly important or urgent. When the task is about a web page (a form to fill, a page to act on), set url. To just bookmark a page, use add_link instead."
 }
 
 func (t *AddTaskTool) Parameters() map[string]any {
