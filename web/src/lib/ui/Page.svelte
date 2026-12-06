@@ -5,7 +5,7 @@ import { cn } from "./cn.ts";
 let {
   title,
   subtitle,
-  width = "list",
+  width = "column",
   scrollEl = $bindable(),
   onscroll,
   actions,
@@ -17,8 +17,12 @@ let {
   title: string;
   /** Muted text after the title (a count, a date). */
   subtitle?: string;
-  /** Content column: "list" 720px, "prose" 760px, "full" no limit. */
-  width?: "list" | "prose" | "full";
+  /**
+   * "column": header and content share the centered reading column.
+   * "full": wide content (calendar, gallery, board) fills the pane and the
+   * header keeps the same row, with the title at the pane gutter.
+   */
+  width?: "column" | "full";
   scrollEl?: HTMLElement;
   onscroll?: (e: Event) => void;
   /** Toolbar on the right of the header. */
@@ -31,7 +35,7 @@ let {
   children: Snippet;
 } = $props();
 
-const widths = { list: "max-w-180", prose: "max-w-190", full: "" };
+const widths = { column: "max-w-column", full: "" };
 </script>
 
 <!-- Every route renders inside a Page: one header pattern, one scroll area. -->

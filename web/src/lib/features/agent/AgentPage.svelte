@@ -128,7 +128,7 @@ function ondrop(e: DragEvent) {
   ondragover={(e) => e.preventDefault()}
   {ondrop}
 >
-  <Page title="Agent" width="prose" bind:scrollEl {onscroll}>
+  <Page title="Agent" bind:scrollEl {onscroll}>
     <div class="flex flex-1 flex-col px-gutter pt-2 pb-4" aria-live="polite" aria-relevant="additions">
       {#if !chat.loaded}
         <div class="mt-auto flex flex-col gap-6">

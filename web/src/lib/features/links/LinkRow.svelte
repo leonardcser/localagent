@@ -5,6 +5,7 @@ import ExternalLink from "@lucide/svelte/icons/external-link";
 import Pencil from "@lucide/svelte/icons/pencil";
 import Trash from "@lucide/svelte/icons/trash-2";
 import type { Link } from "#lib/api/types.ts";
+import { cn } from "#lib/ui/cn.ts";
 import { dueLabel, localDay } from "#lib/domain/dates.ts";
 import { hostname, linkTitle } from "#lib/domain/links.ts";
 import ContextMenu from "#lib/ui/ContextMenu.svelte";
@@ -74,21 +75,26 @@ async function copy() {
       {#each link.tags ?? [] as tag (tag)}<Tag {tag} />{/each}
     {/snippet}
     {#snippet trailing()}
-      <span class="tabular-nums">{saved}</span>
-      <Menu bind:open={menuOpen}>
-        {#snippet trigger({ props })}
-          <IconButton
-            {...props}
-            icon={Ellipsis}
-            label="Link actions"
-            size="sm"
-            class={menuOpen
-              ? ""
-              : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 touch:opacity-100"}
-          />
-        {/snippet}
-        {@render items()}
-      </Menu>
+      <!-- With a mouse, the actions button takes the date's place on hover,
+           so the date stays flush with the column edge and nothing shifts. -->
+      <span class="relative flex items-center gap-2">
+        <span class={cn("tabular-nums", menuOpen ? "invisible" : "group-hover:invisible group-focus-within:invisible", "touch:visible")}>{saved}</span>
+        <Menu bind:open={menuOpen}>
+          {#snippet trigger({ props })}
+            <IconButton
+              {...props}
+              icon={Ellipsis}
+              label="Link actions"
+              size="sm"
+              class={cn(
+                "absolute top-1/2 right-0 -translate-y-1/2 touch:static touch:translate-y-0",
+                !menuOpen && "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 touch:opacity-100",
+              )}
+            />
+          {/snippet}
+          {@render items()}
+        </Menu>
+      </span>
     {/snippet}
   </ListRow>
 </ContextMenu>

@@ -67,6 +67,8 @@
   --spacing-gutter: 1.5rem;
   --spacing-sidebar: 15rem;
   --spacing-icon: 1rem;
+  /* The one reading column (lists, chat, settings), gutters included */
+  --container-column: 45rem;
 
   /* Radii: chips, controls, rows, popovers, sheets */
   --radius-xs: 0.25rem;

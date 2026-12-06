@@ -196,7 +196,7 @@ function onpointerup(e: PointerEvent) {
         {/if}
       </div>
 
-      <footer class="mx-auto flex w-full max-w-190 shrink-0 flex-col gap-1 px-gutter pt-3 pb-4 text-center">
+      <footer class="mx-auto flex w-full max-w-column shrink-0 flex-col gap-1 px-gutter pt-3 pb-4 text-center">
         {#if job?.prompt}<p class="line-clamp-3 text-base text-fg">{job.prompt}</p>{/if}
         <p class="text-sm text-fg-subtle">{meta}</p>
       </footer>

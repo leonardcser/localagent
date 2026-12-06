@@ -49,72 +49,71 @@ function onpaste(e: ClipboardEvent) {
 }
 </script>
 
-<div class="shrink-0 px-gutter pt-1 pb-3 md:pb-5">
-  <div class="mx-auto max-w-190">
-    {#if chat.attachments.length > 0 || chat.uploading > 0}
-      <div class="mb-2 flex flex-wrap gap-1.5">
-        {#each chat.attachments as name, i (name)}
-          <span class="inline-flex h-ctl-sm items-center gap-1.5 rounded-md bg-fill pr-0.5 pl-2 text-sm text-fg-muted">
-            <FileText class="size-3.5" strokeWidth={1.75} />
-            <span class="max-w-40 truncate">{name}</span>
-            <IconButton size="sm" icon={X} label="Remove {name}" tooltip={false} class="size-6" onclick={() => chat.detach(i)} />
-          </span>
-        {/each}
-        {#if chat.uploading > 0}
-          <span class="inline-flex h-ctl-sm items-center gap-2 rounded-md bg-fill px-2 text-sm text-fg-subtle">
-            <Spinner class="size-3 border-[1.5px]" /> Uploading
-          </span>
+<!-- Sits in the page's reading column, aligned with the timeline and title. -->
+<div class="mx-auto w-full max-w-column shrink-0 px-gutter pt-1 pb-3 md:pb-5">
+  {#if chat.attachments.length > 0 || chat.uploading > 0}
+    <div class="mb-2 flex flex-wrap gap-1.5">
+      {#each chat.attachments as name, i (name)}
+        <span class="inline-flex h-ctl-sm items-center gap-1.5 rounded-md bg-fill pr-0.5 pl-2 text-sm text-fg-muted">
+          <FileText class="size-3.5" strokeWidth={1.75} />
+          <span class="max-w-40 truncate">{name}</span>
+          <IconButton size="sm" icon={X} label="Remove {name}" tooltip={false} class="size-6" onclick={() => chat.detach(i)} />
+        </span>
+      {/each}
+      {#if chat.uploading > 0}
+        <span class="inline-flex h-ctl-sm items-center gap-2 rounded-md bg-fill px-2 text-sm text-fg-subtle">
+          <Spinner class="size-3 border-[1.5px]" /> Uploading
+        </span>
+      {/if}
+    </div>
+  {/if}
+
+  <div
+    class="flex items-end gap-1 rounded-xl border border-border-strong bg-raised p-1 shadow-[0_1px_2px_oklch(0_0_0/0.06)] transition-[border-color,box-shadow] focus-within:border-accent/50 focus-within:shadow-[0_0_0_3px_var(--color-selected)]"
+  >
+    <Menu align="start">
+      {#snippet trigger({ props })}
+        <IconButton {...props} icon={Plus} label="Add" />
+      {/snippet}
+      <MenuItem icon={Paperclip} label="Attach files" onSelect={() => fileInput?.click()} />
+      {#if onVoice}
+        <MenuItem icon={Headphones} label="Voice mode" onSelect={onVoice} />
+      {/if}
+    </Menu>
+
+    {#if dictation.state === "idle"}
+      <Textarea
+        bind:ref={textarea}
+        bind:value={chat.draft}
+        placeholder="Message the agent"
+        aria-label="Message"
+        class="min-h-ctl-md py-1.5"
+        {onkeydown}
+        {onpaste}
+      />
+    {:else}
+      <div class="flex h-ctl-md min-w-0 flex-1 items-center px-1" aria-live="polite">
+        {#if dictation.state === "recording"}
+          <AudioWaveform mode="recording" stream={dictation.stream} />
+        {:else}
+          <span class="flex items-center gap-2 text-base text-fg-subtle"><Spinner class="size-3.5" />Transcribing</span>
         {/if}
       </div>
     {/if}
 
-    <div
-      class="flex items-end gap-1 rounded-xl border border-border-strong bg-raised p-1 shadow-[0_1px_2px_oklch(0_0_0/0.06)] transition-[border-color,box-shadow] focus-within:border-accent/50 focus-within:shadow-[0_0_0_3px_var(--color-selected)]"
-    >
-      <Menu align="start">
-        {#snippet trigger({ props })}
-          <IconButton {...props} icon={Plus} label="Add" />
-        {/snippet}
-        <MenuItem icon={Paperclip} label="Attach files" onSelect={() => fileInput?.click()} />
-        {#if onVoice}
-          <MenuItem icon={Headphones} label="Voice mode" onSelect={onVoice} />
-        {/if}
-      </Menu>
-
-      {#if dictation.state === "idle"}
-        <Textarea
-          bind:ref={textarea}
-          bind:value={chat.draft}
-          placeholder="Message the agent"
-          aria-label="Message"
-          class="min-h-ctl-md py-1.5"
-          {onkeydown}
-          {onpaste}
-        />
-      {:else}
-        <div class="flex h-ctl-md min-w-0 flex-1 items-center px-1" aria-live="polite">
-          {#if dictation.state === "recording"}
-            <AudioWaveform mode="recording" stream={dictation.stream} />
-          {:else}
-            <span class="flex items-center gap-2 text-base text-fg-subtle"><Spinner class="size-3.5" />Transcribing</span>
-          {/if}
-        </div>
-      {/if}
-
-      {#if dictation.state === "recording"}
-        <IconButton icon={Square} label="Stop and edit" onclick={() => dictation.stop()} />
-        <IconButton icon={ArrowUp} variant="primary" label="Send" class="rounded-full" onclick={() => dictation.stop(true)} />
-      {:else if canSend}
-        <IconButton icon={ArrowUp} variant="primary" label="Send" shortcut="enter" class="rounded-full" onclick={() => chat.send()} />
-      {:else}
-        <IconButton
-          icon={Mic}
-          label="Dictate"
-          disabled={dictation.state === "transcribing"}
-          onclick={() => dictation.start()}
-        />
-      {/if}
-    </div>
+    {#if dictation.state === "recording"}
+      <IconButton icon={Square} label="Stop and edit" onclick={() => dictation.stop()} />
+      <IconButton icon={ArrowUp} variant="primary" label="Send" class="rounded-full" onclick={() => dictation.stop(true)} />
+    {:else if canSend}
+      <IconButton icon={ArrowUp} variant="primary" label="Send" shortcut="enter" class="rounded-full" onclick={() => chat.send()} />
+    {:else}
+      <IconButton
+        icon={Mic}
+        label="Dictate"
+        disabled={dictation.state === "transcribing"}
+        onclick={() => dictation.start()}
+      />
+    {/if}
   </div>
   <input
     bind:this={fileInput}

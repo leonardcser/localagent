@@ -130,7 +130,7 @@ let empty = $derived(
 
 <svelte:window {onkeydown} />
 
-<Page {title} subtitle={tasks.loaded && count ? String(count) : undefined} width={view === "board" ? "full" : "list"} class="max-md:pb-24">
+<Page {title} subtitle={tasks.loaded && count ? String(count) : undefined} width={view === "board" ? "full" : "column"} class="max-md:pb-24">
   {#snippet actions()}
     <Toolbar label="List actions">
       {#if searching || search}
