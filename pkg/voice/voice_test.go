@@ -281,6 +281,18 @@ func expectCtrl(t *testing.T, f *fakeDuplex, kind string) ppMessage {
 	}
 }
 
+// waitFor polls until cond holds, so tests wait on state instead of a fixed sleep.
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatal("condition not met within 5s")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func consumeInbound(t *testing.T, mb *bus.MessageBus) bus.InboundMessage {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -424,7 +436,11 @@ func TestBatchesTurnsWhileAgentWorks(t *testing.T) {
 	consumeInbound(t, h.bus)
 	b.speak()
 	b.speak()
-	time.Sleep(300 * time.Millisecond)
+	waitFor(t, func() bool {
+		h.ch.mu.Lock()
+		defer h.ch.mu.Unlock()
+		return len(h.ch.queued) == 2
+	})
 	h.ch.Send(context.Background(), bus.OutboundMessage{Content: "Done."})
 	msg := consumeInbound(t, h.bus)
 	if msg.Content != "What tasks do I have today? What tasks do I have today?" {
