@@ -473,6 +473,29 @@ func TestColdStartReportsStarting(t *testing.T) {
 	}
 }
 
+func TestLeavingDuringColdStartFreesTheCall(t *testing.T) {
+	f := newFakeDuplex(t)
+	f.cold = time.Second
+	h := newHarness(t, &PersonaPlex{URL: f.url()}, nil)
+	first := h.dial(t)
+	first.expect("starting", isType("starting"))
+	left := time.Now()
+	first.ws.Close()
+	waitFor(t, func() bool {
+		h.ch.mu.Lock()
+		defer h.ch.mu.Unlock()
+		return h.ch.active == nil
+	})
+	if freed := time.Since(left); freed > 500*time.Millisecond {
+		t.Fatalf("call slot freed %s after the browser left, want before the cold start ends", freed)
+	}
+	second := h.dial(t)
+	if e := second.expect("starting", func(e clientEvent) bool { return e.Type == "starting" || e.Type == "error" }); e.Type != "starting" {
+		t.Fatalf("retry got %+v, want starting", e)
+	}
+	second.expect("ready", isType("ready"))
+}
+
 func TestWarmStartSkipsStarting(t *testing.T) {
 	f := newFakeDuplex(t)
 	h := newHarness(t, &PersonaPlex{URL: f.url()}, nil)

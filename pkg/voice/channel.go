@@ -91,10 +91,10 @@ func (c *Channel) Stop(ctx context.Context) error {
 // Serve runs one call over an upgraded browser WebSocket and closes it when
 // the call ends.
 func (c *Channel) Serve(ctx context.Context, browser *websocket.Conn) {
-	defer browser.Close()
 	browser.SetReadLimit(1 << 20)
-
 	s := newSession(ctx, c, browser)
+	defer s.wg.Wait()
+	defer browser.Close()
 	defer s.cancel()
 	c.mu.Lock()
 	if c.active != nil {
@@ -112,6 +112,9 @@ func (c *Channel) Serve(ctx context.Context, browser *websocket.Conn) {
 		c.mu.Unlock()
 	}()
 
+	// Read the browser from the start: if it leaves during a cold start, the
+	// dial is cancelled and the call slot frees at once.
+	s.wg.Go(s.readBrowser)
 	conn, err := c.opts.Engine.Dial(s.ctx, func() {
 		logger.Info("voice: engine is starting")
 		s.send(clientEvent{Type: "starting"})

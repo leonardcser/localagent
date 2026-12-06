@@ -101,9 +101,13 @@ func newSession(ctx context.Context, ch *Channel, browser *websocket.Conn) *sess
 }
 
 // run serves the call until either side ends it, then releases everything.
+// readBrowser is already running; audio sent while the engine started is
+// stale and dropped.
 func (s *session) run() {
 	s.send(clientEvent{Type: "ready"})
-	s.wg.Go(s.readBrowser)
+	for len(s.mic) > 0 {
+		<-s.mic
+	}
 	s.wg.Go(s.pump)
 	s.wg.Go(s.readEngine)
 	s.wg.Go(s.injector)
