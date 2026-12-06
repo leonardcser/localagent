@@ -346,6 +346,26 @@ func TestTriageNoActionStaysSilent(t *testing.T) {
 	}
 }
 
+func TestTriageFailureWarnsOnce(t *testing.T) {
+	f := newFakeDuplex(t)
+	h := newHarness(t, &PersonaPlex{URL: f.url()}, func(context.Context, string) (bool, error) {
+		return false, errors.New("llm down")
+	})
+	b := h.dial(t)
+	b.expect("ready", isType("ready"))
+	b.speak()
+	if inject := expectCtrl(t, f, "inject"); inject.Text != unreachableSpoken {
+		t.Fatalf("inject = %q", inject.Text)
+	}
+	b.speak()
+	time.Sleep(500 * time.Millisecond)
+	for len(f.ctrl) > 0 {
+		if m := <-f.ctrl; m.Type == "inject" {
+			t.Fatalf("warned twice: %q", m.Text)
+		}
+	}
+}
+
 func TestSilenceKeepsEngineFed(t *testing.T) {
 	f := newFakeDuplex(t)
 	h := newHarness(t, &PersonaPlex{URL: f.url()}, nil)

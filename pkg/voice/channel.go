@@ -27,6 +27,10 @@ const (
 // errorSpoken is said instead of an agent error; the details are in the chat.
 const errorSpoken = "Sorry, that didn't work. The details are in the chat."
 
+// unreachableSpoken is said once per call when turns cannot be triaged, so
+// the user knows nothing is being looked up.
+const unreachableSpoken = "Sorry, I can't reach the agent right now, so I can't look anything up."
+
 // Options wires a Channel to the rest of localagent.
 type Options struct {
 	Engine Engine
@@ -143,6 +147,7 @@ func (c *Channel) userTurn(s *session, text string) {
 	if err != nil {
 		if s.ctx.Err() == nil {
 			logger.Warn("voice: triage: %v", err)
+			s.warnOnce(unreachableSpoken)
 		}
 		return
 	}

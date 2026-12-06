@@ -83,6 +83,7 @@ type session struct {
 	active        string // inject id at the engine
 	activeSince   time.Time
 	injects       int
+	warned        bool // a warning was spoken this call
 	lines         []line
 	assistant     strings.Builder // assistant speech since its last pause
 }
@@ -281,6 +282,17 @@ func (s *session) addResult(text string) {
 	s.mu.Lock()
 	s.results = append(s.results, pendingResult{text: text, at: time.Now()})
 	s.mu.Unlock()
+}
+
+// warnOnce speaks text unless a warning was already spoken in this call.
+func (s *session) warnOnce(text string) {
+	s.mu.Lock()
+	warned := s.warned
+	s.warned = true
+	s.mu.Unlock()
+	if !warned {
+		s.addResult(text)
+	}
 }
 
 // userSpeech tracks the user's speaking state. Speech during an inject
