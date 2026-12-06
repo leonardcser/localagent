@@ -28,3 +28,12 @@ var Heartbeat string
 
 //go:embed heartbeat-system.txt
 var HeartbeatSystem string
+
+//go:embed voice-persona.txt
+var VoicePersona string
+
+//go:embed voice-triage.txt
+var VoiceTriage string
+
+//go:embed voice-system.txt
+var VoiceSystem string
