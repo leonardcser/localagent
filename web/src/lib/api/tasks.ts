@@ -35,8 +35,11 @@ export function completeTask(id: string): Promise<Task> {
   return request<Task>("POST", `/api/tasks/${encodeURIComponent(id)}/done`);
 }
 
-export function deleteTask(id: string): Promise<void> {
-  return request("DELETE", `/api/tasks/${encodeURIComponent(id)}`);
+/** `keepalive` lets the delete finish while the page is closing. */
+export function deleteTask(id: string, keepalive = false): Promise<void> {
+  return request("DELETE", `/api/tasks/${encodeURIComponent(id)}`, undefined, {
+    keepalive,
+  });
 }
 
 export function batchUpdateTasks(ids: string[], patch: TaskPatch) {
@@ -55,10 +58,11 @@ export function batchCompleteTasks(ids: string[]) {
   );
 }
 
-export function batchDeleteTasks(ids: string[]) {
+export function batchDeleteTasks(ids: string[], keepalive = false) {
   return request<{ deleted: string[]; errors: string[] }>(
     "POST",
     "/api/tasks/batch/delete",
     { ids },
+    { keepalive },
   );
 }

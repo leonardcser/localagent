@@ -42,9 +42,18 @@ export async function transcribe(file: File): Promise<string> {
   return res.text?.trim() ?? "";
 }
 
-/** Tells the gateway whether this tab is visible, so it can skip push. */
+/**
+ * Tells the gateway whether this tab is visible, so it can skip push. The
+ * page often reports "hidden" while it is closing, so the request is
+ * keepalive: an ordinary fetch would be cancelled with the page.
+ */
 export function reportActive(clientId: string, active: boolean): Promise<void> {
-  return request("POST", "/api/active", { client_id: clientId, active });
+  return request(
+    "POST",
+    "/api/active",
+    { client_id: clientId, active },
+    { keepalive: true },
+  );
 }
 
 /** An upload name, or a generated image's result URL, as a URL. */

@@ -40,7 +40,7 @@ class Tasks {
   private hidden = new Set<string>();
   private pending = new Set<{
     timer: ReturnType<typeof setTimeout>;
-    send: () => void;
+    send: (keepalive: boolean) => void;
   }>();
 
   byId = $derived(new Map(this.all.map((t) => [t.id, t])));
@@ -230,12 +230,12 @@ class Tasks {
 
     const pending = {
       timer: setTimeout(() => send(), UNDO_MS),
-      send: () => send(),
+      send: (keepalive: boolean) => send(keepalive),
     };
-    const send = () => {
+    const send = (keepalive = false) => {
       clearTimeout(pending.timer);
       this.pending.delete(pending);
-      void this.removeNow(list, removed);
+      void this.removeNow(list, removed, keepalive);
     };
     this.pending.add(pending);
 
@@ -260,17 +260,21 @@ class Tasks {
 
   /** Sends deletes still inside their undo window (the page is going away). */
   flushDeletes() {
-    for (const p of [...this.pending]) p.send();
+    for (const p of [...this.pending]) p.send(true);
   }
 
-  private async removeNow(ids: string[], restore: Task[] = []) {
+  private async removeNow(
+    ids: string[],
+    restore: Task[] = [],
+    keepalive = false,
+  ) {
     const gone = new Set(ids);
     this.all = this.all.filter(
       (t) => !gone.has(t.id) && !gone.has(t.parentId ?? ""),
     );
     try {
-      if (ids.length === 1) await deleteTask(ids[0]);
-      else await batchDeleteTasks(ids);
+      if (ids.length === 1) await deleteTask(ids[0], keepalive);
+      else await batchDeleteTasks(ids, keepalive);
     } catch (err) {
       if (restore.length) this.all = [...this.all, ...restore];
       reportError(err, "Couldn't delete");
