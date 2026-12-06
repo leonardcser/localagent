@@ -17,10 +17,12 @@ import (
 	"localagent/pkg/session"
 	"localagent/pkg/todo"
 	"localagent/pkg/utils"
+	"localagent/pkg/voice"
 )
 
-// webSessionKey is the single conversation the web UI shows.
-const webSessionKey = "web:default"
+// WebSessionKey is the single conversation the web UI shows. Voice calls
+// join it too.
+const WebSessionKey = "web:default"
 
 type OutgoingEvent struct {
 	Type       string        `json:"type"`
@@ -61,10 +63,7 @@ type WebChatChannel struct {
 	clients     map[string]*sseClient
 	mu          sync.RWMutex
 	processing  atomic.Bool
-
-	// voiceResponseCh captures assistant responses for the active voice session.
-	// When non-nil, Send() will also deliver the response text here.
-	voiceResponseCh chan string
+	voice       *voice.Channel
 }
 
 func NewWebChatChannel(cfg *config.WebChatConfig, msgBus *bus.MessageBus, dataDir string, stt config.STTConfig, tts config.TTSConfig, image config.ImageConfig) *WebChatChannel {
@@ -125,17 +124,6 @@ func (ch *WebChatChannel) Send(ctx context.Context, msg bus.OutboundMessage) err
 	}
 	ch.broadcast(event)
 
-	// Deliver to voice session if active
-	ch.mu.RLock()
-	vch := ch.voiceResponseCh
-	ch.mu.RUnlock()
-	if vch != nil {
-		select {
-		case vch <- msg.Content:
-		default:
-		}
-	}
-
 	if ch.server != nil && ch.server.pushManager != nil && !ch.hasActiveClient() {
 		go ch.server.pushManager.SendPush(PushMessage{
 			Type:  "chat",
@@ -148,11 +136,19 @@ func (ch *WebChatChannel) Send(ctx context.Context, msg bus.OutboundMessage) err
 	return nil
 }
 
-// setVoiceResponseCh sets (or clears) the channel used to intercept responses for voice mode.
-func (ch *WebChatChannel) setVoiceResponseCh(c chan string) {
-	ch.mu.Lock()
-	ch.voiceResponseCh = c
-	ch.mu.Unlock()
+// SetVoice enables voice calls on /api/voice.
+func (ch *WebChatChannel) SetVoice(v *voice.Channel) {
+	ch.voice = v
+}
+
+// Mirror shows a message from another channel of the web session (a voice
+// call) in the chat timeline.
+func (ch *WebChatChannel) Mirror(role, content string) {
+	if role == "assistant" {
+		ch.Send(context.Background(), bus.OutboundMessage{Content: content})
+		return
+	}
+	ch.broadcast(OutgoingEvent{Type: "message", Role: role, Content: content})
 }
 
 func (ch *WebChatChannel) Emit(evt activity.Event) {
@@ -202,7 +198,7 @@ func (ch *WebChatChannel) BroadcastLinkEvent(evt todo.LinkEvent) {
 }
 
 func (ch *WebChatChannel) HandleIncoming(content string, media []string, metadata map[string]string) {
-	sessionKey := webSessionKey
+	sessionKey := WebSessionKey
 
 	// Persist user message to session immediately so it survives page refresh
 	// even if the agent hasn't picked it up from the bus yet.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -16,14 +17,17 @@ import (
 	"localagent/pkg/bus"
 	"localagent/pkg/channels"
 	"localagent/pkg/config"
+	"localagent/pkg/constants"
 	"localagent/pkg/cron"
 	"localagent/pkg/health"
 	"localagent/pkg/heartbeat"
 	"localagent/pkg/logger"
+	"localagent/pkg/prompts"
 	"localagent/pkg/providers"
 	"localagent/pkg/proxy"
 	"localagent/pkg/reminder"
 	"localagent/pkg/tools"
+	"localagent/pkg/voice"
 	"localagent/pkg/webchat"
 )
 
@@ -289,6 +293,12 @@ func gatewayCmd() {
 	channelManager.RegisterChannel("web", webCh)
 	agentLoop.SetActivityEmitter(webCh)
 
+	if cfg.Voice.URL != "" && cfg.Tools.STT.URL != "" {
+		voiceCh := newVoiceChannel(cfg, msgBus, agentLoop, webCh)
+		webCh.SetVoice(voiceCh)
+		channelManager.RegisterChannel(constants.VoiceChannel, voiceCh)
+	}
+
 	enabledChannels := channelManager.GetEnabledChannels()
 	if len(enabledChannels) > 0 {
 		fmt.Printf("Channels enabled: %s\n", enabledChannels)
@@ -371,6 +381,31 @@ func gatewayCmd() {
 	healthServer.Stop(shutdownCtx)
 	p.Stop(shutdownCtx)
 	fmt.Println("Gateway stopped")
+}
+
+// newVoiceChannel wires voice calls: the duplex engine talks with the user,
+// Whisper transcribes the user's turns, and turns that need the agent join
+// the web session.
+func newVoiceChannel(cfg *config.Config, msgBus *bus.MessageBus, agentLoop *agent.AgentLoop, webCh *webchat.WebChatChannel) *voice.Channel {
+	persona := cfg.Voice.Persona
+	if persona == "" {
+		persona = strings.TrimSpace(prompts.VoicePersona)
+	}
+	stt := cfg.Tools.STT
+	return voice.NewChannel(msgBus, voice.Options{
+		Engine: &voice.PersonaPlex{
+			URL:     cfg.Voice.URL,
+			Token:   cfg.Voice.ResolveAPIKey(),
+			Voice:   cfg.Voice.Voice,
+			Persona: persona,
+		},
+		SessionKey: webchat.WebSessionKey,
+		Transcribe: func(ctx context.Context, wav []byte) (string, error) {
+			return tools.Transcribe(ctx, bytes.NewReader(wav), "turn.wav", stt.URL, stt.ResolveAPIKey())
+		},
+		Triage: agentLoop.VoiceTriage,
+		Mirror: webCh.Mirror,
+	})
 }
 
 func statusCmd() {
