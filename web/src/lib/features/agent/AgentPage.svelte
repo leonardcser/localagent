@@ -129,7 +129,7 @@ function ondrop(e: DragEvent) {
   {ondrop}
 >
   <Page title="Agent" bind:scrollEl {onscroll}>
-    <div class="flex flex-1 flex-col px-gutter pt-2 pb-4" aria-live="polite" aria-relevant="additions">
+    <div class="flex flex-1 flex-col px-gutter pb-4" aria-live="polite" aria-relevant="additions">
       {#if !chat.loaded}
         <div class="mt-auto flex flex-col gap-6">
           <Skeleton class="h-16 w-full rounded-lg" />

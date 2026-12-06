@@ -79,7 +79,7 @@ const fieldLabel = "text-sm font-medium text-fg-muted";
   <span class="max-w-36 truncate touch:max-w-28">{name || "No model"}</span>
 {/snippet}
 
-<div class="px-gutter pt-1 pb-2">
+<div class="px-gutter">
   <div
     class="flex flex-col rounded-xl border bg-raised p-1 shadow-[0_1px_2px_oklch(0_0_0/0.06)] transition-[border-color,box-shadow] focus-within:border-accent/50 focus-within:shadow-[0_0_0_3px_var(--color-selected)] {dragging
       ? 'border-accent shadow-[0_0_0_3px_var(--color-selected)]'

@@ -27,7 +27,7 @@ const tones = {
 };
 </script>
 
-<section class={cn("pt-5 first:pt-2", className)}>
+<section class={className}>
   <header
     class="mx-gutter flex h-ctl-md items-center gap-2 border-b border-border"
   >

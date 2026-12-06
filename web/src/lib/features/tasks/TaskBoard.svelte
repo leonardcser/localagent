@@ -48,7 +48,7 @@ function drop(status: Task["status"]) {
   {/snippet}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
-    class="flex min-h-0 flex-1 snap-x snap-mandatory gap-3 overflow-x-auto px-gutter pt-2 pb-4"
+    class="flex min-h-0 flex-1 snap-x snap-mandatory gap-3 overflow-x-auto px-gutter pb-4"
     {oncontextmenu}
   >
     {#each columns as col (col.status)}

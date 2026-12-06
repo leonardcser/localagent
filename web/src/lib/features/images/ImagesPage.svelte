@@ -112,7 +112,7 @@ const loadLightbox = () => import("./Lightbox.svelte");
   <ImageComposer bind:this={composer} {dragging} />
 
   {#if !images.loaded}
-    <div class="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2 px-gutter pt-6 md:grid-cols-[repeat(auto-fill,minmax(12rem,1fr))]">
+    <div class="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2 px-gutter md:grid-cols-[repeat(auto-fill,minmax(12rem,1fr))]">
       {#each { length: 4 }, i (i)}<Skeleton class="aspect-square rounded-md" />{/each}
     </div>
   {:else if images.days.length === 0}

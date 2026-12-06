@@ -294,7 +294,7 @@ function sheetTitle(): string {
 
 <div class="flex h-full min-h-0">
   <div class="min-w-0 flex-1">
-    <Page {title} width="full" bind:scrollEl class="pb-0">
+    <Page {title} width="full" flush bind:scrollEl class="pb-0">
       {#snippet actions()}
         {#if wide.current}
           <Toolbar label="Calendar">

@@ -217,7 +217,7 @@ const tagLabel = (t: string) => tagPath(t).join(" / ");
     </Toolbar>
   {/snippet}
 
-  <form class="px-gutter pt-1 pb-2" onsubmit={submitDraft}>
+  <form class="px-gutter" onsubmit={submitDraft}>
     <Input
       bind:ref={addInput}
       bind:value={draft}
@@ -237,7 +237,7 @@ const tagLabel = (t: string) => tagPath(t).join(" / ");
   </form>
 
   {#if !links.loaded}
-    <div class="flex flex-col gap-4 px-gutter pt-3" aria-hidden="true">
+    <div class="flex flex-col gap-4 px-gutter" aria-hidden="true">
       {#each [64, 48, 56, 40] as w}
         <div class="flex items-center gap-3">
           <Skeleton class="size-5 shrink-0" />

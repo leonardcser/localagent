@@ -2,6 +2,7 @@
 import type { Snippet } from "svelte";
 import type { Task } from "#lib/api/types.ts";
 import { flatten, type TaskGroup } from "#lib/domain/taskQuery.ts";
+import { cn } from "#lib/ui/cn.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import Button from "#lib/ui/Button.svelte";
 import ContextMenu from "#lib/ui/ContextMenu.svelte";
@@ -89,13 +90,12 @@ function oncontextmenu(e: MouseEvent) {
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div {oncontextmenu}>
     {#each windowed as group (group.key)}
-      <div data-day={group.day} class="scroll-mt-2">
+      <div data-day={group.day} class={cn("scroll-mt-2", group.title && group.tasks.length === 0 ? "not-first:pt-3" : "not-first:pt-section")}>
       {#if group.title}
         <ListSection
           title={group.title}
           count={group.tasks.length || undefined}
           tone={group.tasks.length ? group.tone : "muted"}
-          class={group.tasks.length === 0 ? "pt-3" : undefined}
         >
           {#snippet actions()}
             {#if group.key === "overdue"}
@@ -113,7 +113,7 @@ function oncontextmenu(e: MouseEvent) {
           {/if}
         </ListSection>
       {:else}
-        <div class="pt-1">{@render groupRows(group)}</div>
+        {@render groupRows(group)}
       {/if}
       </div>
     {/each}

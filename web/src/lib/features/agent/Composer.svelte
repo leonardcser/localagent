@@ -50,7 +50,7 @@ function onpaste(e: ClipboardEvent) {
 </script>
 
 <!-- Sits in the page's reading column, aligned with the timeline and title. -->
-<div class="mx-auto w-full max-w-column shrink-0 px-gutter pt-1 pb-3 md:pb-5">
+<div class="w-full max-w-column shrink-0 px-gutter pt-1 pb-3 md:pb-5">
   {#if chat.attachments.length > 0 || chat.uploading > 0}
     <div class="mb-2 flex flex-wrap gap-1.5">
       {#each chat.attachments as name, i (name)}
