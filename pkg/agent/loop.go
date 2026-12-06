@@ -520,6 +520,9 @@ func (al *AgentLoop) runLLMIteration(ctx context.Context, messages []providers.M
 				"model":     al.model,
 				"chars":     len(finalContent),
 			}
+			if response.ReasoningContent != "" {
+				turnDetail["reasoning"] = response.ReasoningContent
+			}
 			if response.Usage != nil {
 				turnDetail["usage"] = map[string]any{
 					"prompt_tokens":     response.Usage.PromptTokens,
@@ -544,15 +547,19 @@ func (al *AgentLoop) runLLMIteration(ctx context.Context, messages []providers.M
 		logger.Info("LLM requested tool calls: %v (count=%d iteration=%d)", toolNames, len(response.ToolCalls), iteration)
 
 		// Emit LLM turn that produced tool calls
+		callDetail := map[string]any{
+			"iteration": iteration,
+			"model":     al.model,
+			"tools":     toolNames,
+		}
+		if response.ReasoningContent != "" {
+			callDetail["reasoning"] = response.ReasoningContent
+		}
 		al.emitActivity(opts.SessionKey, activity.Event{
 			Type:      activity.LLMTurn,
 			Timestamp: time.Now(),
 			Message:   fmt.Sprintf("LLM #%d: calling %s (%s)", iteration, strings.Join(toolNames, ", "), al.model),
-			Detail: map[string]any{
-				"iteration": iteration,
-				"model":     al.model,
-				"tools":     toolNames,
-			},
+			Detail:    callDetail,
 		})
 
 		// Build assistant message with tool calls

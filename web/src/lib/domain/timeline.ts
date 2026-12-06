@@ -167,6 +167,28 @@ export function buildTimeline(items: RawItem[]): Entry[] {
   return out;
 }
 
+/** A step of a turn worth showing: the model's reasoning or a tool call. */
+export type TraceStep =
+  | { kind: "thought"; text: string }
+  | { kind: "tool"; event: ActivityEvent };
+
+/** The steps of a turn in order; empty when it answered straight away. */
+export function traceSteps(trace: ActivityEvent[]): TraceStep[] {
+  const steps: TraceStep[] = [];
+  for (const e of trace) {
+    const reasoning = e.detail?.reasoning;
+    if (
+      e.event_type === "llm_turn" &&
+      typeof reasoning === "string" &&
+      reasoning.trim()
+    )
+      steps.push({ kind: "thought", text: reasoning.trim() });
+    else if (e.event_type === "tool_exec" || e.event_type === "llm_error")
+      steps.push({ kind: "tool", event: e });
+  }
+  return steps;
+}
+
 /** One quiet line for a turn: "Used add_task, read_file · 3.2 s". */
 export function traceSummary(trace: ActivityEvent[]): string {
   const tools: string[] = [];

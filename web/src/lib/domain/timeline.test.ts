@@ -4,6 +4,7 @@ import {
   buildTimeline,
   fromMessage,
   type RawItem,
+  traceSteps,
   traceSummary,
 } from "./timeline.ts";
 
@@ -116,5 +117,39 @@ describe("traceSummary", () => {
     expect(traceSummary(items as never)).toBe(
       "Used add_task, read_file · 3.2 s",
     );
+  });
+});
+
+describe("traceSteps", () => {
+  test("keeps reasoning and tools in turn order", () => {
+    const turn = (reasoning: string) => ({
+      event_type: "llm_turn",
+      timestamp: "2026-12-06T09:00:00Z",
+      message: "",
+      detail: { reasoning },
+    });
+    const steps = traceSteps([
+      turn("Check the list first."),
+      tool("list_tasks", "2026-12-06T09:00:01Z"),
+      turn("  "),
+    ] as never);
+    expect(steps.map((s) => s.kind)).toEqual(["thought", "tool"]);
+  });
+
+  test("is empty for a turn that answered straight away", () => {
+    const steps = traceSteps([
+      {
+        event_type: "llm_turn",
+        timestamp: "2026-12-06T09:00:00Z",
+        message: "",
+        detail: {},
+      },
+      {
+        event_type: "complete",
+        timestamp: "2026-12-06T09:00:01Z",
+        message: "",
+      },
+    ] as never);
+    expect(steps).toEqual([]);
   });
 });
