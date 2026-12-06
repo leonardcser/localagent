@@ -47,7 +47,9 @@ export function reportActive(clientId: string, active: boolean): Promise<void> {
   return request("POST", "/api/active", { client_id: clientId, active });
 }
 
+/** An upload name, or a generated image's result URL, as a URL. */
 export function mediaUrl(name: string): string {
+  if (name.startsWith("/api/")) return name;
   return `/api/media/${encodeURIComponent(name.split("/").pop() ?? name)}`;
 }
 

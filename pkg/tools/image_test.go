@@ -7,11 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"testing"
 
 	"localagent/pkg/bus"
 	"localagent/pkg/config"
+	"localagent/pkg/imagegen"
 	"localagent/pkg/session"
 )
 
@@ -36,10 +36,12 @@ func TestGenerateImagePostsToChat(t *testing.T) {
 	defer srv.Close()
 	t.Setenv("TEST_IMAGE_KEY", "secret")
 
-	mediaDir := t.TempDir()
+	cfg := config.ImageConfig{URL: srv.URL, APIKeyEnv: "TEST_IMAGE_KEY"}
+	images := imagegen.NewStore(t.TempDir(), cfg)
+	defer images.Stop()
 	msgBus := bus.NewMessageBus()
 	sessions := session.NewSessionManager("")
-	tool := NewGenerateImageTool(config.ImageConfig{URL: srv.URL, APIKeyEnv: "TEST_IMAGE_KEY"}, mediaDir, msgBus, sessions)
+	tool := NewGenerateImageTool(cfg, images, msgBus, sessions)
 	tool.SetContext("web", "default")
 
 	res := tool.Execute(context.Background(), map[string]any{"prompt": "a lighthouse at dusk", "orientation": "landscape"})
@@ -50,12 +52,16 @@ func TestGenerateImagePostsToChat(t *testing.T) {
 		t.Fatalf("generate request = %v", got)
 	}
 
-	out, _ := msgBus.SubscribeOutbound(context.Background())
-	if out.Source != "reply" || len(out.Media) != 1 || filepath.Dir(out.Media[0]) != mediaDir {
-		t.Fatalf("outbound = %+v", out)
+	jobs := images.All()
+	if len(jobs) != 1 || jobs[0].Status != "done" || jobs[0].ImageCount != 1 {
+		t.Fatalf("gallery = %+v", jobs)
 	}
-	if data, _ := os.ReadFile(out.Media[0]); string(data) != string(png) {
+	if data, _ := os.ReadFile(images.ImagePath(jobs[0].ID, 0)); string(data) != string(png) {
 		t.Fatalf("saved image = %q", data)
+	}
+	out, _ := msgBus.SubscribeOutbound(context.Background())
+	if out.Source != "reply" || len(out.Media) != 1 || out.Media[0] != imagegen.ResultURL(jobs[0].ID, 0) {
+		t.Fatalf("outbound = %+v", out)
 	}
 	page, _ := sessions.Page("web:default", 0, 10)
 	if len(page) != 1 || page[0].Media[0] != out.Media[0] {

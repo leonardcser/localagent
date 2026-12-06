@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"localagent/pkg/bus"
 	"localagent/pkg/channels"
 	"localagent/pkg/config"
+	"localagent/pkg/imagegen"
 	"localagent/pkg/logger"
 	"localagent/pkg/session"
 	"localagent/pkg/todo"
@@ -78,14 +80,19 @@ func activityData(evt activity.Event) ActivityData {
 	}
 }
 
-// mediaNames strips stored media paths down to the upload names the API uses.
+// mediaNames strips stored upload paths down to the names the API uses.
+// Generated images are stored as their result URL and pass through.
 func mediaNames(paths []string) []string {
 	if len(paths) == 0 {
 		return nil
 	}
 	names := make([]string, len(paths))
 	for i, p := range paths {
-		names[i] = filepath.Base(p)
+		if strings.HasPrefix(p, "/api/") {
+			names[i] = p
+		} else {
+			names[i] = filepath.Base(p)
+		}
 	}
 	return names
 }
@@ -113,13 +120,14 @@ type WebChatChannel struct {
 	stt         config.STTConfig
 	tts         config.TTSConfig
 	image       config.ImageConfig
+	images      *imagegen.Store
 	clients     map[string]*sseClient
 	mu          sync.RWMutex
 	processing  atomic.Bool
 	voice       *voice.Channel
 }
 
-func NewWebChatChannel(cfg *config.WebChatConfig, msgBus *bus.MessageBus, dataDir string, stt config.STTConfig, tts config.TTSConfig, image config.ImageConfig) *WebChatChannel {
+func NewWebChatChannel(cfg *config.WebChatConfig, msgBus *bus.MessageBus, dataDir string, stt config.STTConfig, tts config.TTSConfig, image config.ImageConfig, images *imagegen.Store) *WebChatChannel {
 	base := channels.NewBaseChannel("web", msgBus)
 	ch := &WebChatChannel{
 		BaseChannel: base,
@@ -128,6 +136,7 @@ func NewWebChatChannel(cfg *config.WebChatConfig, msgBus *bus.MessageBus, dataDi
 		stt:         stt,
 		tts:         tts,
 		image:       image,
+		images:      images,
 		clients:     make(map[string]*sseClient),
 	}
 	return ch

@@ -16,6 +16,7 @@ import (
 	"localagent/pkg/bus"
 	"localagent/pkg/config"
 	"localagent/pkg/db"
+	"localagent/pkg/imagegen"
 	"localagent/pkg/session"
 	"localagent/pkg/todo"
 )
@@ -36,7 +37,9 @@ func newTestEnv(t *testing.T) *testEnv {
 
 	dataDir := t.TempDir()
 	msgBus := bus.NewMessageBus()
-	ch := NewWebChatChannel(&config.WebChatConfig{}, msgBus, dataDir, config.STTConfig{}, config.TTSConfig{}, config.ImageConfig{})
+	images := imagegen.NewStore(filepath.Join(dataDir, "images"), config.ImageConfig{})
+	t.Cleanup(images.Stop)
+	ch := NewWebChatChannel(&config.WebChatConfig{}, msgBus, dataDir, config.STTConfig{}, config.TTSConfig{}, config.ImageConfig{}, images)
 	ch.SetSessionManager(session.NewSessionManager(filepath.Join(dataDir, "sessions")))
 	ch.SetTodoService(todo.NewTodoService(database))
 
@@ -98,6 +101,13 @@ func expectError(t *testing.T, rec *httptest.ResponseRecorder, code int) {
 	expect(t, rec, code)
 	if body := decode[map[string]string](t, rec); body["error"] == "" {
 		t.Fatalf("error body = %s, want {\"error\": ...}", rec.Body)
+	}
+}
+
+func TestMediaNamesKeepResultURLs(t *testing.T) {
+	got := mediaNames([]string{"/data/webchat/media/photo.png", "/api/image/result/ab12/0"})
+	if got[0] != "photo.png" || got[1] != "/api/image/result/ab12/0" {
+		t.Fatalf("mediaNames = %v", got)
 	}
 }
 

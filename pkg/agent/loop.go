@@ -21,6 +21,7 @@ import (
 	"localagent/pkg/constants"
 	"localagent/pkg/db"
 	"localagent/pkg/finance"
+	"localagent/pkg/imagegen"
 	"localagent/pkg/logger"
 	"localagent/pkg/prompts"
 	"localagent/pkg/providers"
@@ -48,6 +49,7 @@ type AgentLoop struct {
 	summarizing    sync.Map   // Tracks which sessions are currently being summarized
 	database       *sql.DB
 	todoService    *todo.TodoService
+	images         *imagegen.Store
 }
 
 // processOptions configures how a message is processed
@@ -68,7 +70,7 @@ type processOptions struct {
 }
 
 // createToolRegistry creates a tool registry with common tools.
-func createToolRegistry(workspace string, cfg *config.Config, msgBus *bus.MessageBus, todoService *todo.TodoService, sessions *session.SessionManager) *tools.ToolRegistry {
+func createToolRegistry(workspace string, cfg *config.Config, msgBus *bus.MessageBus, todoService *todo.TodoService, sessions *session.SessionManager, images *imagegen.Store) *tools.ToolRegistry {
 	registry := tools.NewToolRegistry()
 
 	// File system tools: confined to the workspace, skills are readable too
@@ -108,7 +110,7 @@ func createToolRegistry(workspace string, cfg *config.Config, msgBus *bus.Messag
 	registry.Register(tools.NewMessageTool(msgBus, sessions))
 
 	if cfg.Tools.Image.URL != "" {
-		registry.Register(tools.NewGenerateImageTool(cfg.Tools.Image, config.MediaDir(cfg.DataDir()), msgBus, sessions))
+		registry.Register(tools.NewGenerateImageTool(cfg.Tools.Image, images, msgBus, sessions))
 	}
 
 	if cfg.Tools.PDF.URL != "" {
@@ -146,7 +148,8 @@ func NewAgentLoop(cfg *config.Config, msgBus *bus.MessageBus, provider providers
 	sessionsManager := session.NewSessionManager(filepath.Join(workspace, "sessions"))
 
 	// Create tool registry for main agent
-	toolsRegistry := createToolRegistry(workspace, cfg, msgBus, todoService, sessionsManager)
+	images := imagegen.NewStore(config.ImagesDir(cfg.DataDir()), cfg.Tools.Image)
+	toolsRegistry := createToolRegistry(workspace, cfg, msgBus, todoService, sessionsManager, images)
 
 	// Create state manager for atomic state persistence
 	stateManager := state.NewManager(workspace)
@@ -176,6 +179,7 @@ func NewAgentLoop(cfg *config.Config, msgBus *bus.MessageBus, provider providers
 		summarizing:    sync.Map{},
 		database:       database,
 		todoService:    todoService,
+		images:         images,
 	}
 }
 
@@ -185,6 +189,11 @@ func (al *AgentLoop) SetActivityEmitter(e activity.Emitter) {
 
 func (al *AgentLoop) GetTodoService() *todo.TodoService {
 	return al.todoService
+}
+
+// GetImageStore returns the image jobs shared by the tool and the web chat.
+func (al *AgentLoop) GetImageStore() *imagegen.Store {
+	return al.images
 }
 
 // emitActivity broadcasts an activity event via SSE and persists it to the session.
@@ -221,6 +230,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 
 func (al *AgentLoop) Stop() {
 	al.running.Store(false)
+	al.images.Stop()
 	if al.database != nil {
 		al.database.Close()
 	}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"localagent/pkg/config"
+	"localagent/pkg/imagegen"
 	"localagent/pkg/logger"
 	"localagent/pkg/todo"
 
@@ -29,7 +30,7 @@ type Server struct {
 	httpServer  *http.Server
 	channel     *WebChatChannel
 	mediaDir    string
-	imageJobs   *ImageJobStore
+	imageJobs   *imagegen.Store
 	pushManager *PushManager
 	todoService *todo.TodoService
 
@@ -52,14 +53,12 @@ func NewServer(channel *WebChatChannel) *Server {
 		echo:        echo.New(),
 		channel:     channel,
 		mediaDir:    config.MediaDir(channel.dataDir),
-		imageJobs:   NewImageJobStore(filepath.Join(webchatDir, "images")),
+		imageJobs:   channel.images,
 		pushManager: pm,
 		todoService: channel.todoService,
 		ctx:         ctx,
 		cancel:      cancel,
 	}
-
-	go s.imageJobs.Run(channel.image)
 
 	e := s.echo
 	e.HTTPErrorHandler = errorHandler
@@ -162,7 +161,6 @@ func (s *Server) Stop(ctx context.Context) error {
 	if s.httpServer != nil {
 		err = s.httpServer.Shutdown(ctx)
 	}
-	s.imageJobs.Stop()
 	return err
 }
 

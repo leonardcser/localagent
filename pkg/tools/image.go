@@ -3,8 +3,6 @@ package tools
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -14,14 +12,14 @@ import (
 	"localagent/pkg/session"
 )
 
-const imageTimeout = 10 * time.Minute
+// imageTimeout covers the queue wait and the generation itself.
+const imageTimeout = 15 * time.Minute
 
-// GenerateImageTool creates an image with the image service and posts it to
-// the chat. Images are saved in the web chat media directory, where the chat
-// serves them from.
+// GenerateImageTool queues an image job in the same store as the Images
+// page, so the result is kept in the gallery, and posts it to the chat.
 type GenerateImageTool struct {
 	cfg        config.ImageConfig
-	mediaDir   string
+	images     *imagegen.Store
 	bus        *bus.MessageBus
 	sessions   *session.SessionManager
 	channel    string
@@ -30,8 +28,8 @@ type GenerateImageTool struct {
 	source     session.Source
 }
 
-func NewGenerateImageTool(cfg config.ImageConfig, mediaDir string, msgBus *bus.MessageBus, sessions *session.SessionManager) *GenerateImageTool {
-	return &GenerateImageTool{cfg: cfg, mediaDir: mediaDir, bus: msgBus, sessions: sessions, source: session.SourceReply}
+func NewGenerateImageTool(cfg config.ImageConfig, images *imagegen.Store, msgBus *bus.MessageBus, sessions *session.SessionManager) *GenerateImageTool {
+	return &GenerateImageTool{cfg: cfg, images: images, bus: msgBus, sessions: sessions, source: session.SourceReply}
 }
 
 func (t *GenerateImageTool) Name() string { return "generate_image" }
@@ -103,25 +101,24 @@ func (t *GenerateImageTool) Execute(ctx context.Context, args map[string]any) *T
 		}
 	}
 
-	resp, err := imagegen.Generate(ctx, t.cfg, imagegen.GenerateRequest{
+	job := &imagegen.Job{
+		Type:           "generate",
 		Model:          model,
 		Prompt:         prompt,
 		NegativePrompt: negative,
 		Width:          width,
 		Height:         height,
 		Count:          1,
-	})
-	if err != nil {
+	}
+	if err := t.images.Submit(job, nil); err != nil {
 		return ErrorResult(fmt.Sprintf("image generation failed: %v. Tell the user instead of retrying.", err))
 	}
-	images, err := resp.Decode()
-	if err != nil || len(images) == 0 {
-		return ErrorResult(fmt.Sprintf("image service returned no image: %v", err))
-	}
-
-	path, err := t.save(images[0])
+	done, err := t.images.Wait(ctx, job.ID)
 	if err != nil {
-		return ErrorResult(fmt.Sprintf("saving the image failed: %v", err))
+		return ErrorResult(fmt.Sprintf("image generation failed: %v. It may still appear on the Images page.", err))
+	}
+	if done.Status != "done" || done.ImageCount == 0 {
+		return ErrorResult(fmt.Sprintf("image generation failed: %s. Tell the user instead of retrying.", done.Error))
 	}
 	if t.channel == "" || t.chatID == "" {
 		return ErrorResult("no chat to show the image in")
@@ -130,26 +127,6 @@ func (t *GenerateImageTool) Execute(ctx context.Context, args map[string]any) *T
 	if key == "" {
 		key = t.channel + ":" + t.chatID
 	}
-	t.sessions.Deliver(t.bus, key, t.channel, t.chatID, t.source, "", []string{path})
-	return SilentResult(fmt.Sprintf("The image (%s, model %s) is now shown to the user in the chat. Do not describe how to view it.", filepath.Base(path), model))
-}
-
-// save writes a PNG to the media directory under a new unique name.
-func (t *GenerateImageTool) save(data []byte) (string, error) {
-	if err := os.MkdirAll(t.mediaDir, 0700); err != nil {
-		return "", err
-	}
-	f, err := os.CreateTemp(t.mediaDir, "image-*.png")
-	if err != nil {
-		return "", err
-	}
-	_, err = f.Write(data)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		os.Remove(f.Name())
-		return "", err
-	}
-	return f.Name(), nil
+	t.sessions.Deliver(t.bus, key, t.channel, t.chatID, t.source, "", []string{imagegen.ResultURL(job.ID, 0)})
+	return SilentResult(fmt.Sprintf("The image (model %s) is now shown to the user in the chat and kept on the Images page. Do not describe how to view it.", model))
 }

@@ -284,7 +284,7 @@ func gatewayCmd() {
 
 	channelManager := channels.NewManager(msgBus)
 
-	webCh := webchat.NewWebChatChannel(&cfg.WebChat, msgBus, cfg.DataDir(), cfg.Tools.STT, cfg.Tools.TTS, cfg.Tools.Image)
+	webCh := webchat.NewWebChatChannel(&cfg.WebChat, msgBus, cfg.DataDir(), cfg.Tools.STT, cfg.Tools.TTS, cfg.Tools.Image, agentLoop.GetImageStore())
 	webCh.SetSessionManager(agentLoop.GetSessionManager())
 	webCh.SetTodoService(agentLoop.GetTodoService())
 	agentLoop.GetTodoService().SetListener(webCh.BroadcastTaskEvent)

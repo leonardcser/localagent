@@ -255,10 +255,16 @@ func (c *Config) DataDir() string {
 	return filepath.Join(home, ".localagent")
 }
 
-// MediaDir is where the web chat keeps uploads and generated images, which
-// chat messages reference by file name.
+// MediaDir is where the web chat keeps uploads, which chat messages
+// reference by file name.
 func MediaDir(dataDir string) string {
 	return filepath.Join(dataDir, "webchat", "media")
+}
+
+// ImagesDir is where image jobs (from the Images page and the
+// generate_image tool) keep their prompts and results.
+func ImagesDir(dataDir string) string {
+	return filepath.Join(dataDir, "webchat", "images")
 }
 
 // ServiceDomains extracts host from configured service URLs
