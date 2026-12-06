@@ -145,6 +145,9 @@ func (s *session) pump() {
 	idle := time.NewTimer(micGap)
 	defer idle.Stop()
 
+	var stats micStats
+	defer func() { logger.Info("voice: %s", stats.summary(vad.floor)) }()
+
 	send := func(frame []byte) bool {
 		if err := s.engine.SendAudio(frame); err != nil {
 			logger.Warn("voice: send audio: %v", err)
@@ -155,7 +158,9 @@ func (s *session) pump() {
 		if time.Since(time.Unix(0, s.lastLoud.Load())) < echoHold {
 			boost = echoBoostDB
 		}
-		switch ev, turn, ms := vad.push(frame, boost); ev {
+		ev, turn, ms := vad.push(frame, boost)
+		stats.add(levelDB(frame), boost > 0, vad.speaking || ev == vadEnd)
+		switch ev {
 		case vadStart:
 			s.userSpeech(true)
 		case vadEnd:

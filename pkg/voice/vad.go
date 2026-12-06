@@ -2,7 +2,9 @@ package voice
 
 import (
 	"encoding/binary"
+	"fmt"
 	"math"
+	"slices"
 )
 
 // Endpointing on 20 ms blocks of the microphone signal. The browser applies
@@ -150,4 +152,34 @@ func levelDB(pcm []byte) float64 {
 		return -120
 	}
 	return 20 * math.Log10(rms)
+}
+
+// micStats summarizes what the endpointer heard during a call, so a call
+// that never detected the user can be told apart from one that heard nothing.
+type micStats struct {
+	levels  []float64 // per frame, dBFS
+	guarded int       // frames with the echo guard raising the threshold
+	speech  int       // frames inside a detected user turn
+}
+
+func (m *micStats) add(level float64, guarded, speech bool) {
+	m.levels = append(m.levels, level)
+	if guarded {
+		m.guarded++
+	}
+	if speech {
+		m.speech++
+	}
+}
+
+func (m *micStats) summary(floor float64) string {
+	n := len(m.levels)
+	if n == 0 {
+		return "mic: no audio"
+	}
+	sorted := slices.Sorted(slices.Values(m.levels))
+	pct := func(p float64) float64 { return sorted[min(n-1, int(p*float64(n)))] }
+	share := func(k int) int { return 100 * k / n }
+	return fmt.Sprintf("mic: level p50 %.0f dB, p90 %.0f dB, max %.0f dB; floor %.0f dB; echo guard %d%%, speech %d%% of %d frames",
+		pct(0.5), pct(0.9), sorted[n-1], floor, share(m.guarded), share(m.speech), n)
 }
