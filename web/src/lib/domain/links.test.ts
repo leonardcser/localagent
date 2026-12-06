@@ -7,6 +7,7 @@ import {
   matchesLink,
   parseTags,
   prettyUrl,
+  searchLinks,
 } from "./links.ts";
 
 describe("extractUrl", () => {
@@ -66,4 +67,27 @@ describe("matchesLink", () => {
 
 test("parseTags trims, drops empties and dedupes", () => {
   expect(parseTags("a, b ,, a,c ")).toEqual(["a", "b", "c"]);
+});
+
+describe("searchLinks", () => {
+  const link = (id: string, url: string, title?: string, createdAtMs = 0) =>
+    ({ id, url, title, createdAtMs, updatedAtMs: 0 }) as Link;
+  const all = [
+    link("a", "https://go.dev/blog/compiler", "Writing a compiler", 1),
+    link("b", "https://compiler.dev", "Compilers explained", 2),
+    link("c", "https://example.com/compiler-notes", undefined, 3),
+  ];
+  test("ranks title prefix matches before word and URL matches", () => {
+    expect(searchLinks(all, "compiler").map((l) => l.id)).toEqual([
+      "b",
+      "a",
+      "c",
+    ]);
+  });
+  test("matches the host when there is no title match", () => {
+    expect(searchLinks(all, "go.dev").map((l) => l.id)).toEqual(["a"]);
+  });
+  test("returns nothing for an empty query", () => {
+    expect(searchLinks(all, " ")).toEqual([]);
+  });
 });

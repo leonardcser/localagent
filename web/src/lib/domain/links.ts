@@ -59,6 +59,29 @@ export function matchesLink(link: Link, query: string): boolean {
   );
 }
 
+/**
+ * Links matching `query` for the palette, best first: title matches (exact,
+ * prefix, word start, anywhere) before host, URL, note and tag matches.
+ */
+export function searchLinks(all: Link[], query: string, limit = 5): Link[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const score = (link: Link) => {
+    const title = linkTitle(link).toLowerCase();
+    if (title === q) return 5;
+    if (title.startsWith(q)) return 4;
+    if (title.includes(` ${q}`)) return 3;
+    if (title.includes(q)) return 2;
+    return matchesLink(link, q) ? 1 : 0;
+  };
+  return all
+    .map((link) => ({ link, s: score(link) }))
+    .filter((x) => x.s > 0)
+    .sort((a, b) => b.s - a.s || b.link.createdAtMs - a.link.createdAtMs)
+    .slice(0, limit)
+    .map((x) => x.link);
+}
+
 /** "a, b ,, c" -> ["a", "b", "c"], deduplicated. */
 export function parseTags(text: string): string[] {
   return [
