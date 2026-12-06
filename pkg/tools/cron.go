@@ -438,6 +438,6 @@ func (t *CronTool) announceResult(channel, chatID string, job *cron.CronJob, res
 	t.mu.RUnlock()
 
 	if sm != nil {
-		sm.Deliver(t.msgBus, channel, chatID, session.SourceCron, content.String(), nil)
+		sm.Deliver(t.msgBus, channel+":"+chatID, channel, chatID, session.SourceCron, content.String(), nil)
 	}
 }

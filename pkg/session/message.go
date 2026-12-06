@@ -13,6 +13,7 @@ type Source string
 
 const (
 	SourceUser      Source = "user"      // typed by the user
+	SourceVoice     Source = "voice"     // said by the user in a voice call
 	SourceReply     Source = "reply"     // the agent answering the user
 	SourceReminder  Source = "reminder"  // a task reminder firing
 	SourceHeartbeat Source = "heartbeat" // the agent checking in on its own

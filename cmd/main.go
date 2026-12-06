@@ -294,7 +294,7 @@ func gatewayCmd() {
 	agentLoop.SetActivityEmitter(webCh)
 
 	if cfg.Voice.URL != "" && cfg.Tools.STT.URL != "" {
-		voiceCh := newVoiceChannel(cfg, msgBus, agentLoop, webCh)
+		voiceCh := newVoiceChannel(cfg, msgBus, agentLoop)
 		webCh.SetVoice(voiceCh)
 		channelManager.RegisterChannel(constants.VoiceChannel, voiceCh)
 	}
@@ -381,7 +381,7 @@ func gatewayCmd() {
 // newVoiceChannel wires voice calls: the duplex engine talks with the user,
 // Whisper transcribes the user's turns, and turns that need the agent join
 // the web session.
-func newVoiceChannel(cfg *config.Config, msgBus *bus.MessageBus, agentLoop *agent.AgentLoop, webCh *webchat.WebChatChannel) *voice.Channel {
+func newVoiceChannel(cfg *config.Config, msgBus *bus.MessageBus, agentLoop *agent.AgentLoop) *voice.Channel {
 	persona := cfg.Voice.Persona
 	if persona == "" {
 		persona = strings.TrimSpace(prompts.VoicePersona)
@@ -399,7 +399,6 @@ func newVoiceChannel(cfg *config.Config, msgBus *bus.MessageBus, agentLoop *agen
 			return tools.Transcribe(ctx, bytes.NewReader(wav), "turn.wav", stt.URL, stt.ResolveAPIKey())
 		},
 		Triage: agentLoop.VoiceTriage,
-		Mirror: webCh.Mirror,
 	})
 }
 

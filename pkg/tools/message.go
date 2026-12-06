@@ -13,6 +13,7 @@ type MessageTool struct {
 	sessions       *session.SessionManager
 	defaultChannel string
 	defaultChatID  string
+	sessionKey     string
 	source         session.Source
 	called         bool
 	sent           string // last content sent this turn
@@ -50,8 +51,8 @@ func (t *MessageTool) SetContext(channel, chatID string) {
 	t.sent = ""
 }
 
-func (t *MessageTool) SetSource(src session.Source) {
-	t.source = src
+func (t *MessageTool) SetTurn(sessionKey string, src session.Source) {
+	t.sessionKey, t.source = sessionKey, src
 }
 
 func (t *MessageTool) WasCalled() bool {
@@ -76,7 +77,11 @@ func (t *MessageTool) Execute(ctx context.Context, args map[string]any) *ToolRes
 		return &ToolResult{ForLLM: "No target channel/chat specified", IsError: true}
 	}
 
-	t.sessions.Deliver(t.bus, channel, chatID, t.source, content, nil)
+	key := t.sessionKey
+	if key == "" {
+		key = channel + ":" + chatID
+	}
+	t.sessions.Deliver(t.bus, key, channel, chatID, t.source, content, nil)
 
 	t.called = true
 	t.sent = content

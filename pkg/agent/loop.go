@@ -210,7 +210,7 @@ func (al *AgentLoop) Run(ctx context.Context) error {
 
 			if _, err := al.processMessage(ctx, msg); err != nil {
 				// Persist the error so it survives page reload
-				al.sessions.Deliver(al.bus, msg.Channel, msg.ChatID, session.SourceSystem,
+				al.sessions.Deliver(al.bus, msg.SessionKey, msg.Channel, msg.ChatID, session.SourceSystem,
 					fmt.Sprintf("Error processing message: %v", err), nil)
 			}
 		}
@@ -361,7 +361,7 @@ func (al *AgentLoop) runAgentLoop(ctx context.Context, opts processOptions) (str
 	}
 
 	// 1. Update tool contexts
-	al.updateToolContexts(opts.Channel, opts.ChatID, turnSource(opts.SessionKey))
+	al.updateToolContexts(opts)
 
 	// 2. Build messages (skip history for heartbeat)
 	var history []providers.Message
@@ -394,7 +394,11 @@ func (al *AgentLoop) runAgentLoop(ctx context.Context, opts processOptions) (str
 
 	// 3. Save user message to session (skip if already persisted by channel)
 	if !opts.Persisted {
-		al.sessions.Post(opts.SessionKey, session.SourceUser, "user", opts.UserMessage, opts.Media)
+		src := session.SourceUser
+		if opts.Channel == constants.VoiceChannel {
+			src = session.SourceVoice
+		}
+		al.sessions.Post(opts.SessionKey, src, "user", opts.UserMessage, opts.Media)
 	}
 
 	// 4. Signal processing started (for webchat processing indicator)
@@ -431,8 +435,11 @@ func (al *AgentLoop) runAgentLoop(ctx context.Context, opts processOptions) (str
 
 	// 7. Save the reply to the session and publish it. Empty replies and
 	// noise (HEARTBEAT_OK) are never stored or shown.
+	// A reply the message tool already delivered is not sent twice.
 	if opts.Deliver {
-		al.sessions.Deliver(al.bus, opts.Channel, opts.ChatID, session.SourceReply, finalContent, nil)
+		if !al.deliveredByMessageTool(finalContent) {
+			al.sessions.Deliver(al.bus, opts.SessionKey, opts.Channel, opts.ChatID, session.SourceReply, finalContent, nil)
+		}
 	} else {
 		al.sessions.Post(opts.SessionKey, session.SourceReply, "assistant", finalContent, nil)
 	}
@@ -583,14 +590,21 @@ func (al *AgentLoop) runLLMIteration(ctx context.Context, messages []providers.M
 
 // updateToolContexts tells the tools that post to the user where to post
 // and as what.
-func (al *AgentLoop) updateToolContexts(channel, chatID string, src session.Source) {
+func (al *AgentLoop) updateToolContexts(opts processOptions) {
+	src := turnSource(opts.SessionKey)
+	// Replies go to the conversation of the turn; heartbeat and cron turns
+	// run in their own sessions and post to the chat of their channel.
+	chatKey := opts.SessionKey
+	if src != session.SourceReply {
+		chatKey = opts.Channel + ":" + opts.ChatID
+	}
 	for _, name := range al.tools.List() {
 		tool, _ := al.tools.Get(name)
 		if st, ok := tool.(tools.SourcedTool); ok {
-			st.SetSource(src)
+			st.SetTurn(chatKey, src)
 		}
 		if ct, ok := tool.(tools.ContextualTool); ok {
-			ct.SetContext(channel, chatID)
+			ct.SetContext(opts.Channel, opts.ChatID)
 		}
 	}
 }

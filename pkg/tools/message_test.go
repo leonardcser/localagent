@@ -87,14 +87,14 @@ func TestMessageTool_Execute_NoContext(t *testing.T) {
 }
 
 func TestMessageTool_Name(t *testing.T) {
-	tool := NewMessageTool(bus.NewMessageBus(), nil)
+	tool := NewMessageTool(bus.NewMessageBus(), session.NewSessionManager(""))
 	if tool.Name() != "message" {
 		t.Errorf("Expected name 'message', got '%s'", tool.Name())
 	}
 }
 
 func TestMessageTool_Parameters(t *testing.T) {
-	tool := NewMessageTool(bus.NewMessageBus(), nil)
+	tool := NewMessageTool(bus.NewMessageBus(), session.NewSessionManager(""))
 	params := tool.Parameters()
 
 	typ, ok := params["type"].(string)
@@ -130,7 +130,7 @@ func TestMessageTool_Parameters(t *testing.T) {
 }
 
 func TestMessageTool_Delivered(t *testing.T) {
-	tool := NewMessageTool(bus.NewMessageBus(), nil)
+	tool := NewMessageTool(bus.NewMessageBus(), session.NewSessionManager(""))
 	tool.SetContext("voice", "default")
 	if tool.Delivered("Nothing is due today.") {
 		t.Fatal("nothing was sent yet")

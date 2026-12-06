@@ -20,13 +20,14 @@ const imageTimeout = 10 * time.Minute
 // the chat. Images are saved in the web chat media directory, where the chat
 // serves them from.
 type GenerateImageTool struct {
-	cfg      config.ImageConfig
-	mediaDir string
-	bus      *bus.MessageBus
-	sessions *session.SessionManager
-	channel  string
-	chatID   string
-	source   session.Source
+	cfg        config.ImageConfig
+	mediaDir   string
+	bus        *bus.MessageBus
+	sessions   *session.SessionManager
+	channel    string
+	chatID     string
+	sessionKey string
+	source     session.Source
 }
 
 func NewGenerateImageTool(cfg config.ImageConfig, mediaDir string, msgBus *bus.MessageBus, sessions *session.SessionManager) *GenerateImageTool {
@@ -65,8 +66,8 @@ func (t *GenerateImageTool) SetContext(channel, chatID string) {
 	t.channel, t.chatID = channel, chatID
 }
 
-func (t *GenerateImageTool) SetSource(src session.Source) {
-	t.source = src
+func (t *GenerateImageTool) SetTurn(sessionKey string, src session.Source) {
+	t.sessionKey, t.source = sessionKey, src
 }
 
 func (t *GenerateImageTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
@@ -125,7 +126,11 @@ func (t *GenerateImageTool) Execute(ctx context.Context, args map[string]any) *T
 	if t.channel == "" || t.chatID == "" {
 		return ErrorResult("no chat to show the image in")
 	}
-	t.sessions.Deliver(t.bus, t.channel, t.chatID, t.source, "", []string{path})
+	key := t.sessionKey
+	if key == "" {
+		key = t.channel + ":" + t.chatID
+	}
+	t.sessions.Deliver(t.bus, key, t.channel, t.chatID, t.source, "", []string{path})
 	return SilentResult(fmt.Sprintf("The image (%s, model %s) is now shown to the user in the chat. Do not describe how to view it.", filepath.Base(path), model))
 }
 

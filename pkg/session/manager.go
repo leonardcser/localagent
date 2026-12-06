@@ -115,6 +115,14 @@ type SessionManager struct {
 	sessions map[string]*Session
 	mu       sync.RWMutex
 	storage  string
+	onPost   func(key string, msg Message)
+}
+
+// OnPost registers fn to be called with every message Post keeps.
+func (sm *SessionManager) OnPost(fn func(key string, msg Message)) {
+	sm.mu.Lock()
+	sm.onPost = fn
+	sm.mu.Unlock()
 }
 
 func NewSessionManager(storage string) *SessionManager {
@@ -162,28 +170,34 @@ func (sm *SessionManager) AddFullMessage(sessionKey string, msg providers.Messag
 // carry nothing (see IsNoise) are dropped, and so is a proactive message that
 // repeats the previous visible one; ok is false then.
 func (sm *SessionManager) Post(sessionKey string, src Source, role, content string, media []string) (msg Message, ok bool) {
-	if src != SourceUser && len(media) == 0 {
+	if role == "assistant" && len(media) == 0 {
 		if IsNoise(content) || (src.Proactive() && isSilentMonologue(content)) {
 			return Message{}, false
 		}
 	}
 
 	sm.mu.Lock()
-	defer sm.mu.Unlock()
 	if src.Proactive() && len(media) == 0 {
 		if last, found := sm.lastVisible(sessionKey); found && last.Source.Proactive() &&
 			strings.TrimSpace(last.Msg.Content) == strings.TrimSpace(content) {
+			sm.mu.Unlock()
 			return Message{}, false
 		}
 	}
-	m := sm.add(sessionKey, providers.Message{Role: role, Content: content}, src, media)
-	return m.message(), true
+	msg = sm.add(sessionKey, providers.Message{Role: role, Content: content}, src, media).message()
+	onPost := sm.onPost
+	sm.mu.Unlock()
+
+	if onPost != nil {
+		onPost(sessionKey, msg)
+	}
+	return msg, true
 }
 
-// Deliver posts a message to the session of channel:chatID and, when it is
-// kept, publishes it to the channel.
-func (sm *SessionManager) Deliver(b *bus.MessageBus, channel, chatID string, src Source, content string, media []string) (Message, bool) {
-	msg, ok := sm.Post(channel+":"+chatID, src, "assistant", content, media)
+// Deliver posts an agent message to a session and, when it is kept,
+// publishes it to channel:chatID. System messages are marked as errors.
+func (sm *SessionManager) Deliver(b *bus.MessageBus, sessionKey, channel, chatID string, src Source, content string, media []string) (Message, bool) {
+	msg, ok := sm.Post(sessionKey, src, "assistant", content, media)
 	if ok {
 		b.PublishOutbound(bus.OutboundMessage{
 			Channel:   channel,
@@ -193,6 +207,7 @@ func (sm *SessionManager) Deliver(b *bus.MessageBus, channel, chatID string, src
 			ID:        msg.ID,
 			Source:    string(msg.Source),
 			Timestamp: msg.Ts,
+			Error:     src == SourceSystem,
 		})
 	}
 	return msg, ok

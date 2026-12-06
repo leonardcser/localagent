@@ -22,11 +22,12 @@ type ContextualTool interface {
 }
 
 // SourcedTool is an optional interface for tools that post messages to the
-// user. The agent tells them what kind of turn they run in (a reply, a
-// heartbeat, a cron job), which becomes the source of what they post.
+// user. The agent tells them the chat session to post to and what kind of
+// turn they run in (a reply, a heartbeat, a cron job), which becomes the
+// source of what they post.
 type SourcedTool interface {
 	Tool
-	SetSource(src session.Source)
+	SetTurn(sessionKey string, src session.Source)
 }
 
 // DomainDeclarer is an optional interface that tools can implement

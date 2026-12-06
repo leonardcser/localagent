@@ -356,10 +356,16 @@ func TestHistoryPagingAndDismiss(t *testing.T) {
 	sessions.Post(WebSessionKey, session.SourceUser, "user", "hi", nil)
 	sessions.Post(WebSessionKey, session.SourceReply, "assistant", "hello", nil)
 	for _, c := range []string{"HEARTBEAT_OK", "Pay the insurance", "Pay the insurance", ""} {
-		sessions.Deliver(e.bus, "web", "default", session.SourceHeartbeat, c, nil)
+		sessions.Deliver(e.bus, WebSessionKey, "web", "default", session.SourceHeartbeat, c, nil)
 	}
-	out, _ := e.bus.SubscribeOutbound(context.Background())
-	e.server.channel.Send(context.Background(), out)
+	if out, _ := e.bus.SubscribeOutbound(context.Background()); out.ID != 3 || out.Source != "heartbeat" {
+		t.Fatalf("outbound = %+v", out)
+	}
+	for _, want := range []string{"user", "reply"} {
+		if evt := <-client.events; evt.Source != want {
+			t.Fatalf("SSE event = %+v, want %s", evt, want)
+		}
+	}
 	evt := <-client.events
 	data, _ := json.Marshal(evt)
 	var wire map[string]any

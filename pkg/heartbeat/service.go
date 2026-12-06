@@ -504,7 +504,7 @@ func (hs *HeartbeatService) sendResponseTo(channel, chatID string, src session.S
 
 	// Persist to the target channel's session so the message survives
 	// page refresh and is included in follow-up conversation context.
-	if _, ok := sm.Deliver(msgBus, channel, chatID, src, response, nil); !ok {
+	if _, ok := sm.Deliver(msgBus, channel+":"+chatID, channel, chatID, src, response, nil); !ok {
 		hs.logInfo("Heartbeat result dropped (empty or repeated): %s", response)
 		return
 	}

@@ -140,8 +140,16 @@ func (ch *WebChatChannel) GetPushManager() *PushManager {
 	return nil
 }
 
+// SetSessionManager connects the chat to its session. Every message posted
+// to the web session (the user's from any device or call, replies, check-ins,
+// reminders) reaches the clients as a "message" event.
 func (ch *WebChatChannel) SetSessionManager(sm *session.SessionManager) {
 	ch.sessions = sm
+	sm.OnPost(func(key string, msg session.Message) {
+		if key == WebSessionKey {
+			ch.broadcast(OutgoingEvent{Type: "message", ChatMessage: chatMessage(msg)})
+		}
+	})
 }
 
 func (ch *WebChatChannel) SetTodoService(ts *todo.TodoService) {
@@ -169,16 +177,10 @@ func (ch *WebChatChannel) Stop(ctx context.Context) error {
 	return nil
 }
 
+// Send notifies about an agent message for the web chat. Clients already got
+// it when it was posted to the session; Send adds a push notification when no
+// client is looking.
 func (ch *WebChatChannel) Send(ctx context.Context, msg bus.OutboundMessage) error {
-	ch.broadcast(OutgoingEvent{Type: "message", ChatMessage: &ChatMessage{
-		ID:      msg.ID,
-		Ts:      msg.Timestamp,
-		Role:    "assistant",
-		Source:  msg.Source,
-		Content: msg.Content,
-		Media:   mediaNames(msg.Media),
-	}})
-
 	if pm := ch.GetPushManager(); pm != nil && !ch.hasActiveClient() {
 		body := msg.Content
 		if body == "" && len(msg.Media) > 0 {
@@ -198,16 +200,6 @@ func (ch *WebChatChannel) Send(ctx context.Context, msg bus.OutboundMessage) err
 // SetVoice enables voice calls on /api/voice.
 func (ch *WebChatChannel) SetVoice(v *voice.Channel) {
 	ch.voice = v
-}
-
-// Mirror shows a message from another channel of the web session (a voice
-// call) in the chat timeline.
-func (ch *WebChatChannel) Mirror(role, content string) {
-	if role == "assistant" {
-		ch.Send(context.Background(), bus.OutboundMessage{Content: content})
-		return
-	}
-	ch.broadcast(OutgoingEvent{Type: "message", ChatMessage: &ChatMessage{Ts: time.Now(), Role: role, Source: string(session.SourceUser), Content: content}})
 }
 
 func (ch *WebChatChannel) Emit(evt activity.Event) {
@@ -261,9 +253,7 @@ func (ch *WebChatChannel) BroadcastLinkEvent(evt todo.LinkEvent) {
 func (ch *WebChatChannel) Remind(taskID, title, when string) {
 	if ch.sessions != nil {
 		content := fmt.Sprintf("Reminder: **%s** is due %s.", title, when)
-		if msg, ok := ch.sessions.Post(WebSessionKey, session.SourceReminder, "assistant", content, nil); ok {
-			ch.broadcast(OutgoingEvent{Type: "message", ChatMessage: chatMessage(msg)})
-		}
+		ch.sessions.Post(WebSessionKey, session.SourceReminder, "assistant", content, nil)
 	}
 	if pm := ch.GetPushManager(); pm != nil {
 		pm.SendPush(PushMessage{
