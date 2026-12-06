@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -63,22 +64,18 @@ func (p *HTTPProvider) Chat(ctx context.Context, messages []Message, tools []Too
 		return nil, fmt.Errorf("API base not configured")
 	}
 
-	requestBody := map[string]any{
-		"model":    model,
-		"messages": messages,
+	// options are extra request fields (max_tokens, temperature,
+	// chat_template_kwargs, ...).
+	requestBody := maps.Clone(options)
+	if requestBody == nil {
+		requestBody = map[string]any{}
 	}
+	requestBody["model"] = model
+	requestBody["messages"] = messages
 
 	if len(tools) > 0 {
 		requestBody["tools"] = tools
 		requestBody["tool_choice"] = "auto"
-	}
-
-	if maxTokens, ok := options["max_tokens"].(int); ok {
-		requestBody["max_tokens"] = maxTokens
-	}
-
-	if temperature, ok := options["temperature"].(float64); ok {
-		requestBody["temperature"] = temperature
 	}
 
 	jsonData, err := json.Marshal(requestBody)
