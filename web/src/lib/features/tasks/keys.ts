@@ -42,9 +42,12 @@ function typing(e: KeyboardEvent): boolean {
 
 /** Ignore keys while a menu, popover or dialog has focus. */
 function inOverlay(e: KeyboardEvent): boolean {
-  const el = e.target as HTMLElement | null;
-  return !!el?.closest(
-    "[role=menu],[role=dialog],[data-popover-content],[data-dialog-content]",
+  const el = e.target;
+  return (
+    el instanceof Element &&
+    !!el.closest(
+      "[role=menu],[role=dialog],[data-popover-content],[data-dialog-content]",
+    )
   );
 }
 
