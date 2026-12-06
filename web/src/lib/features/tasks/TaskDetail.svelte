@@ -2,6 +2,7 @@
 import Bell from "@lucide/svelte/icons/bell";
 import CalendarIcon from "@lucide/svelte/icons/calendar";
 import CircleDot from "@lucide/svelte/icons/circle-dot";
+import Clock from "@lucide/svelte/icons/clock";
 import CornerLeftUp from "@lucide/svelte/icons/corner-left-up";
 import Ellipsis from "@lucide/svelte/icons/ellipsis";
 import ExternalLink from "@lucide/svelte/icons/external-link";
@@ -11,7 +12,7 @@ import Repeat from "@lucide/svelte/icons/repeat";
 import TagIcon from "@lucide/svelte/icons/tag";
 import X from "@lucide/svelte/icons/x";
 import type { Task, TaskPatch } from "#lib/api/types.ts";
-import { dueLabel, dueState } from "#lib/domain/dates.ts";
+import { dueDay, dueLabel, dueState, dueTime } from "#lib/domain/dates.ts";
 import { linkHost } from "#lib/domain/quickAdd.ts";
 import { shortRecurrence } from "#lib/domain/recurrence.ts";
 import { describeReminders } from "#lib/domain/reminders.ts";
@@ -26,7 +27,13 @@ import Popover from "#lib/ui/Popover.svelte";
 import Textarea from "#lib/ui/Textarea.svelte";
 import Toolbar from "#lib/ui/Toolbar.svelte";
 import type { IconComponent } from "#lib/ui/types.ts";
-import { setDue, statusLabels, toggleDone, toggleTag } from "./actions.ts";
+import {
+  setDue,
+  setTime,
+  statusLabels,
+  toggleDone,
+  toggleTag,
+} from "./actions.ts";
 import DatePicker from "./DatePicker.svelte";
 import RecurrencePicker from "./RecurrencePicker.svelte";
 import ReminderPicker from "./ReminderPicker.svelte";
@@ -47,9 +54,11 @@ let done = $derived(task.status === "done");
 let title = $state("");
 let notes = $state("");
 let url = $state("");
+let time = $state("");
 let menuOpen = $state(false);
-let open = $state<Record<Picker | "status", boolean>>({
+let open = $state<Record<Picker | "status" | "time", boolean>>({
   date: false,
+  time: false,
   tags: false,
   repeat: false,
   reminder: false,
@@ -63,6 +72,7 @@ $effect.pre(() => {
   if (editing !== "title") title = task.title;
   if (editing !== "notes") notes = task.description ?? "";
   url = task.url ?? "";
+  time = task.due ? (dueTime(task.due) ?? "") : "";
 });
 
 // A shortcut or a swipe asked for a picker.
@@ -94,6 +104,12 @@ function commitUrl() {
   open.link = false;
 }
 
+function commitTime(value: string | null) {
+  open.time = false;
+  if ((value ?? "") !== (task.due ? (dueTime(task.due) ?? "") : ""))
+    void setTime(task.id, value);
+}
+
 function created(ms: number): string {
   return new Date(ms).toLocaleDateString("en-GB", {
     day: "numeric",
@@ -103,7 +119,7 @@ function created(ms: number): string {
 }
 </script>
 
-{#snippet chip(key: Picker | "status", icon: IconComponent, label: string, set: boolean, content: import("svelte").Snippet, tone?: string)}
+{#snippet chip(key: Picker | "status" | "time", icon: IconComponent, label: string, set: boolean, content: import("svelte").Snippet, tone?: string)}
   <Popover bind:open={open[key]} class="p-1.5">
     {#snippet trigger({ props })}
       <Button
@@ -128,6 +144,22 @@ function created(ms: number): string {
       open.date = false;
     }}
   />
+{/snippet}
+{#snippet timeContent()}
+  <form
+    class="flex w-56 items-center gap-1"
+    onsubmit={(e) => {
+      e.preventDefault();
+      commitTime(time || null);
+    }}
+  >
+    <!-- svelte-ignore a11y_autofocus -->
+    <Input bind:value={time} size="sm" type="time" step={900} aria-label="Time" class="flex-1" autofocus />
+    {#if task.due && dueTime(task.due)}
+      <IconButton size="sm" icon={X} label="Remove time" onclick={() => commitTime(null)} />
+    {/if}
+    <Button type="submit" size="sm">Save</Button>
+  </form>
 {/snippet}
 {#snippet reminderContent()}
   <ReminderPicker due={task.due ?? ""} value={task.reminders} onchange={(r) => save({ reminders: r })} />
@@ -249,12 +281,13 @@ function created(ms: number): string {
       {@render chip(
         "date",
         CalendarIcon,
-        task.due ? dueLabel(task.due, tasks.today) : "Date",
+        task.due ? dueLabel(dueDay(task.due), tasks.today) : "Date",
         !!task.due,
         dateContent,
         task.due && !done ? { overdue: "text-danger", today: "text-accent", future: "" }[dueState(task.due, tasks.today)] : undefined,
       )}
       {#if task.due}
+        {@render chip("time", Clock, dueTime(task.due) ?? "Time", !!dueTime(task.due), timeContent)}
         {@render chip("reminder", Bell, describeReminders(task.reminders) || "Remind", !!task.reminders?.length, reminderContent)}
       {/if}
       {@render chip("repeat", Repeat, task.recurrence ? shortRecurrence(task.recurrence) : "Repeat", !!task.recurrence, repeatContent)}

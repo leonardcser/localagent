@@ -1,6 +1,11 @@
-import type { Block } from "#lib/api/types.ts";
-import type { CalendarView } from "#lib/domain/calendar.ts";
-import { localDay } from "#lib/domain/dates.ts";
+import { goto } from "$app/navigation";
+import type { Block, Task } from "#lib/api/types.ts";
+import {
+  atMinutes,
+  type CalendarView,
+  parseMinutes,
+} from "#lib/domain/calendar.ts";
+import { dueDay, dueTime, localDay } from "#lib/domain/dates.ts";
 import { taskUi } from "#lib/features/tasks/taskUi.svelte.ts";
 import { blocks } from "#lib/stores/blocks.svelte.ts";
 import { toasts } from "#lib/ui/toast.svelte.ts";
@@ -86,4 +91,29 @@ export async function removeBlock(b: Block) {
         }),
     },
   });
+}
+
+/**
+ * Plans an hour for a task: at its due time, else at the next quarter hour
+ * today (or 09:00 on a future due day), then shows the block in the calendar
+ * so it can be moved or resized.
+ */
+export async function addBlockFor(task: Task) {
+  const today = localDay();
+  const dueOn = task.due ? dueDay(task.due) : "";
+  const day = dueOn > today ? dueOn : today;
+  const time = task.due && dueOn >= today ? dueTime(task.due) : undefined;
+  const timed = time ? parseMinutes(time) : null;
+  const now = new Date();
+  const next = Math.ceil((now.getHours() * 60 + now.getMinutes()) / 15) * 15;
+  const minutes = timed ?? (day === today ? Math.min(next, 23 * 60) : 9 * 60);
+  const block = await blocks.add({
+    taskId: task.id,
+    startAtMs: atMinutes(day, minutes),
+    endAtMs: atMinutes(day, minutes + 60),
+  });
+  if (!block) return;
+  calendar.anchor = day;
+  await goto("/calendar");
+  calendar.select("block", block.id);
 }

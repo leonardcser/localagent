@@ -2,7 +2,7 @@
 // keyboard shortcuts. Each takes the ids it applies to.
 
 import type { Task } from "#lib/api/types.ts";
-import { withDay } from "#lib/domain/dates.ts";
+import { dueDay, withDay } from "#lib/domain/dates.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 
 const pick = (ids: string[]) =>
@@ -31,6 +31,15 @@ export function setDue(ids: string[], day: string | null) {
   if (list.length === 1)
     return tasks.update(ids, { due: withDay(list[0].due, day) });
   return tasks.update(ids, { due: day });
+}
+
+/** Sets the time of day ("09:30") on a dated task; null keeps only the day. */
+export function setTime(id: string, time: string | null) {
+  const due = tasks.byId.get(id)?.due;
+  if (!due) return;
+  return tasks.update(id, {
+    due: time ? `${dueDay(due)}T${time}` : dueDay(due),
+  });
 }
 
 /** Adds the tag to every task, or removes it when all have it. */

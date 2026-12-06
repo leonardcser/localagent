@@ -1,5 +1,6 @@
 <script lang="ts">
 import CalendarIcon from "@lucide/svelte/icons/calendar";
+import CalendarClock from "@lucide/svelte/icons/calendar-clock";
 import CalendarX from "@lucide/svelte/icons/calendar-x";
 import Check from "@lucide/svelte/icons/check";
 import CircleDashed from "@lucide/svelte/icons/circle-dashed";
@@ -24,6 +25,7 @@ import {
   toggleDone,
   toggleFlag,
 } from "./actions.ts";
+import { addBlockFor } from "#lib/features/calendar/calendar.svelte.ts";
 import { taskUi } from "./taskUi.svelte.ts";
 
 let {
@@ -88,6 +90,9 @@ let shortcuts = $derived(dateShortcuts(tasks.today).slice(1));
 </MenuSub>
 {#if list.some((t) => t.due)}
   <MenuItem icon={CalendarX} label="Remove date" onSelect={() => setDue(ids, null)} />
+{/if}
+{#if !many && !allDone}
+  <MenuItem icon={CalendarClock} label="Add time block" onSelect={() => addBlockFor(task)} />
 {/if}
 <MenuSeparator />
 <MenuItem
