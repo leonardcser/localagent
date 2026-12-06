@@ -34,16 +34,19 @@ function active(href: string, pathname: string): boolean {
         on ? "text-accent" : "text-fg-subtle",
       )}
     >
-      <item.icon class="size-6" strokeWidth={on ? 2 : 1.75} />
+      <span class="relative">
+        <item.icon class="size-6" strokeWidth={on ? 2 : 1.75} />
+        <!-- Badges sit beside the icon's top-right corner, never over its strokes. -->
+        {#if item.id === "agent" && chat.unread > 0}
+          <span class="absolute -top-0.5 -right-1.5 size-2 rounded-full bg-accent"></span>
+        {:else if item.id === "today" && tasks.counts.today > 0}
+          <span
+            class="absolute -top-1.5 left-[calc(100%+1px)] h-4 min-w-4 rounded-full bg-fill-strong px-1 text-center text-[0.625rem] leading-4 font-semibold text-fg-muted tabular-nums"
+            >{tasks.counts.today}</span
+          >
+        {/if}
+      </span>
       {item.label}
-      {#if item.id === "agent" && chat.unread > 0}
-        <span class="absolute top-1.5 left-[calc(50%+8px)] size-2 rounded-full bg-accent"></span>
-      {:else if item.id === "today" && tasks.counts.today > 0}
-        <span
-          class="absolute top-1 left-[calc(50%+7px)] min-w-4 rounded-full bg-fill-strong px-1 text-center text-[0.625rem] leading-4 text-fg-muted tabular-nums"
-          >{tasks.counts.today}</span
-        >
-      {/if}
     </a>
   {/each}
 </nav>

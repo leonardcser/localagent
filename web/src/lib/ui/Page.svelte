@@ -31,19 +31,14 @@ let {
   children: Snippet;
 } = $props();
 
-let scrolled = $state(false);
-
 const widths = { list: "max-w-180", prose: "max-w-190", full: "" };
 </script>
 
 <!-- Every route renders inside a Page: one header pattern, one scroll area. -->
 <div class="flex h-full min-h-0 flex-col">
-  <header
-    class={cn(
-      "shrink-0 border-b transition-colors",
-      scrolled ? "border-border" : "border-transparent",
-    )}
-  >
+  <!-- One rule for every page: a hairline under the header, so it lines up
+       with the task detail header and the sidebar edge. -->
+  <header class="shrink-0 border-b border-border">
     <div class={cn("mx-auto flex h-13 items-center gap-2 px-gutter touch:h-14", widths[width])}>
       {#if leading}{@render leading()}{/if}
       <h1 class="min-w-0 truncate text-lg font-semibold">{title}</h1>
@@ -54,10 +49,7 @@ const widths = { list: "max-w-180", prose: "max-w-190", full: "" };
   <div
     bind:this={scrollEl}
     class="min-h-0 flex-1 overflow-y-auto overscroll-contain"
-    onscroll={(e) => {
-      scrolled = (e.currentTarget as HTMLElement).scrollTop > 0;
-      onscroll?.(e);
-    }}
+    {onscroll}
   >
     <div class={cn("mx-auto flex min-h-full w-full flex-col pb-6", widths[width], className)}>
       {@render children()}
