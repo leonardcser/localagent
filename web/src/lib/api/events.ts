@@ -1,11 +1,16 @@
-import type { ActivityEvent, Task } from "./types.ts";
+import type { ActivityEvent, Block, Task } from "./types.ts";
 
 /** Everything the gateway pushes over /api/events. */
 export type LiveEvent =
   | { type: "status"; processing: boolean; client_id?: string }
   | { type: "message"; role: "assistant"; content: string }
   | { type: "activity"; event: ActivityEvent }
-  | { type: "task"; action: "created" | "updated" | "deleted"; task: Task };
+  | { type: "task"; action: "created" | "updated" | "deleted"; task: Task }
+  | {
+      type: "block";
+      action: "created" | "updated" | "deleted";
+      block: Block;
+    };
 
 export interface EventHandlers {
   onEvent: (event: LiveEvent) => void;

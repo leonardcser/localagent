@@ -1,5 +1,6 @@
 import Archive from "@lucide/svelte/icons/archive";
 import CalendarDays from "@lucide/svelte/icons/calendar-days";
+import CalendarRange from "@lucide/svelte/icons/calendar-range";
 import Inbox from "@lucide/svelte/icons/inbox";
 import Layers from "@lucide/svelte/icons/layers";
 import MessageCircle from "@lucide/svelte/icons/message-circle";
@@ -32,6 +33,13 @@ export const taskLists: NavItem[] = [
     href: "/upcoming",
     icon: CalendarDays,
     key: "u",
+  },
+  {
+    id: "calendar",
+    label: "Calendar",
+    href: "/calendar",
+    icon: CalendarRange,
+    key: "c",
   },
   { id: "inbox", label: "Inbox", href: "/inbox", icon: Inbox, key: "i" },
   { id: "anytime", label: "Anytime", href: "/anytime", icon: Layers, key: "y" },

@@ -11,6 +11,8 @@ const symbols: Record<string, string> = {
   backspace: "⌫",
   up: "↑",
   down: "↓",
+  left: "←",
+  right: "→",
 };
 
 /** "mod+k" -> ["⌘", "K"]; "g t" (a sequence) -> ["G", "T"]. */

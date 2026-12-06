@@ -17,6 +17,20 @@ export interface Task {
   doneAtMs?: number;
 }
 
+/** A span of time set aside for a task. */
+export interface Block {
+  id: string;
+  taskId: string;
+  startAtMs: number;
+  endAtMs: number;
+  note?: string;
+  createdAtMs: number;
+}
+
+export type BlockPatch = Partial<
+  Pick<Block, "taskId" | "startAtMs" | "endAtMs" | "note">
+>;
+
 /** Fields to change; `null` clears a field on the server. */
 export type TaskPatch = {
   [K in keyof Task]?: Task[K] | null;

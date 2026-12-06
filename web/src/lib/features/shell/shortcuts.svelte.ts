@@ -30,6 +30,18 @@ export const shortcutGroups: { title: string; items: [string, string][] }[] = [
       ["esc", "Close or clear selection"],
     ],
   },
+  {
+    title: "Calendar",
+    items: [
+      ["d", "Day view"],
+      ["w", "Week view"],
+      ["m", "Month view"],
+      ["t", "Go to today"],
+      ["left", "Previous period"],
+      ["right", "Next period"],
+      ["backspace", "Delete the selected block"],
+    ],
+  },
 ];
 
 class Shortcuts {
