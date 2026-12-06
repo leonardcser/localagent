@@ -4,7 +4,7 @@ import Circle from "@lucide/svelte/icons/circle";
 import CircleCheck from "@lucide/svelte/icons/circle-check";
 import CircleDot from "@lucide/svelte/icons/circle-dot";
 import Hash from "@lucide/svelte/icons/hash";
-import Headphones from "@lucide/svelte/icons/headphones";
+import Phone from "@lucide/svelte/icons/phone";
 import LinkIcon from "@lucide/svelte/icons/link";
 import MessageSquarePlus from "@lucide/svelte/icons/message-square-plus";
 import Plus from "@lucide/svelte/icons/plus";
@@ -87,10 +87,10 @@ let actions = $derived.by((): Entry[] => {
     },
     {
       id: "voice",
-      icon: Headphones,
-      label: "Start voice mode",
+      icon: Phone,
+      label: "Start a voice call",
       run: () => voice.start(),
-      keywords: ["talk", "speak"],
+      keywords: ["talk", "speak", "voice", "call"],
     },
     {
       id: "theme",

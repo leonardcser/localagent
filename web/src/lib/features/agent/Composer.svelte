@@ -1,22 +1,19 @@
 <script lang="ts">
 import ArrowUp from "@lucide/svelte/icons/arrow-up";
 import FileText from "@lucide/svelte/icons/file-text";
-import Headphones from "@lucide/svelte/icons/headphones";
 import Mic from "@lucide/svelte/icons/mic";
-import Paperclip from "@lucide/svelte/icons/paperclip";
+import Phone from "@lucide/svelte/icons/phone";
 import Plus from "@lucide/svelte/icons/plus";
 import Square from "@lucide/svelte/icons/square";
 import X from "@lucide/svelte/icons/x";
 import { chat } from "#lib/stores/chat.svelte.ts";
 import { dictation } from "#lib/stores/dictation.svelte.ts";
 import IconButton from "#lib/ui/IconButton.svelte";
-import Menu from "#lib/ui/Menu.svelte";
-import MenuItem from "#lib/ui/MenuItem.svelte";
 import Spinner from "#lib/ui/Spinner.svelte";
 import Textarea from "#lib/ui/Textarea.svelte";
 import AudioWaveform from "./AudioWaveform.svelte";
 
-/** Starts voice mode. The composer only offers the entry point. */
+/** Starts a voice call. The composer only offers the entry point. */
 let { onVoice }: { onVoice?: () => void } = $props();
 
 let textarea = $state<HTMLTextAreaElement>();
@@ -71,15 +68,7 @@ function onpaste(e: ClipboardEvent) {
   <div
     class="flex items-end gap-1 rounded-xl border border-border-strong bg-raised p-1 shadow-[0_1px_2px_oklch(0_0_0/0.06)] transition-[border-color,box-shadow] focus-within:border-accent/50 focus-within:shadow-[0_0_0_3px_var(--color-selected)]"
   >
-    <Menu align="start">
-      {#snippet trigger({ props })}
-        <IconButton {...props} icon={Plus} label="Add" />
-      {/snippet}
-      <MenuItem icon={Paperclip} label="Attach files" onSelect={() => fileInput?.click()} />
-      {#if onVoice}
-        <MenuItem icon={Headphones} label="Voice mode" onSelect={onVoice} />
-      {/if}
-    </Menu>
+    <IconButton icon={Plus} label="Attach files" onclick={() => fileInput?.click()} />
 
     {#if dictation.state === "idle"}
       <Textarea
@@ -113,6 +102,9 @@ function onpaste(e: ClipboardEvent) {
         disabled={dictation.state === "transcribing"}
         onclick={() => dictation.start()}
       />
+      {#if onVoice}
+        <IconButton icon={Phone} label="Start a voice call" disabled={dictation.state === "transcribing"} onclick={onVoice} />
+      {/if}
     {/if}
   </div>
   <input
