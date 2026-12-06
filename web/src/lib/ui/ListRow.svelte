@@ -7,6 +7,7 @@ let {
   selected = false,
   muted = false,
   href,
+  external = false,
   onclick,
   oncontextmenu,
   leading,
@@ -21,6 +22,8 @@ let {
   /** Completed or inactive rows: title in secondary color. */
   muted?: boolean;
   href?: string;
+  /** Open `href` in a new tab, without referrer. */
+  external?: boolean;
   onclick?: (e: MouseEvent) => void;
   oncontextmenu?: (e: MouseEvent) => void;
   /** Checkbox or icon, vertically centered on the first line. */
@@ -35,10 +38,13 @@ let {
   children: Snippet;
 } = $props();
 
+const passThrough =
+  "pointer-events-none relative z-10 [&_:is(a,button,input,[role=checkbox])]:pointer-events-auto";
+
 let classes = $derived(
   cn(
     "group relative flex min-h-row w-full items-center gap-3 rounded-md px-2 py-1 text-left",
-    "focus-inset has-[button.row-main:focus-visible]:outline-2 has-[button.row-main:focus-visible]:-outline-offset-2 has-[button.row-main:focus-visible]:outline-accent",
+    "focus-inset has-[.row-main:focus-visible]:outline-2 has-[.row-main:focus-visible]:-outline-offset-2 has-[.row-main:focus-visible]:outline-accent",
     selected ? "bg-selected" : "hover:bg-hover",
     className,
   ),
@@ -54,17 +60,32 @@ let classes = $derived(
   {/if}
 {/snippet}
 
+<!-- Side content lets clicks through to the row, except its own controls. -->
 {#snippet content(main: Snippet)}
-  {#if leading}<span class="relative z-10 flex shrink-0 items-center">{@render leading()}</span>{/if}
+  {#if leading}<span class={cn("flex shrink-0 items-center", passThrough)}>{@render leading()}</span>{/if}
   <span class={cn("flex min-w-0 flex-1 flex-col", metaInline && "md:flex-row md:items-center md:gap-2")}>{@render main()}</span>
   {#if trailing}
-    <span class="relative z-10 flex shrink-0 items-center gap-2 text-sm text-fg-subtle">{@render trailing()}</span>
+    <span class={cn("flex shrink-0 items-center gap-2 text-sm text-fg-subtle", passThrough)}>{@render trailing()}</span>
   {/if}
 {/snippet}
 
-<!-- Clickable rows put the click target on the title button and stretch it over
-     the row, so leading checkboxes and trailing buttons stay separate controls. -->
-{#snippet clickable()}
+<!-- Clickable rows put the click target (a link or a button) on the title and
+     stretch it over the row, so leading checkboxes and trailing buttons stay
+     separate controls instead of nesting inside it. -->
+{#snippet link()}
+  <a
+    {href}
+    class={cn("row-main min-w-0 outline-none after:absolute after:inset-0 after:content-['']", metaInline && "md:flex md:items-center md:gap-2")}
+    aria-current={selected ? "true" : undefined}
+    target={external ? "_blank" : undefined}
+    rel={external ? "noopener noreferrer" : undefined}
+    {onclick}
+  >
+    {@render body()}
+  </a>
+{/snippet}
+
+{#snippet button()}
   <button
     type="button"
     class={cn("row-main min-w-0 text-left outline-none after:absolute after:inset-0 after:content-['']", metaInline && "md:flex md:items-center md:gap-2")}
@@ -75,14 +96,6 @@ let classes = $derived(
   </button>
 {/snippet}
 
-{#if href}
-  <div role="listitem" {...rest}>
-    <a {href} class={classes} aria-current={selected ? "true" : undefined} {oncontextmenu}>
-      {@render content(body)}
-    </a>
-  </div>
-{:else if onclick}
-  <div role="listitem" {...rest} class={classes} {oncontextmenu}>{@render content(clickable)}</div>
-{:else}
-  <div role="listitem" {...rest} class={classes} {oncontextmenu}>{@render content(body)}</div>
-{/if}
+<div role="listitem" {...rest} class={classes} {oncontextmenu}>
+  {@render content(href ? link : onclick ? button : body)}
+</div>

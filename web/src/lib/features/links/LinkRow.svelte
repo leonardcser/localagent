@@ -1,0 +1,94 @@
+<script lang="ts">
+import Copy from "@lucide/svelte/icons/copy";
+import Ellipsis from "@lucide/svelte/icons/ellipsis";
+import ExternalLink from "@lucide/svelte/icons/external-link";
+import Pencil from "@lucide/svelte/icons/pencil";
+import Trash from "@lucide/svelte/icons/trash-2";
+import type { Link } from "#lib/api/types.ts";
+import { dueLabel, localDay } from "#lib/domain/dates.ts";
+import { hostname, linkTitle } from "#lib/domain/links.ts";
+import ContextMenu from "#lib/ui/ContextMenu.svelte";
+import IconButton from "#lib/ui/IconButton.svelte";
+import ListRow from "#lib/ui/ListRow.svelte";
+import Menu from "#lib/ui/Menu.svelte";
+import MenuItem from "#lib/ui/MenuItem.svelte";
+import MenuSeparator from "#lib/ui/MenuSeparator.svelte";
+import Tag from "#lib/ui/Tag.svelte";
+import { toasts } from "#lib/ui/toast.svelte.ts";
+
+let {
+  link,
+  selected = false,
+  today,
+  onedit,
+  ondelete,
+  onopen,
+  onselect,
+}: {
+  link: Link;
+  selected?: boolean;
+  today: string;
+  onedit: () => void;
+  ondelete: () => void;
+  /** Opens the page from a menu or the keyboard. */
+  onopen: () => void;
+  /** The row was clicked (the link itself opens natively). */
+  onselect: () => void;
+} = $props();
+
+let host = $derived(hostname(link.url));
+let saved = $derived(dueLabel(localDay(new Date(link.createdAtMs)), today));
+let menuOpen = $state(false);
+
+async function copy() {
+  try {
+    await navigator.clipboard.writeText(link.url);
+    toasts.show("Link copied");
+  } catch {
+    toasts.error("Couldn't copy the link");
+  }
+}
+</script>
+
+{#snippet items()}
+  <MenuItem icon={ExternalLink} label="Open" shortcut="enter" onSelect={onopen} />
+  <MenuItem icon={Copy} label="Copy link" onSelect={copy} />
+  <MenuItem icon={Pencil} label="Edit" shortcut="e" onSelect={onedit} />
+  <MenuSeparator />
+  <MenuItem icon={Trash} label="Delete" shortcut="backspace" danger onSelect={ondelete} />
+{/snippet}
+
+<ContextMenu menu={items}>
+  <ListRow href={link.url} external {selected} onclick={onselect}>
+    {#snippet leading()}
+      <span
+        aria-hidden="true"
+        class="flex size-5 items-center justify-center rounded-xs bg-fill text-xs font-semibold text-fg-muted uppercase touch:size-6"
+        >{host.charAt(0)}</span
+      >
+    {/snippet}
+    {linkTitle(link)}
+    {#snippet meta()}
+      <span class="shrink-0">{host}</span>
+      {#if link.description}<span class="min-w-0 truncate max-md:hidden">{link.description}</span>{/if}
+      {#each link.tags ?? [] as tag (tag)}<Tag {tag} />{/each}
+    {/snippet}
+    {#snippet trailing()}
+      <span class="tabular-nums">{saved}</span>
+      <Menu bind:open={menuOpen}>
+        {#snippet trigger({ props })}
+          <IconButton
+            {...props}
+            icon={Ellipsis}
+            label="Link actions"
+            size="sm"
+            class={menuOpen
+              ? ""
+              : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 touch:opacity-100"}
+          />
+        {/snippet}
+        {@render items()}
+      </Menu>
+    {/snippet}
+  </ListRow>
+</ContextMenu>

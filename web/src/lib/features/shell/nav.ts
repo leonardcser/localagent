@@ -1,8 +1,10 @@
 import Archive from "@lucide/svelte/icons/archive";
 import CalendarDays from "@lucide/svelte/icons/calendar-days";
 import CalendarRange from "@lucide/svelte/icons/calendar-range";
+import Image from "@lucide/svelte/icons/image";
 import Inbox from "@lucide/svelte/icons/inbox";
 import Layers from "@lucide/svelte/icons/layers";
+import Link from "@lucide/svelte/icons/link";
 import MessageCircle from "@lucide/svelte/icons/message-circle";
 import Settings from "@lucide/svelte/icons/settings";
 import Star from "@lucide/svelte/icons/star";
@@ -52,6 +54,11 @@ export const taskLists: NavItem[] = [
   },
 ];
 
+export const libraryItems: NavItem[] = [
+  { id: "links", label: "Links", href: "/links", icon: Link, key: "k" },
+  { id: "images", label: "Images", href: "/images", icon: Image, key: "m" },
+];
+
 export const settingsItem: NavItem = {
   id: "settings",
   label: "Settings",
@@ -60,7 +67,7 @@ export const settingsItem: NavItem = {
   key: ",",
 };
 
-export const allNav = [agentItem, ...taskLists, settingsItem];
+export const allNav = [agentItem, ...taskLists, ...libraryItems, settingsItem];
 
 export function isActive(href: string, pathname: string): boolean {
   if (href === "/") return pathname === "/";
