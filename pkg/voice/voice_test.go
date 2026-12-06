@@ -500,6 +500,30 @@ func TestBrowserHangupReleasesCall(t *testing.T) {
 	next.expect("ready", isType("ready"))
 }
 
+func TestResultAfterHangupOnlyMirrors(t *testing.T) {
+	f := newFakeDuplex(t)
+	h := newHarness(t, &PersonaPlex{URL: f.url()}, nil)
+	b := h.dial(t)
+	b.expect("ready", isType("ready"))
+	b.speak()
+	consumeInbound(t, h.bus)
+	b.ws.Close()
+	<-b.closed
+	<-h.mirror // the user turn
+	time.Sleep(200 * time.Millisecond)
+	h.ch.Send(context.Background(), bus.OutboundMessage{Content: "Two tasks."})
+	if got := <-h.mirror; got != "assistant: Two tasks." {
+		t.Fatalf("mirror = %q", got)
+	}
+	// The next call starts with no turn in flight.
+	h.ch.mu.Lock()
+	inFlight := !h.ch.inFlight.IsZero()
+	h.ch.mu.Unlock()
+	if inFlight {
+		t.Fatal("turn still in flight after its result arrived")
+	}
+}
+
 func TestStopEndsCall(t *testing.T) {
 	f := newFakeDuplex(t)
 	h := newHarness(t, &PersonaPlex{URL: f.url()}, nil)
