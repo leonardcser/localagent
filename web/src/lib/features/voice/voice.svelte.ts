@@ -210,22 +210,28 @@ class Voice {
     }
   }
 
-  /** Assistant captions arrive as token deltas; user captions whole. */
+  /**
+   * Assistant captions arrive as token deltas, user captions whole once
+   * transcribed. A user caption lands after the assistant may already have
+   * started answering, so it goes before that open assistant caption.
+   */
   private caption(role: Caption["role"], text: string, inject: boolean) {
     const last = this.captions.at(-1);
-    if (role === "assistant" && last?.role === "assistant" && !last.done) {
-      last.text += text;
-      last.inject ||= inject;
+    const open = last?.role === "assistant" && !last.done ? last : undefined;
+    if (role === "assistant" && open?.inject === inject) {
+      open.text += text;
       return;
     }
-    if (role === "user") this.endCaption("assistant");
-    this.captions.push({
+    if (role === "assistant" && open) open.done = true;
+    const caption = {
       id: ++this.nextId,
       role,
       text: text.trimStart(),
       inject,
       done: role === "user",
-    });
+    };
+    if (role === "user" && open) this.captions.splice(-1, 0, caption);
+    else this.captions.push(caption);
     if (this.captions.length > MAX_CAPTIONS) this.captions.shift();
   }
 
