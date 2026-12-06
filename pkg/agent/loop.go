@@ -107,6 +107,10 @@ func createToolRegistry(workspace string, cfg *config.Config, msgBus *bus.Messag
 
 	registry.Register(tools.NewMessageTool(msgBus, sessions))
 
+	if cfg.Tools.Image.URL != "" {
+		registry.Register(tools.NewGenerateImageTool(cfg.Tools.Image, config.MediaDir(cfg.DataDir()), msgBus, sessions))
+	}
+
 	if cfg.Tools.PDF.URL != "" {
 		registry.Register(tools.NewPDFToTextTool(workspace, cfg.Tools.PDF.URL, cfg.Tools.PDF.ResolveAPIKey()))
 	}

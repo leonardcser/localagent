@@ -3,7 +3,6 @@ package webchat
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	"localagent/pkg/config"
+	"localagent/pkg/imagegen"
 	"localagent/pkg/logger"
 	"localagent/pkg/utils"
 
@@ -219,33 +219,15 @@ func (s *ImageJobStore) process(id string, cfg config.ImageConfig) {
 	ctx, cancel := context.WithTimeout(s.ctx, imageJobTimeout)
 	defer cancel()
 
-	resp, err := s.request(ctx, job, cfg)
+	gen, err := s.request(ctx, job, cfg)
 	if err != nil {
-		s.fail(id, "request failed: %v", err)
+		s.fail(id, "%v", err)
 		return
 	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		s.fail(id, "image service returned %d: %s", resp.StatusCode, body)
+	images, err := gen.Decode()
+	if err != nil {
+		s.fail(id, "%v", err)
 		return
-	}
-
-	var gen remoteGenerateResponse
-	if err := json.NewDecoder(resp.Body).Decode(&gen); err != nil {
-		s.fail(id, "invalid response: %v", err)
-		return
-	}
-
-	var images [][]byte
-	for _, b64 := range gen.Images {
-		data, err := base64.StdEncoding.DecodeString(b64)
-		if err != nil {
-			logger.Warn("image decode error for job %s: %v", id, err)
-			continue
-		}
-		images = append(images, data)
 	}
 
 	s.update(id, func(j *ImageJob) {
@@ -264,9 +246,9 @@ func (s *ImageJobStore) process(id string, cfg config.ImageConfig) {
 	})
 }
 
-func (s *ImageJobStore) request(ctx context.Context, job ImageJob, cfg config.ImageConfig) (*http.Response, error) {
+func (s *ImageJobStore) request(ctx context.Context, job ImageJob, cfg config.ImageConfig) (imagegen.Response, error) {
 	if job.Type == "generate" {
-		body, err := json.Marshal(remoteGenerateRequest{
+		return imagegen.Generate(ctx, cfg, imagegen.GenerateRequest{
 			Model:          job.Model,
 			Prompt:         job.Prompt,
 			NegativePrompt: job.NegativePrompt,
@@ -277,10 +259,6 @@ func (s *ImageJobStore) request(ctx context.Context, job ImageJob, cfg config.Im
 			GuidanceScale:  job.GuidanceScale,
 			Count:          job.Count,
 		})
-		if err != nil {
-			return nil, err
-		}
-		return imageRequest(ctx, cfg, "POST", "/generate", "application/json", bytes.NewReader(body))
 	}
 
 	var buf bytes.Buffer
@@ -288,11 +266,11 @@ func (s *ImageJobStore) request(ctx context.Context, job ImageJob, cfg config.Im
 	for i := range job.SourceImages {
 		data, err := os.ReadFile(s.sourcePath(job.ID, i))
 		if err != nil {
-			return nil, fmt.Errorf("read source image %d: %w", i, err)
+			return imagegen.Response{}, fmt.Errorf("read source image %d: %w", i, err)
 		}
 		part, err := w.CreateFormFile("images", fmt.Sprintf("source_%d.png", i))
 		if err != nil {
-			return nil, err
+			return imagegen.Response{}, err
 		}
 		part.Write(data)
 	}
@@ -319,7 +297,20 @@ func (s *ImageJobStore) request(ctx context.Context, job ImageJob, cfg config.Im
 		}
 	}
 	w.Close()
-	return imageRequest(ctx, cfg, "POST", "/"+job.Type, w.FormDataContentType(), &buf)
+	var out imagegen.Response
+	resp, err := imagegen.Do(ctx, cfg, "POST", "/"+job.Type, w.FormDataContentType(), &buf)
+	if err != nil {
+		return out, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		return out, fmt.Errorf("image service returned %d: %s", resp.StatusCode, body)
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return out, fmt.Errorf("invalid response from image service: %w", err)
+	}
+	return out, nil
 }
 
 func (s *ImageJobStore) load() {
@@ -382,45 +373,6 @@ func (s *ImageJobStore) saveLocked(job *ImageJob) {
 	}
 }
 
-type remoteGenerateRequest struct {
-	Model          string   `json:"model"`
-	Prompt         string   `json:"prompt"`
-	NegativePrompt string   `json:"negative_prompt,omitempty"`
-	Width          int      `json:"width,omitempty"`
-	Height         int      `json:"height,omitempty"`
-	Seed           *int     `json:"seed,omitempty"`
-	Steps          *int     `json:"steps,omitempty"`
-	GuidanceScale  *float64 `json:"guidance_scale,omitempty"`
-	Count          int      `json:"count,omitempty"`
-}
-
-type remoteHealthResponse struct {
-	LoadedModel    *string  `json:"loaded_model"`
-	GenerateModels []string `json:"generate_models"`
-	EditModels     []string `json:"edit_models"`
-	UpscaleModels  []string `json:"upscale_models"`
-}
-
-type remoteGenerateResponse struct {
-	Images []string `json:"images"`
-	Width  int      `json:"width"`
-	Height int      `json:"height"`
-}
-
-func imageRequest(ctx context.Context, cfg config.ImageConfig, method, path, contentType string, body io.Reader) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, cfg.URL+path, body)
-	if err != nil {
-		return nil, err
-	}
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-	if apiKey := cfg.ResolveAPIKey(); apiKey != "" {
-		req.Header.Set("Authorization", "Bearer "+apiKey)
-	}
-	return http.DefaultClient.Do(req)
-}
-
 // --- Handlers ---
 
 func (s *Server) imageConfig() (config.ImageConfig, error) {
@@ -439,19 +391,15 @@ func (s *Server) proxyImageJSON(c *echo.Context, method, path string, v any) err
 	}
 	ctx, cancel := context.WithTimeout(c.Request().Context(), 15*time.Second)
 	defer cancel()
-	resp, err := imageRequest(ctx, cfg, method, path, "", nil)
-	if err != nil {
-		return httpError(http.StatusBadGateway, "image service unreachable")
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(v) != nil {
-		return httpError(http.StatusBadGateway, "invalid response from image service")
+	if err := imagegen.GetJSON(ctx, cfg, method, path, v); err != nil {
+		logger.Warn("image service %s %s: %v", method, path, err)
+		return httpError(http.StatusBadGateway, "image service unavailable")
 	}
 	return nil
 }
 
 func (s *Server) handleImageModels(c *echo.Context) error {
-	var health remoteHealthResponse
+	var health imagegen.Health
 	if err := s.proxyImageJSON(c, "GET", "/health", &health); err != nil {
 		return err
 	}

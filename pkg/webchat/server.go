@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"localagent/pkg/config"
 	"localagent/pkg/logger"
 	"localagent/pkg/todo"
 
@@ -50,7 +51,7 @@ func NewServer(channel *WebChatChannel) *Server {
 	s := &Server{
 		echo:        echo.New(),
 		channel:     channel,
-		mediaDir:    filepath.Join(webchatDir, "media"),
+		mediaDir:    config.MediaDir(channel.dataDir),
 		imageJobs:   NewImageJobStore(filepath.Join(webchatDir, "images")),
 		pushManager: pm,
 		todoService: channel.todoService,
