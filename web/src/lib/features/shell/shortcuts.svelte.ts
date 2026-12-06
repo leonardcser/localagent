@@ -1,5 +1,7 @@
 import { mode, setMode } from "mode-watcher";
 import { goto } from "$app/navigation";
+import { listShortcuts } from "#lib/features/tasks/keys.ts";
+import { taskUi } from "#lib/features/tasks/taskUi.svelte.ts";
 import { chat } from "#lib/stores/chat.svelte.ts";
 import { matchesChord } from "#lib/ui/keys.ts";
 import { allNav } from "./nav.ts";
@@ -23,12 +25,7 @@ export const shortcutGroups: { title: string; items: [string, string][] }[] = [
   },
   {
     title: "Tasks",
-    items: [
-      ["/", "Search tasks"],
-      ["j", "Next task"],
-      ["k", "Previous task"],
-      ["esc", "Close or clear selection"],
-    ],
+    items: [["/", "Search tasks"], ...listShortcuts],
   },
   {
     title: "Calendar",
@@ -87,6 +84,7 @@ export function installShortcuts(): () => void {
     }
     switch (e.key) {
       case "g":
+        e.preventDefault();
         pendingG = Date.now();
         return;
       case "c":
@@ -96,13 +94,7 @@ export function installShortcuts(): () => void {
         return;
       case "n":
         e.preventDefault();
-        void goto(
-          location.pathname === "/" ||
-            location.pathname === "/upcoming" ||
-            location.pathname === "/settings"
-            ? "/inbox?new"
-            : `${location.pathname}?new`,
-        );
+        taskUi.newTask();
         return;
       case "?":
         e.preventDefault();
@@ -111,6 +103,7 @@ export function installShortcuts(): () => void {
     }
   }
 
-  window.addEventListener("keydown", onKeydown);
-  return () => window.removeEventListener("keydown", onKeydown);
+  // Capture phase: global keys win over the list keys of the current page.
+  window.addEventListener("keydown", onKeydown, true);
+  return () => window.removeEventListener("keydown", onKeydown, true);
 }

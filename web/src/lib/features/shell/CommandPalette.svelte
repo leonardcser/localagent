@@ -1,6 +1,8 @@
 <script lang="ts">
 import Bell from "@lucide/svelte/icons/bell";
 import Circle from "@lucide/svelte/icons/circle";
+import CircleCheck from "@lucide/svelte/icons/circle-check";
+import CircleDot from "@lucide/svelte/icons/circle-dot";
 import Hash from "@lucide/svelte/icons/hash";
 import Headphones from "@lucide/svelte/icons/headphones";
 import MessageSquarePlus from "@lucide/svelte/icons/message-square-plus";
@@ -8,10 +10,12 @@ import Plus from "@lucide/svelte/icons/plus";
 import Search from "@lucide/svelte/icons/search";
 import SendHorizontal from "@lucide/svelte/icons/send-horizontal";
 import SunMoon from "@lucide/svelte/icons/sun-moon";
-import { Command, Dialog } from "bits-ui";
+import { Command, computeCommandScore, Dialog } from "bits-ui";
 import { mode, setMode } from "mode-watcher";
 import { goto } from "$app/navigation";
 import { areaHref } from "#lib/domain/tags.ts";
+import { searchTasks } from "#lib/domain/taskQuery.ts";
+import { taskUi } from "#lib/features/tasks/taskUi.svelte.ts";
 import { voice } from "#lib/features/voice/voice.svelte.ts";
 import { chat } from "#lib/stores/chat.svelte.ts";
 import { push } from "#lib/stores/push.svelte.ts";
@@ -41,13 +45,18 @@ function ask() {
   });
 }
 
-let matches = $derived.by(() => {
-  const q = query.trim().toLowerCase();
-  if (q.length < 2) return [];
-  return tasks.all
-    .filter((t) => t.status !== "done" && t.title.toLowerCase().includes(q))
-    .slice(0, 6);
-});
+// Task results are ranked by the domain search (open first, exact titles
+// first); the palette keeps that order by scoring them above everything else.
+let matches = $derived(query.trim() ? searchTasks(tasks.all, query, 8) : []);
+let taskRank = $derived(new Map(matches.map((t, i) => [`task-${t.id}`, i])));
+
+function filter(value: string, search: string, keywords?: string[]): number {
+  const rank = taskRank.get(value);
+  if (rank !== undefined) return 2 - rank / 100;
+  // Always offered, always last.
+  if (value === "ask-agent") return 0.001;
+  return computeCommandScore(value, search, keywords);
+}
 
 const itemClass =
   "flex h-ctl-lg cursor-default select-none items-center gap-3 rounded-md px-3 text-base text-fg outline-none data-[selected]:bg-selected touch:h-12";
@@ -70,7 +79,7 @@ const headingClass = "px-3 pt-3 pb-1 text-sm font-medium text-fg-subtle";
       class="fixed inset-x-3 top-[max(12px,env(safe-area-inset-top))] z-50 mx-auto max-w-xl overflow-hidden rounded-xl bg-raised shadow-float outline-none animate-[pop-in_140ms_var(--ease-out)] md:top-[16vh]"
     >
       <Dialog.Title class="sr-only">Command palette</Dialog.Title>
-      <Command.Root loop>
+      <Command.Root loop {filter}>
         <div class="flex h-13 items-center gap-3 border-b border-border px-4">
           <Search class="size-icon shrink-0 text-fg-subtle" strokeWidth={1.75} />
           <Command.Input
@@ -88,9 +97,9 @@ const headingClass = "px-3 pt-3 pb-1 text-sm font-medium text-fg-subtle";
                 <Command.GroupItems>
                   {#each matches as t (t.id)}
                     {@render item(
-                      Circle,
+                      t.status === "done" ? CircleCheck : t.status === "doing" ? CircleDot : Circle,
                       t.title,
-                      () => run(() => goto(`/anytime?select=${encodeURIComponent(t.id)}`)),
+                      () => run(() => taskUi.open(t.id)),
                       { value: `task-${t.id}`, keywords: [t.title] },
                     )}
                   {/each}
@@ -100,7 +109,7 @@ const headingClass = "px-3 pt-3 pb-1 text-sm font-medium text-fg-subtle";
             <Command.Group>
               <Command.GroupHeading class={headingClass}>Actions</Command.GroupHeading>
               <Command.GroupItems>
-                {@render item(Plus, "New task", () => run(() => goto("/inbox?new")), { shortcut: "n" })}
+                {@render item(Plus, "New task", () => run(() => taskUi.newTask()), { shortcut: "n" })}
                 {@render item(MessageSquarePlus, "Message the agent", () =>
                   run(() => {
                     chat.focusRequest++;
@@ -125,15 +134,17 @@ const headingClass = "px-3 pt-3 pb-1 text-sm font-medium text-fg-subtle";
                 {/each}
               </Command.GroupItems>
             </Command.Group>
-            {#if query.trim()}
-              <Command.Item forceMount class={itemClass} value="ask-agent" onSelect={ask}>
-                <SendHorizontal class="size-icon shrink-0 text-accent" strokeWidth={1.75} />
-                <span class="min-w-0 flex-1 truncate">
-                  <span class="text-fg-muted">Ask the agent:</span> {query.trim()}
-                </span>
-                <Kbd keys="enter" />
-              </Command.Item>
-            {/if}
+            <!-- Always mounted (hidden while empty) so the palette's sorting keeps it last. -->
+            <Command.Group value="ask" class={query.trim() ? "" : "hidden"}>
+              <Command.GroupItems>
+                <Command.Item class={itemClass} value="ask-agent" disabled={!query.trim()} onSelect={ask}>
+                  <SendHorizontal class="size-icon shrink-0 text-accent" strokeWidth={1.75} />
+                  <span class="min-w-0 flex-1 truncate">
+                    <span class="text-fg-muted">Ask the agent:</span> {query.trim()}
+                  </span>
+                </Command.Item>
+              </Command.GroupItems>
+            </Command.Group>
           </Command.Viewport>
         </Command.List>
       </Command.Root>
