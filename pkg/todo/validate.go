@@ -24,10 +24,8 @@ func invalid(format string, args ...any) error {
 	return &InvalidError{Msg: fmt.Sprintf(format, args...)}
 }
 
-var (
-	Statuses   = []string{"todo", "doing", "done"}
-	Priorities = []string{"", "low", "medium", "high"}
-)
+// Statuses are the states a task can be in.
+var Statuses = []string{"todo", "doing", "done"}
 
 // ReminderOffsets maps reminder keys to how long before the due time they fire.
 var ReminderOffsets = map[string]time.Duration{
@@ -58,8 +56,9 @@ func normalizeTask(t *Task) error {
 	if !slices.Contains(Statuses, t.Status) {
 		return invalid("status must be one of %s", strings.Join(Statuses, ", "))
 	}
-	if !slices.Contains(Priorities, t.Priority) {
-		return invalid("priority must be empty or one of low, medium, high")
+	t.URL = strings.TrimSpace(t.URL)
+	if t.URL != "" && !absoluteURL(t.URL) {
+		return invalid("url must be an absolute URL such as https://example.com")
 	}
 	t.Due = strings.TrimSpace(t.Due)
 	if t.Due != "" && !validDue(t.Due) {
@@ -124,10 +123,14 @@ func normalizeBlock(b *Block) error {
 	return nil
 }
 
+func absoluteURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme != "" && (u.Host != "" || u.Opaque != "")
+}
+
 func normalizeLink(l *Link) error {
 	l.URL = strings.TrimSpace(l.URL)
-	u, err := url.Parse(l.URL)
-	if l.URL == "" || err != nil || u.Scheme == "" || (u.Host == "" && u.Opaque == "") {
+	if !absoluteURL(l.URL) {
 		return invalid("url must be an absolute URL such as https://example.com")
 	}
 	l.Title = strings.TrimSpace(l.Title)
@@ -199,6 +202,22 @@ func (p patch) number(key string, dst *float64) error {
 	return nil
 }
 
+func (p patch) bool(key string, dst *bool) error {
+	v, ok := p[key]
+	if !ok {
+		return nil
+	}
+	switch v := v.(type) {
+	case nil:
+		*dst = false
+	case bool:
+		*dst = v
+	default:
+		return invalid("%s must be true or false", key)
+	}
+	return nil
+}
+
 func (p patch) millis(key string, dst *int64) error {
 	f := float64(*dst)
 	if err := p.number(key, &f); err != nil {
@@ -217,7 +236,7 @@ func (p patch) has(keys ...string) bool {
 	return false
 }
 
-var taskPatchKeys = []string{"title", "description", "status", "priority", "due", "recurrence", "tags", "reminders", "parentId", "order"}
+var taskPatchKeys = []string{"title", "description", "status", "flagged", "url", "due", "recurrence", "tags", "reminders", "parentId", "order"}
 
 func (p patch) applyTask(t *Task) error {
 	if !p.has(taskPatchKeys...) {
@@ -230,7 +249,7 @@ func (p patch) applyTask(t *Task) error {
 		{"title", &t.Title},
 		{"description", &t.Description},
 		{"status", &t.Status},
-		{"priority", &t.Priority},
+		{"url", &t.URL},
 		{"due", &t.Due},
 		{"recurrence", &t.Recurrence},
 		{"parentId", &t.ParentID},
@@ -238,6 +257,9 @@ func (p patch) applyTask(t *Task) error {
 		if err := p.str(f.key, f.dst); err != nil {
 			return err
 		}
+	}
+	if err := p.bool("flagged", &t.Flagged); err != nil {
+		return err
 	}
 	if err := p.strings("tags", &t.Tags); err != nil {
 		return err

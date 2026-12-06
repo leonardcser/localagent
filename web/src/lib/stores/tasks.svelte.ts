@@ -18,16 +18,11 @@ export type TaskScope =
   | { list: "today" | "inbox" | "anytime" | "logbook" }
   | { area: string };
 
-function priorityRank(p?: string): number {
-  return p === "high" ? 1 : p === "medium" ? 2 : p === "low" ? 3 : 4;
-}
-
-/** Open tasks: dated first (overdue leading), then priority, then title. */
+/** Open tasks: dated first (overdue leading), then flagged, then title. */
 function byDue(a: Task, b: Task): number {
   if (!!a.due !== !!b.due) return a.due ? -1 : 1;
   if (a.due && b.due && a.due !== b.due) return a.due.localeCompare(b.due);
-  const p = priorityRank(a.priority) - priorityRank(b.priority);
-  if (p) return p;
+  if (a.flagged !== b.flagged) return a.flagged ? -1 : 1;
   return a.title.localeCompare(b.title) || a.order - b.order;
 }
 
@@ -121,7 +116,9 @@ class Tasks {
       (t) => (this.isLogbook ? !isOpen(t) : isOpen(t)) && this.inScope(t),
     );
     if (this.filterPriority)
-      result = result.filter((t) => (t.priority ?? "") === this.filterPriority);
+      result = result.filter(
+        (t) => (t.flagged ? "high" : "") === this.filterPriority,
+      );
     return this.isLogbook
       ? [...result].sort((a, b) => (b.doneAtMs ?? 0) - (a.doneAtMs ?? 0))
       : [...result].sort(byDue);

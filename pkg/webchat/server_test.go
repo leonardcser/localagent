@@ -245,10 +245,10 @@ func TestTaskAPI(t *testing.T) {
 	expect(t, e.json("GET", "/api/tasks/"+task.ID, nil), http.StatusOK)
 	expectError(t, e.json("GET", "/api/tasks/missing", nil), http.StatusNotFound)
 
-	rec = e.json("PUT", "/api/tasks/"+task.ID, map[string]any{"due": nil, "tags": nil, "priority": "high"})
+	rec = e.json("PUT", "/api/tasks/"+task.ID, map[string]any{"due": nil, "tags": nil, "flagged": true})
 	expect(t, rec, http.StatusOK)
 	updated := decode[todo.Task](t, rec)
-	if updated.Due != "" || updated.Tags != nil || updated.Priority != "high" || updated.Title != "Write report" {
+	if updated.Due != "" || updated.Tags != nil || !updated.Flagged || updated.Title != "Write report" {
 		t.Fatalf("null must clear fields and others stay: %+v", updated)
 	}
 
@@ -265,7 +265,7 @@ func TestTaskAPI(t *testing.T) {
 		t.Fatalf("reopening must clear doneAtMs: %+v", reopened)
 	}
 
-	rec = e.json("POST", "/api/tasks/batch/update", map[string]any{"ids": []string{task.ID, "missing"}, "patch": map[string]any{"priority": "low"}})
+	rec = e.json("POST", "/api/tasks/batch/update", map[string]any{"ids": []string{task.ID, "missing"}, "patch": map[string]any{"flagged": false}})
 	expect(t, rec, http.StatusOK)
 	batch := decode[struct {
 		Updated []todo.Task `json:"updated"`

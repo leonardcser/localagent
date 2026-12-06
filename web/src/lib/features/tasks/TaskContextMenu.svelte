@@ -66,7 +66,7 @@ async function setPriority(priority: string) {
     onBatchPriority(priority);
   } else {
     await taskStore.update(task.id, {
-      priority: priority || "",
+      flagged: priority === "high",
     } as Partial<Task>);
   }
 }
@@ -326,7 +326,7 @@ const dateOptions: {
 			</div>
 			<div class="flex items-center gap-1 px-1.5 pb-1">
 				{#each priorityFlags as p}
-					{@const isActive = (task.priority ?? "") === p.value}
+					{@const isActive = (task.flagged ? "high" : "") === p.value}
 					<button
 						class="flex h-8 w-8 items-center justify-center rounded-lg transition-colors
 							{isActive ? p.activeColor + ' bg-hover' : p.color + ' ' + p.hoverColor + ' hover:bg-hover'}"

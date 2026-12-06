@@ -54,7 +54,7 @@ func (q *Queries) DeleteTaskChildren(ctx context.Context, parentID string) error
 }
 
 const getTask = `-- name: GetTask :one
-SELECT id, title, description, status, priority, due, recurrence, tags, reminders, parent_id, sort_order, created_at_ms, updated_at_ms, done_at_ms FROM tasks WHERE id = ?
+SELECT id, title, description, status, due, recurrence, tags, parent_id, sort_order, created_at_ms, updated_at_ms, done_at_ms, reminders, flagged, url FROM tasks WHERE id = ?
 `
 
 func (q *Queries) GetTask(ctx context.Context, id string) (Task, error) {
@@ -65,23 +65,24 @@ func (q *Queries) GetTask(ctx context.Context, id string) (Task, error) {
 		&i.Title,
 		&i.Description,
 		&i.Status,
-		&i.Priority,
 		&i.Due,
 		&i.Recurrence,
 		&i.Tags,
-		&i.Reminders,
 		&i.ParentID,
 		&i.SortOrder,
 		&i.CreatedAtMs,
 		&i.UpdatedAtMs,
 		&i.DoneAtMs,
+		&i.Reminders,
+		&i.Flagged,
+		&i.Url,
 	)
 	return i, err
 }
 
 const insertTask = `-- name: InsertTask :exec
-INSERT INTO tasks (id, title, description, status, priority, due, recurrence, tags, reminders, parent_id, sort_order, created_at_ms, updated_at_ms, done_at_ms)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO tasks (id, title, description, status, flagged, url, due, recurrence, tags, reminders, parent_id, sort_order, created_at_ms, updated_at_ms, done_at_ms)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertTaskParams struct {
@@ -89,7 +90,8 @@ type InsertTaskParams struct {
 	Title       string        `json:"title"`
 	Description string        `json:"description"`
 	Status      string        `json:"status"`
-	Priority    string        `json:"priority"`
+	Flagged     int64         `json:"flagged"`
+	Url         string        `json:"url"`
 	Due         string        `json:"due"`
 	Recurrence  string        `json:"recurrence"`
 	Tags        string        `json:"tags"`
@@ -107,7 +109,8 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) error {
 		arg.Title,
 		arg.Description,
 		arg.Status,
-		arg.Priority,
+		arg.Flagged,
+		arg.Url,
 		arg.Due,
 		arg.Recurrence,
 		arg.Tags,
@@ -122,7 +125,7 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) error {
 }
 
 const listTasks = `-- name: ListTasks :many
-SELECT id, title, description, status, priority, due, recurrence, tags, reminders, parent_id, sort_order, created_at_ms, updated_at_ms, done_at_ms FROM tasks ORDER BY (status = 'done'), CASE priority WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END, sort_order
+SELECT id, title, description, status, due, recurrence, tags, parent_id, sort_order, created_at_ms, updated_at_ms, done_at_ms, reminders, flagged, url FROM tasks ORDER BY (status = 'done'), sort_order
 `
 
 func (q *Queries) ListTasks(ctx context.Context) ([]Task, error) {
@@ -139,16 +142,17 @@ func (q *Queries) ListTasks(ctx context.Context) ([]Task, error) {
 			&i.Title,
 			&i.Description,
 			&i.Status,
-			&i.Priority,
 			&i.Due,
 			&i.Recurrence,
 			&i.Tags,
-			&i.Reminders,
 			&i.ParentID,
 			&i.SortOrder,
 			&i.CreatedAtMs,
 			&i.UpdatedAtMs,
 			&i.DoneAtMs,
+			&i.Reminders,
+			&i.Flagged,
+			&i.Url,
 		); err != nil {
 			return nil, err
 		}
@@ -164,7 +168,7 @@ func (q *Queries) ListTasks(ctx context.Context) ([]Task, error) {
 }
 
 const listTasksByStatus = `-- name: ListTasksByStatus :many
-SELECT id, title, description, status, priority, due, recurrence, tags, reminders, parent_id, sort_order, created_at_ms, updated_at_ms, done_at_ms FROM tasks WHERE status = ? ORDER BY (status = 'done'), CASE priority WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END, sort_order
+SELECT id, title, description, status, due, recurrence, tags, parent_id, sort_order, created_at_ms, updated_at_ms, done_at_ms, reminders, flagged, url FROM tasks WHERE status = ? ORDER BY (status = 'done'), sort_order
 `
 
 func (q *Queries) ListTasksByStatus(ctx context.Context, status string) ([]Task, error) {
@@ -181,16 +185,17 @@ func (q *Queries) ListTasksByStatus(ctx context.Context, status string) ([]Task,
 			&i.Title,
 			&i.Description,
 			&i.Status,
-			&i.Priority,
 			&i.Due,
 			&i.Recurrence,
 			&i.Tags,
-			&i.Reminders,
 			&i.ParentID,
 			&i.SortOrder,
 			&i.CreatedAtMs,
 			&i.UpdatedAtMs,
 			&i.DoneAtMs,
+			&i.Reminders,
+			&i.Flagged,
+			&i.Url,
 		); err != nil {
 			return nil, err
 		}
@@ -217,14 +222,15 @@ func (q *Queries) MaxTaskOrder(ctx context.Context) (float64, error) {
 }
 
 const updateTask = `-- name: UpdateTask :exec
-UPDATE tasks SET title = ?, description = ?, status = ?, priority = ?, due = ?, recurrence = ?, tags = ?, reminders = ?, parent_id = ?, sort_order = ?, updated_at_ms = ?, done_at_ms = ? WHERE id = ?
+UPDATE tasks SET title = ?, description = ?, status = ?, flagged = ?, url = ?, due = ?, recurrence = ?, tags = ?, reminders = ?, parent_id = ?, sort_order = ?, updated_at_ms = ?, done_at_ms = ? WHERE id = ?
 `
 
 type UpdateTaskParams struct {
 	Title       string        `json:"title"`
 	Description string        `json:"description"`
 	Status      string        `json:"status"`
-	Priority    string        `json:"priority"`
+	Flagged     int64         `json:"flagged"`
+	Url         string        `json:"url"`
 	Due         string        `json:"due"`
 	Recurrence  string        `json:"recurrence"`
 	Tags        string        `json:"tags"`
@@ -241,7 +247,8 @@ func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) error {
 		arg.Title,
 		arg.Description,
 		arg.Status,
-		arg.Priority,
+		arg.Flagged,
+		arg.Url,
 		arg.Due,
 		arg.Recurrence,
 		arg.Tags,

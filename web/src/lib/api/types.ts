@@ -4,8 +4,10 @@ export interface Task {
   id: string;
   title: string;
   description?: string;
-  status: "todo" | "done";
-  priority?: string;
+  status: "todo" | "doing" | "done";
+  flagged: boolean;
+  /** A link the task is about; "read later" tasks carry one. */
+  url?: string;
   due?: string;
   recurrence?: string;
   tags?: string[];

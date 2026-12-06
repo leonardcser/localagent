@@ -163,17 +163,41 @@ func TestUpdateTask(t *testing.T) {
 	task, _ := s.AddTask(Task{Title: "Original"})
 
 	updated, err := s.UpdateTask(task.ID, map[string]any{
-		"title":    "Updated",
-		"priority": "high",
+		"title":   "Updated",
+		"flagged": true,
+		"url":     " https://example.com/a ",
 	})
 	if err != nil {
 		t.Fatalf("UpdateTask: %v", err)
 	}
-	if updated.Title != "Updated" {
-		t.Fatalf("expected title 'Updated', got %q", updated.Title)
+	if updated.Title != "Updated" || !updated.Flagged || updated.URL != "https://example.com/a" {
+		t.Fatalf("got %+v", updated)
 	}
-	if updated.Priority != "high" {
-		t.Fatalf("expected priority 'high', got %q", updated.Priority)
+
+	cleared, err := s.UpdateTask(task.ID, map[string]any{"flagged": nil, "url": nil})
+	if err != nil {
+		t.Fatalf("UpdateTask: %v", err)
+	}
+	if cleared.Flagged || cleared.URL != "" {
+		t.Fatalf("null did not clear flagged and url: %+v", cleared)
+	}
+
+	for _, bad := range []map[string]any{{"flagged": "yes"}, {"url": "example.com"}, {"priority": "high"}} {
+		if _, err := s.UpdateTask(task.ID, bad); err == nil {
+			t.Errorf("UpdateTask(%v) was accepted", bad)
+		}
+	}
+}
+
+func TestRecurrenceKeepsFlagAndURL(t *testing.T) {
+	s := testService(t)
+	task, _ := s.AddTask(Task{Title: "Pay", Due: "2026-02-01", Recurrence: "FREQ=MONTHLY", Flagged: true, URL: "https://bank.example"})
+	if _, err := s.CompleteTask(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	next := s.ListTasks("todo", "")
+	if len(next) != 1 || !next[0].Flagged || next[0].URL != "https://bank.example" {
+		t.Fatalf("next occurrence = %+v", next)
 	}
 }
 

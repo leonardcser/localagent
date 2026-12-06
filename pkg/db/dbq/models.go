@@ -27,19 +27,27 @@ type Link struct {
 	UpdatedAtMs int64  `json:"updatedAtMs"`
 }
 
+type SentReminder struct {
+	TaskID   string `json:"taskId"`
+	Offset   string `json:"offset"`
+	FireAtMs int64  `json:"fireAtMs"`
+	SentAtMs int64  `json:"sentAtMs"`
+}
+
 type Task struct {
 	ID          string        `json:"id"`
 	Title       string        `json:"title"`
 	Description string        `json:"description"`
 	Status      string        `json:"status"`
-	Priority    string        `json:"priority"`
 	Due         string        `json:"due"`
 	Recurrence  string        `json:"recurrence"`
 	Tags        string        `json:"tags"`
-	Reminders   string        `json:"reminders"`
 	ParentID    string        `json:"parentId"`
 	SortOrder   float64       `json:"sortOrder"`
 	CreatedAtMs int64         `json:"createdAtMs"`
 	UpdatedAtMs int64         `json:"updatedAtMs"`
 	DoneAtMs    sql.NullInt64 `json:"doneAtMs"`
+	Reminders   string        `json:"reminders"`
+	Flagged     int64         `json:"flagged"`
+	Url         string        `json:"url"`
 }
