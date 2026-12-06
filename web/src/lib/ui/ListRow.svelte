@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
+import type { HTMLAttributes } from "svelte/elements";
 import { cn } from "./cn.ts";
 
 let {
@@ -11,9 +12,11 @@ let {
   leading,
   meta,
   trailing,
+  metaInline = false,
   class: className,
   children,
-}: {
+  ...rest
+}: Omit<HTMLAttributes<HTMLDivElement>, "onclick" | "oncontextmenu"> & {
   selected?: boolean;
   /** Completed or inactive rows: title in secondary color. */
   muted?: boolean;
@@ -26,6 +29,8 @@ let {
   meta?: Snippet;
   /** Right-aligned content (counts, chevrons, chips). */
   trailing?: Snippet;
+  /** Wide screens show the meta after the title on one line. */
+  metaInline?: boolean;
   class?: string;
   children: Snippet;
 } = $props();
@@ -41,17 +46,17 @@ let classes = $derived(
 </script>
 
 {#snippet body()}
-  <span class={cn("block truncate text-base", muted ? "text-fg-subtle" : "text-fg")}>
+  <span class={cn("block truncate text-base", muted ? "text-fg-subtle" : "text-fg", metaInline && "md:min-w-0 md:shrink")}>
     {@render children()}
   </span>
   {#if meta}
-    <span class="flex min-w-0 items-center gap-2 text-sm text-fg-subtle">{@render meta()}</span>
+    <span class={cn("flex min-w-0 items-center gap-2 overflow-hidden text-sm text-fg-subtle", metaInline && "md:shrink-[2]")}>{@render meta()}</span>
   {/if}
 {/snippet}
 
 {#snippet content(main: Snippet)}
   {#if leading}<span class="relative z-10 flex shrink-0 items-center">{@render leading()}</span>{/if}
-  <span class="flex min-w-0 flex-1 flex-col">{@render main()}</span>
+  <span class={cn("flex min-w-0 flex-1 flex-col", metaInline && "md:flex-row md:items-center md:gap-2")}>{@render main()}</span>
   {#if trailing}
     <span class="relative z-10 flex shrink-0 items-center gap-2 text-sm text-fg-subtle">{@render trailing()}</span>
   {/if}
@@ -62,7 +67,7 @@ let classes = $derived(
 {#snippet clickable()}
   <button
     type="button"
-    class="row-main min-w-0 text-left outline-none after:absolute after:inset-0 after:content-['']"
+    class={cn("row-main min-w-0 text-left outline-none after:absolute after:inset-0 after:content-['']", metaInline && "md:flex md:items-center md:gap-2")}
     aria-pressed={selected}
     {onclick}
   >
@@ -71,13 +76,13 @@ let classes = $derived(
 {/snippet}
 
 {#if href}
-  <div role="listitem">
+  <div role="listitem" {...rest}>
     <a {href} class={classes} aria-current={selected ? "true" : undefined} {oncontextmenu}>
       {@render content(body)}
     </a>
   </div>
 {:else if onclick}
-  <div role="listitem" class={classes} {oncontextmenu}>{@render content(clickable)}</div>
+  <div role="listitem" {...rest} class={classes} {oncontextmenu}>{@render content(clickable)}</div>
 {:else}
-  <div role="listitem" class={classes} {oncontextmenu}>{@render content(body)}</div>
+  <div role="listitem" {...rest} class={classes} {oncontextmenu}>{@render content(body)}</div>
 {/if}

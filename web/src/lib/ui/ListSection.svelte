@@ -12,7 +12,8 @@ let {
 }: {
   title: string;
   count?: number;
-  tone?: "default" | "danger" | "accent";
+  /** "muted" for empty groups (an agenda day with nothing planned). */
+  tone?: "default" | "danger" | "accent" | "muted";
   actions?: Snippet;
   class?: string;
   children: Snippet;
@@ -22,6 +23,7 @@ const tones = {
   default: "text-fg",
   danger: "text-danger",
   accent: "text-accent",
+  muted: "text-fg-subtle font-medium",
 };
 </script>
 
