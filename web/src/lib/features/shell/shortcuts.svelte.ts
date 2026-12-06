@@ -7,45 +7,66 @@ import { matchesChord } from "#lib/ui/keys.ts";
 import { allNav } from "./nav.ts";
 import { palette } from "./palette.svelte.ts";
 
-/** Shortcuts shown in the "?" sheet, grouped. */
-export const shortcutGroups: { title: string; items: [string, string][] }[] = [
-  {
-    title: "General",
-    items: [
-      ["mod+k", "Search and commands"],
-      ["c", "Message the agent"],
-      ["n", "New task"],
-      ["shift+mod+l", "Toggle dark mode"],
-      ["?", "Keyboard shortcuts"],
-    ],
-  },
-  {
-    title: "Go to",
-    items: allNav.map((n) => [`g ${n.key}`, n.label] as [string, string]),
-  },
-  {
-    title: "Tasks",
-    items: [["/", "Search tasks"], ...listShortcuts],
-  },
-  {
-    title: "Calendar",
-    items: [
-      ["d", "Day view"],
-      ["w", "Week view"],
-      ["m", "Month view"],
-      ["t", "Go to today"],
-      ["left", "Previous period"],
-      ["right", "Next period"],
-      ["backspace", "Delete the selected block"],
-    ],
-  },
-];
+interface NewItem {
+  label: string;
+  run: () => void;
+}
 
 class Shortcuts {
   helpOpen = $state(false);
+  /** What "n" creates on the current page; a task in the Inbox otherwise. */
+  newItem = $state<NewItem | null>(null);
 }
 
 export const shortcuts = new Shortcuts();
+
+/** Lets a page take over "n" (a link, an image). Returns a cleanup function. */
+export function provideNewItem(label: string, run: () => void): () => void {
+  const item = { label, run };
+  shortcuts.newItem = item;
+  return () => {
+    if (shortcuts.newItem === item) shortcuts.newItem = null;
+  };
+}
+
+/** Shortcuts shown in the "?" sheet, grouped. */
+export function shortcutGroups(): {
+  title: string;
+  items: [string, string][];
+}[] {
+  return [
+    {
+      title: "General",
+      items: [
+        ["mod+k", "Search and commands"],
+        ["c", "Message the agent"],
+        ["n", shortcuts.newItem?.label ?? "New task"],
+        ["shift+mod+l", "Toggle dark mode"],
+        ["?", "Keyboard shortcuts"],
+      ],
+    },
+    {
+      title: "Go to",
+      items: allNav.map((n) => [`g ${n.key}`, n.label] as [string, string]),
+    },
+    {
+      title: "Tasks",
+      items: [["/", "Search tasks"], ...listShortcuts],
+    },
+    {
+      title: "Calendar",
+      items: [
+        ["d", "Day view"],
+        ["w", "Week view"],
+        ["m", "Month view"],
+        ["t", "Go to today"],
+        ["left", "Previous period"],
+        ["right", "Next period"],
+        ["backspace", "Delete the selected block"],
+      ],
+    },
+  ];
+}
 
 function typing(e: KeyboardEvent): boolean {
   const el = e.target as HTMLElement | null;
@@ -94,7 +115,8 @@ export function installShortcuts(): () => void {
         return;
       case "n":
         e.preventDefault();
-        taskUi.newTask();
+        if (shortcuts.newItem) shortcuts.newItem.run();
+        else taskUi.newTask();
         return;
       case "?":
         e.preventDefault();

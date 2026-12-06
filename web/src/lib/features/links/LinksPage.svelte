@@ -11,6 +11,7 @@ import type { Link } from "#lib/api/types.ts";
 import { localDay } from "#lib/domain/dates.ts";
 import { extractUrl, matchesLink } from "#lib/domain/links.ts";
 import { tagPath } from "#lib/domain/tags.ts";
+import { provideNewItem } from "#lib/features/shell/shortcuts.svelte.ts";
 import { links } from "#lib/stores/links.svelte.ts";
 import EmptyState from "#lib/ui/EmptyState.svelte";
 import IconButton from "#lib/ui/IconButton.svelte";
@@ -50,14 +51,8 @@ onMount(() => {
   today = localDay();
 });
 
-// "n" (new) lands here with ?new: focus the add field.
-$effect(() => {
-  if (!page.url.searchParams.has("new") || !addInput) return;
-  addInput.focus();
-  const url = new URL(page.url.href);
-  url.searchParams.delete("new");
-  void goto(url, { replace: true, reset: false });
-});
+// "n" focuses the add field.
+onMount(() => provideNewItem("New link", () => addInput?.focus()));
 
 function setTag(next: string) {
   const url = new URL(page.url.href);

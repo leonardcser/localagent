@@ -19,7 +19,7 @@ export const listShortcuts: [string, string][] = [
   ["k", "Previous task"],
   ["shift+j", "Extend selection"],
   ["enter", "Open task"],
-  ["x", "Select task"],
+  ["x", "Toggle selection"],
   ["mod+a", "Select all"],
   ["mod+enter", "Complete"],
   ["f", "Flag"],

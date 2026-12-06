@@ -3,9 +3,8 @@ import Ellipsis from "@lucide/svelte/icons/ellipsis";
 import ImageIcon from "@lucide/svelte/icons/image";
 import PowerOff from "@lucide/svelte/icons/power-off";
 import { onMount } from "svelte";
-import { goto } from "$app/navigation";
-import { page } from "$app/state";
 import type { ImageJobType } from "#lib/api/types.ts";
+import { provideNewItem } from "#lib/features/shell/shortcuts.svelte.ts";
 import { images } from "#lib/stores/images.svelte.ts";
 import EmptyState from "#lib/ui/EmptyState.svelte";
 import IconButton from "#lib/ui/IconButton.svelte";
@@ -51,14 +50,8 @@ $effect(() => {
   if (images.focusRequest) scrollEl?.scrollTo({ top: 0, behavior: "smooth" });
 });
 
-// "n" (new) lands here with ?new: focus the prompt.
-$effect(() => {
-  if (!page.url.searchParams.has("new")) return;
-  images.focusRequest++;
-  const url = new URL(page.url.href);
-  url.searchParams.delete("new");
-  void goto(url, { replace: true, reset: false });
-});
+// "n" focuses the prompt.
+onMount(() => provideNewItem("New image", () => images.focusRequest++));
 
 const hasFiles = (e: DragEvent) =>
   e.dataTransfer?.types.includes("Files") ?? false;
