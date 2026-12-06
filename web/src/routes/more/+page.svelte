@@ -2,14 +2,18 @@
 import ChevronRight from "@lucide/svelte/icons/chevron-right";
 import Hash from "@lucide/svelte/icons/hash";
 import { areaHref } from "#lib/domain/tags.ts";
-import { settingsItem, taskLists } from "#lib/features/shell/nav.ts";
+import {
+  libraryItems,
+  settingsItem,
+  taskLists,
+} from "#lib/features/shell/nav.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import List from "#lib/ui/List.svelte";
 import ListRow from "#lib/ui/ListRow.svelte";
 import ListSection from "#lib/ui/ListSection.svelte";
 import Page from "#lib/ui/Page.svelte";
 
-const lists = taskLists.slice(2);
+const lists = [...taskLists.slice(2), ...libraryItems];
 let areas = $derived(tasks.allTags.filter((t) => !t.includes("::")));
 </script>
 

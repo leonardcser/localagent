@@ -8,7 +8,13 @@ import { chat } from "#lib/stores/chat.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import Kbd from "#lib/ui/Kbd.svelte";
 import SidebarItem from "#lib/ui/SidebarItem.svelte";
-import { agentItem, isActive, settingsItem, taskLists } from "./nav.ts";
+import {
+  agentItem,
+  isActive,
+  libraryItems,
+  settingsItem,
+  taskLists,
+} from "./nav.ts";
 import { palette } from "./palette.svelte.ts";
 
 let tree = $derived(tagTree(tasks.allTags));
@@ -109,6 +115,17 @@ let pathname = $derived(decodeURIComponent(page.url.pathname));
           label={item.label}
           icon={item.icon}
           count={count(item.id)}
+          active={isActive(item.href, pathname)}
+        />
+      {/each}
+    </div>
+
+    <div class="flex flex-col gap-px">
+      {#each libraryItems as item (item.id)}
+        <SidebarItem
+          href={item.href}
+          label={item.label}
+          icon={item.icon}
           active={isActive(item.href, pathname)}
         />
       {/each}
