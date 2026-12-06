@@ -190,7 +190,7 @@ function created(ms: number): string {
 {/snippet}
 
 <div class="flex h-full min-h-0 flex-col">
-  <header class="flex h-13 shrink-0 items-center gap-2 border-b border-border px-4 touch:h-14">
+  <header class="box-content flex h-13 shrink-0 items-center gap-2 border-b border-border px-4 touch:h-14">
     {#if parent}
       <Button size="sm" variant="ghost" icon={CornerLeftUp} class="min-w-0 -ml-2 text-fg-muted" onclick={() => taskUi.open(parent.id)}>
         <span class="truncate">{parent.title}</span>
