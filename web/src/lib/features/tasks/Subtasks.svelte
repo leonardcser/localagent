@@ -46,7 +46,7 @@ function rename(t: Task, title: string) {
         <input
           value={t.title}
           aria-label="Subtask title"
-          class="h-row min-w-0 flex-1 bg-transparent text-base outline-none {t.status === 'done' ? 'text-fg-subtle' : 'text-fg'}"
+          class="h-row min-w-0 flex-1 text-ellipsis bg-transparent text-base outline-none {t.status === 'done' ? 'text-fg-subtle' : 'text-fg'}"
           onkeydown={(e) => {
             if (e.key === "Enter") e.currentTarget.blur();
             if (e.key === "Escape") {
