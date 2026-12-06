@@ -54,8 +54,10 @@ func TestPostDropsNoiseAndRepeats(t *testing.T) {
 			t.Errorf("Post(%q) was kept", c)
 		}
 	}
-	if _, ok := sm.Post(web, SourceHeartbeat, "assistant", "No message sent. Nothing new.", nil); ok {
-		t.Error("heartbeat monologue was kept")
+	for _, c := range []string{"No message sent. Nothing new.", "HEARTBEAT_OK, nothing new since the last ping."} {
+		if _, ok := sm.Post(web, SourceHeartbeat, "assistant", c, nil); ok {
+			t.Errorf("heartbeat monologue %q was kept", c)
+		}
 	}
 	if _, ok := sm.Post(web, SourceUser, "user", "", []string{"/m/a.png"}); !ok {
 		t.Error("user media message was dropped")

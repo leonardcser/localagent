@@ -60,7 +60,8 @@ func IsNoise(content string) bool {
 }
 
 // isSilentMonologue matches proactive output where the model explains why it
-// is not messaging the user instead of staying silent.
+// is not messaging the user instead of staying silent: HEARTBEAT_OK wrapped in
+// its reasoning, or "No message sent ...".
 func isSilentMonologue(content string) bool {
-	return strings.HasPrefix(strings.TrimSpace(content), "No message sent")
+	return strings.Contains(content, "HEARTBEAT_OK") || strings.HasPrefix(strings.TrimSpace(content), "No message sent")
 }
