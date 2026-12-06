@@ -298,9 +298,9 @@ function sheetTitle(): string {
         {#if wide.current}
           <Toolbar label="Calendar">
             <SegmentedControl label="View" options={views} bind:value={() => view, setView} class="mr-2 w-52" />
-            <IconButton icon={ChevronLeft} label="Previous {view}" shortcut="left" onclick={() => go(-1)} />
+            <IconButton icon={ChevronLeft} variant="secondary" label="Previous {view}" shortcut="left" onclick={() => go(-1)} />
             <Button onclick={goToday}>Today</Button>
-            <IconButton icon={ChevronRight} label="Next {view}" shortcut="right" onclick={() => go(1)} />
+            <IconButton icon={ChevronRight} variant="secondary" label="Next {view}" shortcut="right" onclick={() => go(1)} />
           </Toolbar>
         {:else}
           <Toolbar label="Calendar">

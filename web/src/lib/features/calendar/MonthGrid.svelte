@@ -108,6 +108,15 @@ function begin(e: PointerEvent, item: CalendarItem, day: string) {
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", end);
   window.addEventListener("pointercancel", stop);
+  window.addEventListener("keydown", escape, true);
+}
+
+/** Esc during a drag leaves the item where it was. */
+function escape(e: KeyboardEvent) {
+  if (e.key !== "Escape" || !drag?.started) return;
+  e.preventDefault();
+  e.stopPropagation();
+  stop();
 }
 
 function move(e: PointerEvent) {
@@ -124,6 +133,7 @@ function stop() {
   window.removeEventListener("pointermove", move);
   window.removeEventListener("pointerup", end);
   window.removeEventListener("pointercancel", stop);
+  window.removeEventListener("keydown", escape, true);
   drag = null;
   target = null;
   dragKey = null;

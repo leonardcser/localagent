@@ -161,6 +161,15 @@ function begin(e: PointerEvent, mode: Mode, item?: CalendarItem) {
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", end);
   window.addEventListener("pointercancel", cancel);
+  window.addEventListener("keydown", escape, true);
+}
+
+/** Esc during a drag puts the item back. */
+function escape(e: KeyboardEvent) {
+  if (e.key !== "Escape" || !gesture?.started) return;
+  e.preventDefault();
+  e.stopPropagation();
+  cancel();
 }
 
 function start() {
@@ -291,6 +300,7 @@ function finish() {
   window.removeEventListener("pointermove", move);
   window.removeEventListener("pointerup", end);
   window.removeEventListener("pointercancel", cancel);
+  window.removeEventListener("keydown", escape, true);
   gesture = null;
   dragging = false;
 }
