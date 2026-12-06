@@ -88,11 +88,27 @@ class Chat {
     }
   }
 
+  /** A message posted to the conversation, from any device or a call. */
   receive(message: ChatMessage) {
     if (this.items.some((i) => i.type === "message" && i.id === message.id))
       return;
+    if (message.source === "user") {
+      // Our own message, in flight: adopt the stored id.
+      const mine = this.items.find(
+        (i) =>
+          i.type === "message" &&
+          i.id === undefined &&
+          i.role === "user" &&
+          i.content === (message.content ?? ""),
+      );
+      if (mine?.type === "message") {
+        mine.id = message.id;
+        mine.timestamp = message.ts;
+        return;
+      }
+    }
     this.items.push(...fromMessage({ ...message, activity: [] }));
-    if (!this.viewing) this.unread++;
+    if (message.role === "assistant" && !this.viewing) this.unread++;
   }
 
   receiveActivity(event: ActivityEvent) {
@@ -115,19 +131,20 @@ class Chat {
       queued: this.processing,
     };
     this.items.push(message);
+    // The array holds a reactive proxy of the message, not the object itself.
+    const item = this.items[this.items.length - 1];
     this.draft = "";
     this.attachments = [];
     this.processing = true;
     try {
       const stored = await sendMessage(content, media);
-      const item = this.items.find((i) => i === message);
-      if (item?.type === "message") {
+      if (item.type === "message" && item.id === undefined) {
         item.id = stored.id;
         item.timestamp = stored.ts;
       }
     } catch (err) {
       this.processing = false;
-      this.items = this.items.filter((i) => i !== message);
+      this.items = this.items.filter((i) => i !== item);
       this.draft = content;
       this.attachments = media;
       reportError(err, "Message not sent", () => this.send());

@@ -92,9 +92,13 @@ export interface ActivityEvent {
   detail?: Record<string, unknown>;
 }
 
-/** Where a chat message came from. Everything but user and reply is proactive. */
+/**
+ * Where a chat message came from: typed by the user, said in a voice call,
+ * the agent's reply, or proactive (reminder, heartbeat, cron, system).
+ */
 export type MessageSource =
   | "user"
+  | "voice"
   | "reply"
   | "reminder"
   | "heartbeat"
