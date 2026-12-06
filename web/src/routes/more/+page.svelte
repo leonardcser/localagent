@@ -1,7 +1,7 @@
 <script lang="ts">
 import ChevronRight from "@lucide/svelte/icons/chevron-right";
 import Hash from "@lucide/svelte/icons/hash";
-import { areaHref } from "#lib/domain/tags.ts";
+import { areaHref, type TagNode, tagTree } from "#lib/domain/tags.ts";
 import {
   libraryItems,
   settingsItem,
@@ -14,7 +14,18 @@ import ListSection from "#lib/ui/ListSection.svelte";
 import Page from "#lib/ui/Page.svelte";
 
 const lists = [...taskLists.slice(2), ...libraryItems];
-let areas = $derived(tasks.allTags.filter((t) => !t.includes("::")));
+// Every area with its depth, parents before their children.
+let areas = $derived.by(() => {
+  const out: { node: TagNode; depth: number }[] = [];
+  const walk = (nodes: TagNode[], depth: number) => {
+    for (const node of nodes) {
+      out.push({ node, depth });
+      walk(node.children, depth + 1);
+    }
+  };
+  walk(tagTree(tasks.allTags), 0);
+  return out;
+});
 </script>
 
 <svelte:head><title>More · localagent</title></svelte:head>
@@ -35,10 +46,10 @@ let areas = $derived(tasks.allTags.filter((t) => !t.includes("::")));
   {#if areas.length > 0}
     <ListSection title="Areas">
       <List>
-        {#each areas as tag (tag)}
-          <ListRow href={areaHref(tag)} trailing={chevron}>
-            {#snippet leading()}<Hash class="size-icon text-fg-subtle" strokeWidth={1.75} />{/snippet}
-            {tag}
+        {#each areas as { node, depth } (node.tag)}
+          <ListRow href={areaHref(node.tag)} trailing={chevron}>
+            {#snippet leading()}<Hash class="size-icon text-fg-subtle" strokeWidth={1.75} style="margin-left: {depth * 20}px" />{/snippet}
+            {node.label}
           </ListRow>
         {/each}
       </List>

@@ -1,4 +1,5 @@
 <script lang="ts">
+import { untrack } from "svelte";
 import ChevronRight from "@lucide/svelte/icons/chevron-right";
 import Hash from "@lucide/svelte/icons/hash";
 import Search from "@lucide/svelte/icons/search";
@@ -18,17 +19,20 @@ import {
 import { palette } from "./palette.svelte.ts";
 
 let tree = $derived(tagTree(tasks.allTags));
-// Parents start collapsed; the path to the open area is always expanded.
+// Parents start collapsed. Opening an area expands its parents once; the
+// disclosure buttons stay in charge after that.
 let expanded = $state(new Set<string>());
-let collapsed = $derived.by(() => {
-  const open = new Set(expanded);
+let collapsed = $derived({ has: (tag: string) => !expanded.has(tag) });
+$effect(() => {
   const m = pathname.match(/^\/area\/(.+)$/);
-  if (m) {
-    const parts = m[1].split("/");
-    for (let i = 1; i < parts.length; i++)
-      open.add(parts.slice(0, i).join("::"));
-  }
-  return { has: (tag: string) => !open.has(tag) };
+  if (!m) return;
+  const parts = m[1].split("/");
+  const parents = parts
+    .slice(1)
+    .map((_, i) => parts.slice(0, i + 1).join("::"));
+  const open = untrack(() => expanded);
+  if (parents.some((tag) => !open.has(tag)))
+    expanded = new Set([...open, ...parents]);
 });
 
 function count(id: string): number | undefined {
@@ -40,7 +44,7 @@ function toggle(tag: string) {
   const next = new Set(expanded);
   if (next.has(tag)) next.delete(tag);
   else next.add(tag);
-  collapsed = next;
+  expanded = next;
 }
 
 let pathname = $derived(decodeURIComponent(page.url.pathname));
@@ -55,8 +59,8 @@ let pathname = $derived(decodeURIComponent(page.url.pathname));
         label={node.label}
         count={tasks.counts.areas[node.tag]}
         active={pathname === decodeURIComponent(href)}
-        icon={node.children.length > 0 ? undefined : Hash}
-        reserveIcon={node.children.length > 0}
+        icon={Hash}
+        disclosure={node.children.length > 0}
         {depth}
       />
       {#if node.children.length > 0}
@@ -64,8 +68,7 @@ let pathname = $derived(decodeURIComponent(page.url.pathname));
           type="button"
           aria-label={collapsed.has(node.tag) ? `Expand ${node.label}` : `Collapse ${node.label}`}
           aria-expanded={!collapsed.has(node.tag)}
-          class="absolute top-0 flex h-ctl-sm w-6 items-center justify-center rounded-sm text-fg-subtle hover:text-fg touch:h-ctl-md touch:w-7"
-          style:left="{depth * 16 + 4}px"
+          class="absolute top-0 right-1 flex h-ctl-sm w-6 items-center justify-center rounded-sm text-fg-subtle hover:bg-hover hover:text-fg touch:h-ctl-md touch:w-7"
           onclick={() => toggle(node.tag)}
         >
           <ChevronRight
