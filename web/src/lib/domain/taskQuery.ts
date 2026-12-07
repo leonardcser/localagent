@@ -10,6 +10,7 @@ import {
   localDay,
   parseDay,
 } from "./dates.ts";
+import { byOrder, byRules } from "./ordering.ts";
 import { inArea, tagPath } from "./tags.ts";
 
 /** Which tasks a list page shows. */
@@ -32,12 +33,9 @@ export interface TaskGroup {
 
 export const isOpen = (t: Task) => t.status !== "done";
 
-/** Flagged first, then by due day (undated last), then oldest first. */
+/** Flagged first, then by due (undated last), then in the user's order. */
 export function byPriority(a: Task, b: Task): number {
-  if (!!a.flagged !== !!b.flagged) return a.flagged ? -1 : 1;
-  if (!!a.due !== !!b.due) return a.due ? -1 : 1;
-  if (a.due && b.due && a.due !== b.due) return a.due.localeCompare(b.due);
-  return a.createdAtMs - b.createdAtMs;
+  return byRules(a, b) || byOrder(a, b);
 }
 
 const byDoneDesc = (a: Task, b: Task) => (b.doneAtMs ?? 0) - (a.doneAtMs ?? 0);

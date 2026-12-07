@@ -18,6 +18,8 @@ export const listShortcuts: [string, string][] = [
   ["j", "Next task"],
   ["k", "Previous task"],
   ["shift+j", "Extend selection"],
+  ["mod+up", "Move up"],
+  ["mod+down", "Move down"],
   ["enter", "Open task"],
   ["x", "Toggle selection"],
   ["mod+a", "Select all"],
@@ -51,9 +53,24 @@ function inOverlay(e: KeyboardEvent): boolean {
   );
 }
 
-export function listKeys(e: KeyboardEvent, rows: Task[]) {
+/**
+ * `nudge` moves a row one step among its equals (mod+up/down), where the
+ * view allows reordering.
+ */
+export function listKeys(
+  e: KeyboardEvent,
+  rows: Task[],
+  nudge?: (id: string, step: 1 | -1) => void,
+) {
   if (e.defaultPrevented || typing(e) || inOverlay(e)) return;
   const ids = taskUi.selected.size ? [...taskUi.selected] : [];
+
+  if (matchesChord(e, "mod+arrowup") || matchesChord(e, "mod+arrowdown")) {
+    e.preventDefault();
+    if (nudge && taskUi.cursor)
+      nudge(taskUi.cursor, e.key === "ArrowUp" ? -1 : 1);
+    return;
+  }
 
   // With a task open, Esc belongs to the detail (TaskDetailHost).
   if (e.key === "Escape") {

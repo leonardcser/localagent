@@ -1,8 +1,9 @@
 // Task actions shared by rows, menus, the batch bar, the detail panel and
 // keyboard shortcuts. Each takes the ids it applies to.
 
-import type { Task } from "#lib/api/types.ts";
+import type { Task, TaskPatch } from "#lib/api/types.ts";
 import { dueDay, withDay } from "#lib/domain/dates.ts";
+import { type RuleCompare, reorder } from "#lib/domain/ordering.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 
 const pick = (ids: string[]) =>
@@ -61,6 +62,27 @@ export function toggleTag(ids: string[], tag: string) {
 
 export function setStatus(ids: string[], status: Task["status"]) {
   return tasks.setStatus(ids, status);
+}
+
+/**
+ * Moves a task to `index` of `list` (the view's rows without it), among the
+ * rows `rules` rank equal to it. `patch` rides along (a board column's status).
+ */
+export function moveTo(
+  list: Task[],
+  id: string,
+  index: number,
+  rules: RuleCompare,
+  patch: TaskPatch = {},
+) {
+  const task = tasks.byId.get(id);
+  if (!task) return;
+  const updates = reorder(list, task, index, rules);
+  const own = updates.find((u) => u.id === id);
+  if (own || Object.keys(patch).length)
+    void tasks.update(id, { ...patch, ...(own && { order: own.order }) });
+  for (const u of updates)
+    if (u.id !== id) void tasks.update(u.id, { order: u.order });
 }
 
 export function remove(ids: string[]) {

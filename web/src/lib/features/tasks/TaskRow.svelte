@@ -42,7 +42,6 @@ let subDone = $derived(subtasks.filter((s) => s.status === "done").length);
 let parent = $derived(
   task.parentId ? tasks.byId.get(task.parentId) : undefined,
 );
-let pending = $derived(task.id.startsWith("new-"));
 let tags = $derived((task.tags ?? []).filter((t) => t !== hideTag));
 let hasMeta = $derived(
   !!(
@@ -92,6 +91,7 @@ let hasMeta = $derived(
 
 <ListRow
   data-task-id={task.id}
+  data-sort-id={task.id}
   data-due={task.due ? dueDay(task.due) : undefined}
   selected={taskUi.selected.has(task.id)}
   muted={done}
@@ -101,7 +101,6 @@ let hasMeta = $derived(
   trailing={task.url || task.due || task.flagged ? trailing : undefined}
   class={cn(
     "transition-[opacity,background-color] duration-150 data-[swipe=left]:bg-selected data-[swipe=right]:bg-selected",
-    pending && "opacity-60",
     card && "bg-raised shadow-[0_0_0_1px_var(--color-border)] items-start py-2 [&>span:first-child]:mt-px",
   )}
   onclick={(e) => taskUi.click(task, e, rows)}

@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
 import type { Task } from "#lib/api/types.ts";
+import { byRules, clampSlot } from "#lib/domain/ordering.ts";
 import { flatten, type TaskGroup } from "#lib/domain/taskQuery.ts";
 import { cn } from "#lib/ui/cn.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
@@ -8,8 +9,9 @@ import Button from "#lib/ui/Button.svelte";
 import ContextMenu from "#lib/ui/ContextMenu.svelte";
 import List from "#lib/ui/List.svelte";
 import ListSection from "#lib/ui/ListSection.svelte";
+import { sortable } from "#lib/ui/sortable.ts";
 import BatchBar from "./BatchBar.svelte";
-import { setDue } from "./actions.ts";
+import { moveTo, setDue } from "./actions.ts";
 import { listKeys } from "./keys.ts";
 import TaskMenu from "./TaskMenu.svelte";
 import TaskRow from "./TaskRow.svelte";
@@ -21,6 +23,7 @@ let {
   showDate = true,
   hideTag,
   limit = Infinity,
+  reorderable = true,
   empty,
 }: {
   groups: TaskGroup[];
@@ -31,6 +34,8 @@ let {
   hideTag?: string;
   /** Rows rendered before "Show more" (long lists such as the Logbook). */
   limit?: number;
+  /** Rows can be dragged among the rows the sort ranks equal (not the Logbook). */
+  reorderable?: boolean;
   /** Rendered under a group with no tasks (empty agenda days). */
   empty?: Snippet<[TaskGroup]>;
 } = $props();
@@ -54,6 +59,35 @@ let windowed = $derived.by(() => {
   return out;
 });
 
+/** Where a dragged row may go: only within its own group, among its equals. */
+function place(id: string, key: string, index: number): number | null {
+  const group = windowed.find((g) => g.key === key);
+  const task = group?.tasks.find((t) => t.id === id);
+  if (!group || !task) return null;
+  const others = group.tasks.filter((t) => t.id !== id);
+  return clampSlot(others, task, index, byRules);
+}
+
+function drop(id: string, key: string, index: number) {
+  const group = windowed.find((g) => g.key === key);
+  if (!group) return;
+  moveTo(
+    group.tasks.filter((t) => t.id !== id),
+    id,
+    index,
+    byRules,
+  );
+}
+
+/** Keyboard reorder: one step up or down among the row's equals. */
+function nudge(id: string, step: 1 | -1) {
+  const group = windowed.find((g) => g.tasks.some((t) => t.id === id));
+  if (!group) return;
+  const i = group.tasks.findIndex((t) => t.id === id);
+  const index = place(id, group.key, i + step);
+  if (index !== null && index !== i) drop(id, group.key, index);
+}
+
 // One context menu for the whole list; the row under the pointer is the target.
 let menuOpen = $state(false);
 let menuTask = $state<Task | null>(null);
@@ -73,10 +107,10 @@ function oncontextmenu(e: MouseEvent) {
 }
 </script>
 
-<svelte:window onkeydown={(e) => listKeys(e, rows)} />
+<svelte:window onkeydown={(e) => listKeys(e, rows, reorderable ? nudge : undefined)} />
 
 {#snippet groupRows(group: TaskGroup)}
-  <List label={group.title || label}>
+  <List label={group.title || label} data-sort-list={reorderable ? group.key : undefined}>
     {#each group.tasks as task (task.id)}
       <TaskRow {task} {rows} showDate={group.showDate ?? showDate} hideTag={group.area ?? hideTag} />
     {/each}
@@ -88,7 +122,7 @@ function oncontextmenu(e: MouseEvent) {
     {#if menuTask}<TaskMenu task={menuTask} close={() => (menuOpen = false)} />{/if}
   {/snippet}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div {oncontextmenu}>
+  <div {oncontextmenu} {@attach reorderable ? sortable({ place, drop }) : undefined}>
     {#each windowed as group (group.key)}
       <div data-day={group.day} class={cn("scroll-mt-2", group.title && group.tasks.length === 0 ? "not-first:pt-3" : "not-first:pt-section")}>
       {#if group.title}

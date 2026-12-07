@@ -176,7 +176,7 @@ let empty = $derived(
   {:else if groups.length === 0 || flatten(groups).length === 0}
     <EmptyState icon={empty.icon} title={empty.title} description={empty.description} />
   {:else}
-    <TaskGroups {groups} label={title} hideTag={"area" in scope ? scope.area : undefined} limit={logbook ? 150 : Infinity} />
+    <TaskGroups {groups} label={title} hideTag={"area" in scope ? scope.area : undefined} limit={logbook ? 150 : Infinity} reorderable={!logbook} />
   {/if}
 </Page>
 

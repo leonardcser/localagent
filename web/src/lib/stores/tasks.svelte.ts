@@ -11,6 +11,7 @@ import {
 } from "#lib/api/tasks.ts";
 import type { Task, TaskPatch } from "#lib/api/types.ts";
 import { dueDay, localDay } from "#lib/domain/dates.ts";
+import { byOrder } from "#lib/domain/ordering.ts";
 import { isOpen } from "#lib/domain/taskQuery.ts";
 import { toasts } from "#lib/ui/toast.svelte.ts";
 import { Creates, newId } from "./creates.ts";
@@ -76,8 +77,7 @@ class Tasks {
       list.push(t);
       map.set(t.parentId, list);
     }
-    for (const list of map.values())
-      list.sort((a, b) => a.order - b.order || a.createdAtMs - b.createdAtMs);
+    for (const list of map.values()) list.sort(byOrder);
     return map;
   });
 

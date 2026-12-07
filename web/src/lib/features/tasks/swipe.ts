@@ -41,7 +41,8 @@ export function swipe(opts: {
         if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
         axis = Math.abs(mx) > Math.abs(my) ? "x" : "y";
       }
-      if (axis !== "x") return;
+      // A long press lifted the row for reordering (see sortable).
+      if (axis !== "x" || el.closest("[data-sorting]")) return;
       e.preventDefault();
       const min = opts.left ? -MAX : 0;
       dx = Math.max(min, Math.min(MAX, mx));

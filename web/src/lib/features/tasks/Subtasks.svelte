@@ -1,12 +1,15 @@
 <script lang="ts">
 import ChevronRight from "@lucide/svelte/icons/chevron-right";
+import GripVertical from "@lucide/svelte/icons/grip-vertical";
 import Plus from "@lucide/svelte/icons/plus";
 import X from "@lucide/svelte/icons/x";
 import type { Task } from "#lib/api/types.ts";
+import { noRules } from "#lib/domain/ordering.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import Checkbox from "#lib/ui/Checkbox.svelte";
 import IconButton from "#lib/ui/IconButton.svelte";
-import { toggleDone } from "./actions.ts";
+import { sortable } from "#lib/ui/sortable.ts";
+import { moveTo, toggleDone } from "./actions.ts";
 import { taskUi } from "./taskUi.svelte.ts";
 
 let { parent }: { parent: Task } = $props();
@@ -22,6 +25,19 @@ function add() {
   draft = "";
 }
 
+// Subtasks are in the user's order only, so any position is fine.
+const place = (_id: string, _list: string, index: number) =>
+  Math.max(0, Math.min(list.length - 1, index));
+
+function drop(id: string, _list: string, index: number) {
+  moveTo(
+    list.filter((t) => t.id !== id),
+    id,
+    index,
+    noRules,
+  );
+}
+
 function rename(t: Task, title: string) {
   const next = title.trim();
   if (next && next !== t.title) void tasks.update(t.id, { title: next });
@@ -29,14 +45,24 @@ function rename(t: Task, title: string) {
 </script>
 
 <!-- A checklist inside the task. Subtasks are tasks, so each can open on its own. -->
-<section aria-label="Subtasks">
+<section aria-label="Subtasks" {@attach sortable({ place, drop })}>
   <h3 class="flex h-ctl-sm items-center gap-2 text-sm font-medium text-fg-muted">
     Subtasks
     {#if list.length}<span class="tabular-nums text-fg-subtle">{done}/{list.length}</span>{/if}
   </h3>
-  <ul class="-mx-2 flex flex-col">
+  <ul class="-mx-2 flex flex-col" data-sort-list="subtasks">
     {#each list as t (t.id)}
-      <li class="group flex min-h-row items-center gap-3 rounded-md px-2 hover:bg-hover">
+      <li data-sort-id={t.id} class="group relative flex min-h-row items-center gap-3 rounded-md px-2 hover:bg-hover">
+        {#if list.length > 1}
+          <span
+            data-sort-handle
+            aria-hidden="true"
+            title="Drag to reorder"
+            class="absolute top-0 -left-3.5 flex h-row w-4 cursor-grab items-center justify-center text-fg-subtle opacity-0 group-hover:opacity-100 touch:opacity-60"
+          >
+            <GripVertical class="size-3.5" strokeWidth={1.75} />
+          </span>
+        {/if}
         <Checkbox
           checked={t.status === "done"}
           progress={t.status === "doing"}
