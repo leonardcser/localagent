@@ -1,5 +1,4 @@
-.PHONY: all web-build build build-all clean test lint fmt deps run help \
-        container container-gateway container-stop container-logs
+.PHONY: all web-build build build-all clean test lint fmt deps run deploy help
 
 # Build variables
 BINARY_NAME=localagent
@@ -11,29 +10,12 @@ MAIN_GO=$(CMD_DIR)/main.go
 VERSION?=$(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 LDFLAGS=-ldflags "-X main.version=$(VERSION)"
 
+# Deploy target (see remote-configs roles/localagent)
+DEPLOY_HOST?=dev@core
+
 # Go variables
 GO?=go
 GOFLAGS?=-v
-
-# Container variables
-CONTAINER_ENGINE?=podman
-CONTAINER_IMAGE?=localagent
-CONTAINER_TAG?=$(VERSION)
-CONTAINER_NAME?=localagent-gateway
-CONFIG_FILE?=$(HOME)/.localagent/config.json
-DATA_DIR?=$(CURDIR)/.localagent
-WORKSPACE_DIR?=$(DATA_DIR)/workspace
-TZ?=$(shell cat /etc/timezone 2>/dev/null || readlink /etc/localtime 2>/dev/null | sed 's|.*/zoneinfo/||' || echo UTC)
-CA_CERT?=
-ENV_PASS?=
-comma := ,
-
-# Runtime: krun on Linux, not available on macOS
-ifeq ($(UNAME_S),Linux)
-	CONTAINER_RUNTIME_FLAG=--runtime=krun
-else
-	CONTAINER_RUNTIME_FLAG=
-endif
 
 # OS detection
 UNAME_S:=$(shell uname -s)
@@ -116,42 +98,12 @@ deps:
 run: build
 	@$(BUILD_DIR)/$(BINARY_NAME) $(ARGS)
 
-## container: Build the container image
-container:
-	@echo "Building container image $(CONTAINER_IMAGE):$(CONTAINER_TAG)..."
-	@$(CONTAINER_ENGINE) build -t $(CONTAINER_IMAGE):$(CONTAINER_TAG) -f Containerfile .
-	@$(CONTAINER_ENGINE) tag $(CONTAINER_IMAGE):$(CONTAINER_TAG) $(CONTAINER_IMAGE):latest
-	@$(CONTAINER_ENGINE) image prune -f --filter "until=24h" >/dev/null 2>&1 || true
-	@echo "Container image built: $(CONTAINER_IMAGE):$(CONTAINER_TAG)"
-
-## container-gateway: Run gateway
-container-gateway:
-	@mkdir -p $(WORKSPACE_DIR)
-	@echo "Starting localagent gateway..."
-	@$(CONTAINER_ENGINE) run -d \
-		--name $(CONTAINER_NAME) \
-		$(CONTAINER_RUNTIME_FLAG) \
-		--network=pasta \
-		--restart=unless-stopped \
-		-e TZ=$(TZ) \
-		$(foreach v,$(subst $(comma), ,$(ENV_PASS)),-e $(v)) \
-		$(if $(CA_CERT),-v $(CA_CERT):/usr/local/share/ca-certificates/custom-ca.crt:ro$(comma)Z) \
-		-v $(CONFIG_FILE):/home/localagent/.localagent/config.json:ro,Z \
-		-v $(DATA_DIR):/home/localagent/.localagent:Z \
-		-p 18790:18790 \
-		-p 18791:18791 \
-		$(CONTAINER_IMAGE):latest gateway
-	@echo "Gateway started: $(CONTAINER_NAME)"
-
-## container-stop: Stop and remove the container
-container-stop:
-	@$(CONTAINER_ENGINE) stop $(CONTAINER_NAME) 2>/dev/null || true
-	@$(CONTAINER_ENGINE) rm $(CONTAINER_NAME) 2>/dev/null || true
-	@echo "Container stopped and removed"
-
-## container-logs: Show container logs
-container-logs:
-	@$(CONTAINER_ENGINE) logs -f $(CONTAINER_NAME)
+## deploy: Build the committed HEAD on core and restart it
+deploy:
+	@git diff --quiet HEAD || echo "Uncommitted changes are not deployed."
+	@git archive HEAD | ssh $(DEPLOY_HOST) localagent-build $(shell git describe --tags --always)
+	@ssh $(DEPLOY_HOST) systemctl --user restart localagent
+	@echo "Deployed $(shell git describe --tags --always) to $(DEPLOY_HOST)"
 
 ## help: Show this help message
 help:
@@ -161,13 +113,6 @@ help:
 	@echo ""
 	@echo "Targets:"
 	@grep -E '^## ' $(MAKEFILE_LIST) | sed 's/## /  /'
-	@echo ""
-	@echo "Container Variables:"
-	@echo "  CONTAINER_ENGINE   Container runtime (default: podman)"
-	@echo "  CONTAINER_IMAGE    Image name (default: localagent)"
-	@echo "  CONFIG_FILE        Config file path (default: ~/.localagent/config.json)"
-	@echo "  DATA_DIR           Data directory (default: ./.localagent)"
-	@echo "  WORKSPACE_DIR      Workspace directory (default: DATA_DIR/workspace)"
 	@echo ""
 	@echo "Current Configuration:"
 	@echo "  Platform: $(PLATFORM)/$(ARCH)"
