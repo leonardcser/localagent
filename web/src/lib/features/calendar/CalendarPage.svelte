@@ -147,11 +147,13 @@ function newBlock() {
   });
 }
 
-// Scroll the hour grid to the working day when it appears.
+// Scroll the hour grid to the working day when it appears, once the data is
+// in: all-day tasks grow the sticky header, which would cover the start.
 let scrolledFor = "";
 $effect(() => {
   const k = view === "month" ? "" : `${view}`;
   if (!k || !grid || k === scrolledFor) return;
+  if (!tasks.loaded || !blocks.loaded) return;
   scrolledFor = k;
   void tick().then(() => grid?.scrollToStart());
 });
