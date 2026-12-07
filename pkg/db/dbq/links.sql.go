@@ -100,6 +100,21 @@ func (q *Queries) ListLinks(ctx context.Context) ([]Link, error) {
 	return items, nil
 }
 
+const setLinkTags = `-- name: SetLinkTags :exec
+UPDATE links SET tags = ?, updated_at_ms = ? WHERE id = ?
+`
+
+type SetLinkTagsParams struct {
+	Tags        string `json:"tags"`
+	UpdatedAtMs int64  `json:"updatedAtMs"`
+	ID          string `json:"id"`
+}
+
+func (q *Queries) SetLinkTags(ctx context.Context, arg SetLinkTagsParams) error {
+	_, err := q.db.ExecContext(ctx, setLinkTags, arg.Tags, arg.UpdatedAtMs, arg.ID)
+	return err
+}
+
 const updateLink = `-- name: UpdateLink :exec
 UPDATE links SET url=?, title=?, description=?, tags=?, updated_at_ms=? WHERE id=?
 `

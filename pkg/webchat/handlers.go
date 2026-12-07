@@ -552,3 +552,41 @@ func (s *Server) handleLinkDelete(c *echo.Context) error {
 	}
 	return c.NoContent(http.StatusNoContent)
 }
+
+// --- Areas and tags ---
+
+func (s *Server) handleAreaList(c *echo.Context) error {
+	areas := s.todoService.ListAreas()
+	if areas == nil {
+		areas = []todo.Area{}
+	}
+	return c.JSON(http.StatusOK, map[string]any{"areas": areas})
+}
+
+// handleAreaUpdate sets an area's color; a null hue restores the default.
+func (s *Server) handleAreaUpdate(c *echo.Context) error {
+	var body struct {
+		Hue *int `json:"hue"`
+	}
+	if err := bindJSON(c, &body); err != nil {
+		return err
+	}
+	if err := s.todoService.SetAreaHue(c.Param("name"), body.Hue); err != nil {
+		return todoError(err)
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
+func (s *Server) handleTagRename(c *echo.Context) error {
+	var body struct {
+		From string `json:"from"`
+		To   string `json:"to"`
+	}
+	if err := bindJSON(c, &body); err != nil {
+		return err
+	}
+	if err := s.todoService.RenameTag(body.From, body.To); err != nil {
+		return todoError(err)
+	}
+	return c.NoContent(http.StatusNoContent)
+}

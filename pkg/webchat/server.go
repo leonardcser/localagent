@@ -127,6 +127,10 @@ func (s *Server) setupRoutes() {
 	e.PUT("/api/blocks/:id", s.handleBlockUpdate)
 	e.DELETE("/api/blocks/:id", s.handleBlockDelete)
 
+	e.GET("/api/areas", s.handleAreaList)
+	e.PUT("/api/areas/:name", s.handleAreaUpdate)
+	e.POST("/api/tags/rename", s.handleTagRename)
+
 	e.GET("/api/links", s.handleLinkList)
 	e.POST("/api/links", s.handleLinkCreate)
 	e.PUT("/api/links/:id", s.handleLinkUpdate)

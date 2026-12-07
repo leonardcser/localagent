@@ -41,6 +41,7 @@ type OutgoingEvent struct {
 	TaskData   *todo.Task    `json:"task,omitempty"`
 	BlockData  *todo.Block   `json:"block,omitempty"`
 	LinkData   *todo.Link    `json:"link,omitempty"`
+	Areas      []todo.Area   `json:"areas,omitempty"`
 }
 
 // ChatMessage is a message of the chat timeline as the API sends it.
@@ -254,6 +255,13 @@ func (ch *WebChatChannel) BroadcastLinkEvent(evt todo.LinkEvent) {
 		Action:   evt.Action,
 		LinkData: &evt.Link,
 	})
+}
+
+func (ch *WebChatChannel) BroadcastAreas(areas []todo.Area) {
+	if areas == nil {
+		areas = []todo.Area{}
+	}
+	ch.broadcast(OutgoingEvent{Type: "areas", Areas: areas})
 }
 
 // Remind posts a task reminder to the chat and sends it as a push

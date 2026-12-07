@@ -17,6 +17,7 @@ var migrations = []migration{
 	{4, migrateBackfillTaskOrder},
 	{5, migrateAddReminders},
 	{6, migrateFlagTasks},
+	{7, migrateCreateAreas},
 }
 
 func Migrate(db *sql.DB) error {
@@ -148,4 +149,13 @@ func migrateFlagTasks(tx *sql.Tx) error {
 		}
 	}
 	return nil
+}
+
+// migrateCreateAreas stores the colors chosen for areas (top-level tags).
+func migrateCreateAreas(tx *sql.Tx) error {
+	_, err := tx.Exec(`CREATE TABLE areas (
+		name TEXT PRIMARY KEY,
+		hue  INTEGER NOT NULL
+	)`)
+	return err
 }

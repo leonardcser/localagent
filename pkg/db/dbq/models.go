@@ -8,6 +8,11 @@ import (
 	"database/sql"
 )
 
+type Area struct {
+	Name string `json:"name"`
+	Hue  int64  `json:"hue"`
+}
+
 type Block struct {
 	ID          string `json:"id"`
 	TaskID      string `json:"taskId"`

@@ -50,3 +50,8 @@ CREATE TABLE sent_reminders (
     sent_at_ms INTEGER NOT NULL,
     PRIMARY KEY (task_id, offset, fire_at_ms)
 );
+
+CREATE TABLE areas (
+    name TEXT PRIMARY KEY,
+    hue  INTEGER NOT NULL
+);

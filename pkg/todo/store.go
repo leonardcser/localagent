@@ -46,6 +46,7 @@ type TodoService struct {
 	listener      func(TaskEvent)
 	blockListener func(BlockEvent)
 	linkListener  func(LinkEvent)
+	areaListener  func([]Area)
 }
 
 func NewTodoService(database *sql.DB) *TodoService {

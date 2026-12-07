@@ -1,4 +1,11 @@
-import type { ActivityEvent, Block, ChatMessage, Link, Task } from "./types.ts";
+import type {
+  ActivityEvent,
+  Area,
+  Block,
+  ChatMessage,
+  Link,
+  Task,
+} from "./types.ts";
 
 type Change = "created" | "updated" | "deleted";
 
@@ -10,7 +17,8 @@ export type LiveEvent =
   | { type: "activity"; event: ActivityEvent }
   | { type: "task"; action: Change; task: Task }
   | { type: "block"; action: Change; block: Block }
-  | { type: "link"; action: Change; link: Link };
+  | { type: "link"; action: Change; link: Link }
+  | { type: "areas"; areas: Area[] };
 
 export interface EventHandlers {
   onEvent: (event: LiveEvent) => void;

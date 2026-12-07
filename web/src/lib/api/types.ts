@@ -40,6 +40,12 @@ export type BlockPatch = Partial<
   note?: string | null;
 };
 
+/** The color chosen for an area (a top-level tag). */
+export interface Area {
+  name: string;
+  hue: number;
+}
+
 /** A saved link of the link library. */
 export interface Link {
   id: string;

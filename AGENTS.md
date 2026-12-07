@@ -78,11 +78,13 @@ uses the OpenAI-compatible chat completions API to talk to any LLM provider
   `cli:default`.
 - **`webchat`** - HTTP server (Echo v5) serving the SvelteKit SPA and the JSON
   API (`/api/messages`, `/api/upload`, `/api/history`, `/api/events` SSE,
-  tasks, blocks, links, images, voice). Errors are always `{"error": "..."}`
+  tasks, blocks, links, areas, images, voice). Errors are always `{"error": "..."}`
   with a matching status; cross-origin state-changing requests are rejected.
   Uploads are referenced by file name, never by server path. Static files are
   embedded via `//go:embed`.
-- **`todo`** - Tasks, time blocks and links in SQLite. Validates input and
+- **`todo`** - Tasks, time blocks, links and area colors in SQLite. Tags are
+  hierarchical (`heig::s7`); the top level is an area. `RenameTag` renames a
+  tag and its nested tags on every task and link. Validates input and
   returns `ErrNotFound` / `*InvalidError`, which the API maps to 404 / 400.
 - **`prompts`** - All prompt templates loaded via `//go:embed` from `.txt` files
   in the same package.

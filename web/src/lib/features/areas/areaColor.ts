@@ -1,9 +1,17 @@
 import { tagPath } from "#lib/domain/tags.ts";
+import { areas } from "#lib/stores/areas.svelte.ts";
 
 // Hues far enough apart to tell areas apart at a glance, without the yellows
 // that turn muddy as a dark fill. Blue (the accent's 258) marks untagged
 // items and red (the flag's 24) marks flagged ones, so areas use neither.
-const HUES = [55, 145, 195, 225, 300, 345];
+export const AREA_HUES = [
+  { hue: 55, name: "Orange" },
+  { hue: 145, name: "Green" },
+  { hue: 195, name: "Teal" },
+  { hue: 225, name: "Blue" },
+  { hue: 300, name: "Purple" },
+  { hue: 345, name: "Pink" },
+] as const;
 const ACCENT_HUE = 258;
 /** The hue of flagged items, the flag's red. */
 export const FLAG_HUE = 24;
@@ -14,9 +22,14 @@ function hash(s: string): number {
   return Math.abs(h);
 }
 
-/** A stable hue for an area (the top level of a tag). */
+/** The hue an area gets from its name when none is chosen. */
+export function defaultHue(area: string): number {
+  return AREA_HUES[hash(area) % AREA_HUES.length].hue;
+}
+
+/** The hue of an area (the top level of a tag): chosen, or from its name. */
 export function areaHue(area: string): number {
-  return HUES[hash(area) % HUES.length];
+  return areas.hue(area) ?? defaultHue(area);
 }
 
 /** The hue of something tagged: its first tag's area, or the accent's. */

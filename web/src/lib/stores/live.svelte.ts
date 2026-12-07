@@ -1,5 +1,6 @@
 import { reportActive } from "#lib/api/chat.ts";
 import { connectEvents, type LiveEvent } from "#lib/api/events.ts";
+import { areas } from "./areas.svelte.ts";
 import { blocks } from "./blocks.svelte.ts";
 import { chat } from "./chat.svelte.ts";
 import { links } from "./links.svelte.ts";
@@ -40,6 +41,9 @@ class Live {
       case "link":
         links.applyEvent(event.action, event.link);
         break;
+      case "areas":
+        areas.apply(event.areas);
+        break;
     }
   }
 
@@ -58,6 +62,7 @@ class Live {
         if (resumed) {
           chat.resync();
           tasks.load();
+          areas.load();
           if (blocks.loaded) blocks.load();
           if (links.loaded) links.load();
         }

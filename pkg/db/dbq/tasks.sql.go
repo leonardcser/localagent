@@ -221,6 +221,21 @@ func (q *Queries) MaxTaskOrder(ctx context.Context) (float64, error) {
 	return column_1, err
 }
 
+const setTaskTags = `-- name: SetTaskTags :exec
+UPDATE tasks SET tags = ?, updated_at_ms = ? WHERE id = ?
+`
+
+type SetTaskTagsParams struct {
+	Tags        string `json:"tags"`
+	UpdatedAtMs int64  `json:"updatedAtMs"`
+	ID          string `json:"id"`
+}
+
+func (q *Queries) SetTaskTags(ctx context.Context, arg SetTaskTagsParams) error {
+	_, err := q.db.ExecContext(ctx, setTaskTags, arg.Tags, arg.UpdatedAtMs, arg.ID)
+	return err
+}
+
 const updateTask = `-- name: UpdateTask :exec
 UPDATE tasks SET title = ?, description = ?, status = ?, flagged = ?, url = ?, due = ?, recurrence = ?, tags = ?, reminders = ?, parent_id = ?, sort_order = ?, updated_at_ms = ?, done_at_ms = ? WHERE id = ?
 `

@@ -13,3 +13,6 @@ UPDATE links SET url=?, title=?, description=?, tags=?, updated_at_ms=? WHERE id
 
 -- name: DeleteLink :execresult
 DELETE FROM links WHERE id = ?;
+
+-- name: SetLinkTags :exec
+UPDATE links SET tags = ?, updated_at_ms = ? WHERE id = ?;

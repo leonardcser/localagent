@@ -281,6 +281,7 @@ func gatewayCmd() {
 	agentLoop.GetTodoService().SetListener(webCh.BroadcastTaskEvent)
 	agentLoop.GetTodoService().SetBlockListener(webCh.BroadcastBlockEvent)
 	agentLoop.GetTodoService().SetLinkListener(webCh.BroadcastLinkEvent)
+	agentLoop.GetTodoService().SetAreaListener(webCh.BroadcastAreas)
 	channelManager.RegisterChannel("web", webCh)
 	agentLoop.SetActivityEmitter(webCh)
 

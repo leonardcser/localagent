@@ -9,7 +9,7 @@ import {
   type TaskSort,
   type ViewOptions,
 } from "#lib/domain/taskView.ts";
-import { areaHue, markColor } from "#lib/ui/areaColor.ts";
+import { areaHue, markColor } from "#lib/features/areas/areaColor.ts";
 import IconButton from "#lib/ui/IconButton.svelte";
 import Menu from "#lib/ui/Menu.svelte";
 import MenuItem from "#lib/ui/MenuItem.svelte";

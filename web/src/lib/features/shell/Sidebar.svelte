@@ -4,11 +4,20 @@ import ChevronRight from "@lucide/svelte/icons/chevron-right";
 import Hash from "@lucide/svelte/icons/hash";
 import PanelLeft from "@lucide/svelte/icons/panel-left";
 import Search from "@lucide/svelte/icons/search";
+import { goto } from "$app/navigation";
 import { page } from "$app/state";
-import { areaHref, type TagNode, tagPath, tagTree } from "#lib/domain/tags.ts";
+import {
+  areaHref,
+  inArea,
+  type TagNode,
+  tagPath,
+  tagTree,
+} from "#lib/domain/tags.ts";
 import { chat } from "#lib/stores/chat.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
-import { areaHue, markColor } from "#lib/ui/areaColor.ts";
+import AreaMenu from "#lib/features/areas/AreaMenu.svelte";
+import { areaHue, markColor } from "#lib/features/areas/areaColor.ts";
+import { areas as areaColors } from "#lib/stores/areas.svelte.ts";
 import { cn } from "#lib/ui/cn.ts";
 import IconButton from "#lib/ui/IconButton.svelte";
 import Kbd from "#lib/ui/Kbd.svelte";
@@ -78,24 +87,72 @@ function toggle(tag: string) {
 }
 
 let pathname = $derived(decodeURIComponent(page.url.pathname));
+
+/** The area being renamed in place. */
+let renaming = $state<string | null>(null);
+
+function focusSelect(el: HTMLInputElement) {
+  el.focus();
+  el.select();
+}
+
+/** Renames the area's last level; its page and open parents follow it. */
+async function rename(node: TagNode, label: string) {
+  // Enter ends the edit, then the field's blur would submit it again.
+  if (renaming !== node.tag) return;
+  renaming = null;
+  label = label.trim();
+  if (!label || label === node.label) return;
+  const to = [...tagPath(node.tag).slice(0, -1), label].join("::");
+  if (!(await areaColors.rename(node.tag, to))) return;
+  const moved = (tag: string) =>
+    inArea(tag, node.tag) ? to + tag.slice(node.tag.length) : tag;
+  expanded = new Set([...expanded].map(moved));
+  const open = pathname
+    .match(/^\/area\/(.+)$/)?.[1]
+    .split("/")
+    .join("::");
+  if (open && moved(open) !== open)
+    void goto(areaHref(moved(open)), { replaceState: true });
+}
 </script>
 
 {#snippet areas(nodes: TagNode[], depth: number)}
   {#each nodes as node (node.tag)}
     {@const href = areaHref(node.tag)}
+    {@const color = markColor(areaHue(tagPath(node.tag)[0]))}
     <div class="relative">
-      <SidebarItem
-        {href}
-        label={node.label}
-        count={tasks.counts.areas[node.tag]}
-        active={pathname === decodeURIComponent(href)}
-        icon={Hash}
-        iconColor={markColor(areaHue(tagPath(node.tag)[0]))}
-        disclosure={!compact && node.children.length > 0}
-        {depth}
-        {compact}
-      />
-      {#if !compact && node.children.length > 0}
+      {#if renaming === node.tag}
+        <div class="flex h-ctl-sm items-center gap-2 rounded-md bg-selected pr-1 touch:h-ctl-md" style:padding-left="{8 + depth * 16}px">
+          <Hash class="size-icon shrink-0" style="color: {color}" strokeWidth={1.75} />
+          <input
+            {@attach focusSelect}
+            aria-label="Area name"
+            value={node.label}
+            class="min-w-0 flex-1 bg-transparent text-base text-fg outline-none"
+            onkeydown={(e) => {
+              if (e.key === "Enter") rename(node, e.currentTarget.value);
+              else if (e.key === "Escape") renaming = null;
+            }}
+            onblur={(e) => rename(node, e.currentTarget.value)}
+          />
+        </div>
+      {:else}
+        <AreaMenu tag={node.tag} onrename={compact ? undefined : () => (renaming = node.tag)}>
+          <SidebarItem
+            {href}
+            label={node.label}
+            count={tasks.counts.areas[node.tag]}
+            active={pathname === decodeURIComponent(href)}
+            icon={Hash}
+            iconColor={color}
+            disclosure={!compact && node.children.length > 0}
+            {depth}
+            {compact}
+          />
+        </AreaMenu>
+      {/if}
+      {#if !compact && node.children.length > 0 && renaming !== node.tag}
         <button
           type="button"
           aria-label={collapsed.has(node.tag) ? `Expand ${node.label}` : `Collapse ${node.label}`}

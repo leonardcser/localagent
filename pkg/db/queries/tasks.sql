@@ -28,3 +28,6 @@ SELECT COUNT(*) FROM tasks;
 
 -- name: UpdateTask :exec
 UPDATE tasks SET title = ?, description = ?, status = ?, flagged = ?, url = ?, due = ?, recurrence = ?, tags = ?, reminders = ?, parent_id = ?, sort_order = ?, updated_at_ms = ?, done_at_ms = ? WHERE id = ?;
+
+-- name: SetTaskTags :exec
+UPDATE tasks SET tags = ?, updated_at_ms = ? WHERE id = ?;

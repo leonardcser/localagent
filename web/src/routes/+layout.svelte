@@ -16,6 +16,7 @@ import { installShortcuts } from "#lib/features/shell/shortcuts.svelte.ts";
 import VoiceOverlay from "#lib/features/voice/VoiceOverlay.svelte";
 import { voice } from "#lib/features/voice/voice.svelte.ts";
 import { registerServiceWorker } from "#lib/serviceWorker.ts";
+import { areas } from "#lib/stores/areas.svelte.ts";
 import { chat } from "#lib/stores/chat.svelte.ts";
 import { live } from "#lib/stores/live.svelte.ts";
 import { session } from "#lib/stores/session.svelte.ts";
@@ -36,6 +37,7 @@ $effect(() => {
 $effect(() => {
   if (!ready) return;
   void tasks.load();
+  void areas.load();
   void chat.load();
   return live.start();
 });

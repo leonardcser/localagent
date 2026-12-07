@@ -293,6 +293,23 @@ func TestTaskAPI(t *testing.T) {
 	expectError(t, e.json("DELETE", "/api/tasks/"+task.ID, nil), http.StatusNotFound)
 }
 
+func TestAreaAPI(t *testing.T) {
+	e := newTestEnv(t)
+	e.json("POST", "/api/tasks", map[string]any{"title": "t", "tags": []string{"side projects::web"}})
+
+	expect(t, e.json("PUT", "/api/areas/side%20projects", map[string]any{"hue": 195}), http.StatusNoContent)
+	expectError(t, e.json("PUT", "/api/areas/side%20projects", map[string]any{"hue": 400}), http.StatusBadRequest)
+	expect(t, e.json("POST", "/api/tags/rename", map[string]any{"from": "side projects", "to": "code"}), http.StatusNoContent)
+	expectError(t, e.json("POST", "/api/tags/rename", map[string]any{"from": "nope", "to": "x"}), http.StatusNotFound)
+
+	areas := decode[struct {
+		Areas []todo.Area `json:"areas"`
+	}](t, e.json("GET", "/api/areas", nil))
+	if len(areas.Areas) != 1 || areas.Areas[0] != (todo.Area{Name: "code", Hue: 195}) {
+		t.Fatalf("areas = %+v", areas)
+	}
+}
+
 func TestBlockAndLinkValidation(t *testing.T) {
 	e := newTestEnv(t)
 

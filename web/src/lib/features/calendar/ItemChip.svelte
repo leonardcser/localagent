@@ -1,6 +1,11 @@
 <script lang="ts">
 import { formatMinutes } from "#lib/domain/calendar.ts";
-import { FLAG_HUE, fillColor, markColor, tagsHue } from "#lib/ui/areaColor.ts";
+import {
+  FLAG_HUE,
+  fillColor,
+  markColor,
+  tagsHue,
+} from "#lib/features/areas/areaColor.ts";
 import Checkbox from "#lib/ui/Checkbox.svelte";
 import { cn } from "#lib/ui/cn.ts";
 import type { CalendarItem, Segment } from "./items.ts";
