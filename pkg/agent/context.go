@@ -110,7 +110,7 @@ func (cb *ContextBuilder) buildToolsSection() string {
 	return sb.String()
 }
 
-func (cb *ContextBuilder) BuildSystemPrompt(includeHeartbeat bool) string {
+func (cb *ContextBuilder) BuildSystemPrompt() string {
 	parts := []string{}
 
 	// Core identity section
@@ -120,13 +120,6 @@ func (cb *ContextBuilder) BuildSystemPrompt(includeHeartbeat bool) string {
 	bootstrapContent := cb.LoadBootstrapFiles()
 	if bootstrapContent != "" {
 		parts = append(parts, bootstrapContent)
-	}
-
-	// Heartbeat behavior is only relevant for heartbeat polls. Applying it to
-	// normal user turns or cron jobs creates conflicting instructions that bias
-	// the model toward silence.
-	if includeHeartbeat {
-		parts = append(parts, prompts.HeartbeatSystem)
 	}
 
 	// Skills - show summary, AI can read full content with read_file tool
@@ -166,10 +159,10 @@ func (cb *ContextBuilder) LoadBootstrapFiles() string {
 
 // BuildMessages assembles the request for one turn. channelPrompt holds
 // channel-specific instructions (e.g. a voice call) and may be empty.
-func (cb *ContextBuilder) BuildMessages(history []providers.Message, summary string, currentMessage string, media []string, channel, chatID, channelPrompt string, includeHeartbeat bool) []providers.Message {
+func (cb *ContextBuilder) BuildMessages(history []providers.Message, summary string, currentMessage string, media []string, channel, chatID, channelPrompt string) []providers.Message {
 	messages := []providers.Message{}
 
-	systemPrompt := cb.BuildSystemPrompt(includeHeartbeat)
+	systemPrompt := cb.BuildSystemPrompt()
 
 	// Add Current Session info if provided
 	if channel != "" && chatID != "" {

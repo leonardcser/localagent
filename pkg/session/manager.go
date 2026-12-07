@@ -170,10 +170,8 @@ func (sm *SessionManager) AddFullMessage(sessionKey string, msg providers.Messag
 // carry nothing (see IsNoise) are dropped, and so is a proactive message that
 // repeats the previous visible one; ok is false then.
 func (sm *SessionManager) Post(sessionKey string, src Source, role, content string, media []string) (msg Message, ok bool) {
-	if role == "assistant" && len(media) == 0 {
-		if IsNoise(content) || (src.Proactive() && isSilentMonologue(content)) {
-			return Message{}, false
-		}
+	if role == "assistant" && len(media) == 0 && IsNoise(content) {
+		return Message{}, false
 	}
 
 	sm.mu.Lock()

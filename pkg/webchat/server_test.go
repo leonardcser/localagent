@@ -385,7 +385,7 @@ func TestHistoryPagingAndDismiss(t *testing.T) {
 
 	sessions.Post(WebSessionKey, session.SourceUser, "user", "hi", nil)
 	sessions.Post(WebSessionKey, session.SourceReply, "assistant", "hello", nil)
-	for _, c := range []string{"HEARTBEAT_OK", "Pay the insurance", "Pay the insurance", ""} {
+	for _, c := range []string{"", "Pay the insurance", "Pay the insurance"} {
 		sessions.Deliver(e.bus, WebSessionKey, "web", "default", session.SourceHeartbeat, c, nil)
 	}
 	if out, _ := e.bus.SubscribeOutbound(context.Background()); out.ID != 3 || out.Source != "heartbeat" {

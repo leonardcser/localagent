@@ -21,6 +21,10 @@ type ToolResult struct {
 	// When true, the result should be treated as an error.
 	IsError bool `json:"is_error"`
 
+	// EndTurn ends the agent turn after this tool call: the tool result is
+	// the outcome and no further model reply is needed.
+	EndTurn bool `json:"end_turn,omitempty"`
+
 	// Err is the underlying error (not JSON serialized).
 	// Used for internal error handling and logging.
 	Err error `json:"-"`

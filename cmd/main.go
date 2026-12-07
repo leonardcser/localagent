@@ -4,11 +4,13 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -26,6 +28,7 @@ import (
 	"localagent/pkg/providers"
 	"localagent/pkg/proxy"
 	"localagent/pkg/reminder"
+	"localagent/pkg/todo"
 	"localagent/pkg/tools"
 	"localagent/pkg/voice"
 	"localagent/pkg/webchat"
@@ -250,36 +253,24 @@ func gatewayCmd() {
 	}
 	sessions := agentLoop.GetSessionManager()
 	heartbeatService.SetSessionManager(sessions)
-	heartbeatService.SetHandler(func(prompt, channel, chatID string, isCronEvent bool) *tools.ToolResult {
+	heartbeatService.SetCheckIn(agentLoop.ProcessCheckIn)
+	heartbeatService.SetSources(checkInSources(cfg, agentLoop.GetTodoService()))
+	heartbeatService.SetEventHandler(func(prompt, channel, chatID string) *tools.ToolResult {
 		if channel == "" || chatID == "" {
 			channel, chatID = "cli", "direct"
 		}
-		// Remember where the turn starts so HEARTBEAT_OK turns can be rolled back
 		lastID := sessions.LastID("heartbeat")
-		response, err := agentLoop.ProcessHeartbeat(context.Background(), prompt, channel, chatID)
+		response, err := agentLoop.ProcessEvent(context.Background(), prompt, channel, chatID)
 		if err != nil {
-			return tools.ErrorResult(fmt.Sprintf("Heartbeat error: %v", err))
+			return tools.ErrorResult(fmt.Sprintf("Cron event error: %v", err))
 		}
-
-		// If the message tool was called during heartbeat, it already
-		// delivered the message to the user and persisted it to the
-		// target session. Return silent to avoid duplicate delivery.
+		// The message tool already delivered the reminder and kept it in the
+		// target session: only the delivered message stays in history.
 		if agentLoop.WasMessageToolCalled() {
 			sessions.Rewind("heartbeat", lastID)
-			return tools.SilentResult("Heartbeat delivered via message tool")
+			return tools.SilentResult("Delivered via message tool")
 		}
-
-		if isCronEvent {
-			return tools.NewToolResult(strings.TrimSpace(response))
-		}
-		text, skip := heartbeat.StripHeartbeatToken(response)
-		if skip {
-			// Remove the HEARTBEAT_OK turn from session so only
-			// actual alerts survive in the rolling history.
-			sessions.Rewind("heartbeat", lastID)
-			return tools.SilentResult("Heartbeat OK")
-		}
-		return tools.NewToolResult(text)
+		return tools.NewToolResult(strings.TrimSpace(response))
 	})
 
 	channelManager := channels.NewManager(msgBus)
@@ -400,6 +391,29 @@ func newVoiceChannel(cfg *config.Config, msgBus *bus.MessageBus, agentLoop *agen
 		},
 		Triage: agentLoop.VoiceTriage,
 	})
+}
+
+// checkInSources reads the open tasks due by today, the top stories and,
+// with Home Assistant configured, the user's location.
+func checkInSources(cfg *config.Config, todos *todo.TodoService) heartbeat.Sources {
+	src := heartbeat.Sources{
+		Tasks: func() []todo.Task {
+			due := todos.QueryTasks(todo.TaskQuery{DueBefore: time.Now().Format(time.DateOnly)})
+			return slices.DeleteFunc(due, func(t todo.Task) bool { return t.Status == "done" })
+		},
+		Stories: heartbeat.TopStories,
+	}
+	if ha := cfg.Tools.HomeAssistant; ha.URL != "" {
+		location := tools.NewLocationTool(ha.URL, ha.ResolveAPIKey(), ha.LocationUser)
+		src.Location = func(ctx context.Context) (string, error) {
+			res := location.Execute(ctx, nil)
+			if res.IsError {
+				return "", errors.New(res.ForLLM)
+			}
+			return res.ForLLM, nil
+		}
+	}
+	return src
 }
 
 func statusCmd() {

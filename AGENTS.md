@@ -86,9 +86,13 @@ uses the OpenAI-compatible chat completions API to talk to any LLM provider
 - **`skills`** - Skill system. Skills are `SKILL.md` files with YAML frontmatter
   (name, description). Loaded from three sources with priority: workspace >
   global (`~/.localagent/skills`) > builtin (`skills/` in working directory).
-- **`heartbeat`** - Periodic background task that reads `HEARTBEAT.md` from
-  workspace, sends it through the agent, and delivers results to the last active
-  channel.
+- **`heartbeat`** - Periodic check-ins and cron event delivery. A check-in
+  gathers due tasks, top stories (`news`) and location, and asks the agent only
+  when something is new since the last one. The agent must end with the
+  `checkin` tool: skip, or send one message that links every story it cites.
+  Memory of sent messages and presented items is in `state/checkin.json`.
+- **`news`** - Structured stories from Hacker News, Lobsters and Hugging Face
+  papers, shared by the news tools and check-ins.
 - **`config`** - JSON config loaded from `~/.localagent/config.json`. Supports
   env var overrides (`LOCALAGENT_*`).
 - **`state`** - Atomic file-based state persistence (last channel, last chat
@@ -98,8 +102,9 @@ uses the OpenAI-compatible chat completions API to talk to any LLM provider
 ### Tool result model
 
 `ToolResult` has three content fields: `ForLLM` (fed back to the LLM), `ForUser`
-(sent directly to the user), and `Silent` (suppresses user output). Constructor
-helpers: `NewToolResult`, `ErrorResult`, `SilentResult`.
+(sent directly to the user), and `Silent` (suppresses user output). `EndTurn`
+ends the agent turn after the call, for tools whose result is the outcome.
+Constructor helpers: `NewToolResult`, `ErrorResult`, `SilentResult`.
 
 ### Frontend (`web/`)
 

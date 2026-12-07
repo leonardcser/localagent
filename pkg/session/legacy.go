@@ -36,7 +36,7 @@ func upgradeLegacy(path string, s *Session) error {
 		if m.Source != "" && m.Source != SourceUser {
 			repeat := lastVisible != nil && lastVisible.Source.Proactive() && m.Source.Proactive() &&
 				strings.TrimSpace(lastVisible.Msg.Content) == strings.TrimSpace(m.Msg.Content)
-			if IsNoise(m.Msg.Content) || (m.Source.Proactive() && isSilentMonologue(m.Msg.Content)) || repeat {
+			if IsNoise(m.Msg.Content) || (m.Source.Proactive() && legacySilence(m.Msg.Content)) || repeat {
 				dropped++
 				continue
 			}
@@ -89,4 +89,11 @@ func backup(src, dst string) error {
 		return err
 	}
 	return os.WriteFile(dst, data, 0644)
+}
+
+// legacySilence matches what old check-ins posted instead of staying silent:
+// the HEARTBEAT_OK token, bare or wrapped in reasoning, and "No message sent"
+// monologues.
+func legacySilence(content string) bool {
+	return strings.Contains(content, "HEARTBEAT_OK") || strings.HasPrefix(strings.TrimSpace(content), "No message sent")
 }

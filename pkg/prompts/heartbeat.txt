@@ -1,5 +1,0 @@
-Heartbeat poll. Gather context now - call all three tools before deciding.
-
-Check your recent heartbeat history above. DO NOT repeat anything you've already said - not the same topic, not the same phrasing, not the same structure.
-
-Remember: every message is a phone notification. Only send if the user would genuinely thank you for the interruption. When in doubt, reply HEARTBEAT_OK.

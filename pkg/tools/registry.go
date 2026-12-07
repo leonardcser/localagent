@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -25,6 +26,23 @@ func (r *ToolRegistry) Register(tool Tool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.tools[tool.Name()] = tool
+}
+
+// Derive returns a new registry with the tools of r except the named ones,
+// plus extra. It scopes the tools of one kind of turn without touching r.
+func (r *ToolRegistry) Derive(without []string, extra ...Tool) *ToolRegistry {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	d := NewToolRegistry()
+	for name, tool := range r.tools {
+		if !slices.Contains(without, name) {
+			d.tools[name] = tool
+		}
+	}
+	for _, tool := range extra {
+		d.tools[tool.Name()] = tool
+	}
+	return d
 }
 
 func (r *ToolRegistry) Get(name string) (Tool, bool) {

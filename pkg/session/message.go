@@ -48,21 +48,11 @@ type Message struct {
 // It tells callers (cron, CLI) that nothing was said; it is never shown.
 const EmptyReply = "I've completed processing but have no response to give."
 
-var (
-	heartbeatOK = regexp.MustCompile(`(?i)^[\s*_` + "`" + `"'.:-]*HEARTBEAT_OK[\s*_` + "`" + `"'.!]*$`)
-	cronPrefix  = regexp.MustCompile(`^\[cron: [^\]]*\]\s*`)
-)
+var cronPrefix = regexp.MustCompile(`^\[cron: [^\]]*\]\s*`)
 
 // IsNoise reports whether an agent message carries nothing for the user:
-// empty text, a bare HEARTBEAT_OK, or the empty-reply placeholder.
+// empty text or the empty-reply placeholder.
 func IsNoise(content string) bool {
 	text := strings.TrimSpace(cronPrefix.ReplaceAllString(strings.TrimSpace(content), ""))
-	return text == "" || heartbeatOK.MatchString(text) || text == EmptyReply
-}
-
-// isSilentMonologue matches proactive output where the model explains why it
-// is not messaging the user instead of staying silent: HEARTBEAT_OK wrapped in
-// its reasoning, or "No message sent ...".
-func isSilentMonologue(content string) bool {
-	return strings.Contains(content, "HEARTBEAT_OK") || strings.HasPrefix(strings.TrimSpace(content), "No message sent")
+	return text == "" || text == EmptyReply
 }

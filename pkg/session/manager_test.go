@@ -49,14 +49,9 @@ func TestSessionPersistsAcrossReload(t *testing.T) {
 
 func TestPostDropsNoiseAndRepeats(t *testing.T) {
 	sm := NewSessionManager(t.TempDir())
-	for _, c := range []string{"", "  ", "HEARTBEAT_OK", "**HEARTBEAT_OK**.", EmptyReply, "[cron: News] " + EmptyReply} {
+	for _, c := range []string{"", "  ", EmptyReply, "[cron: News] " + EmptyReply} {
 		if _, ok := sm.Post(web, SourceReply, "assistant", c, nil); ok {
 			t.Errorf("Post(%q) was kept", c)
-		}
-	}
-	for _, c := range []string{"No message sent. Nothing new.", "HEARTBEAT_OK, nothing new since the last ping."} {
-		if _, ok := sm.Post(web, SourceHeartbeat, "assistant", c, nil); ok {
-			t.Errorf("heartbeat monologue %q was kept", c)
 		}
 	}
 	if _, ok := sm.Post(web, SourceUser, "user", "", []string{"/m/a.png"}); !ok {
@@ -154,7 +149,7 @@ func TestRewind(t *testing.T) {
 	sm.Post("heartbeat", SourceUser, "user", "poll 1", nil)
 	mark := sm.LastID("heartbeat")
 	sm.Post("heartbeat", SourceUser, "user", "poll 2", nil)
-	sm.AddFullMessage("heartbeat", providers.Message{Role: "assistant", Content: "HEARTBEAT_OK"})
+	sm.AddFullMessage("heartbeat", providers.Message{Role: "assistant", Content: "Nothing new."})
 	sm.Rewind("heartbeat", mark)
 	if h := sm.GetHistory("heartbeat"); len(h) != 1 || h[0].Content != "poll 1" {
 		t.Fatalf("history = %+v", h)

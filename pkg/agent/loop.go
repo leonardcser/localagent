@@ -54,19 +54,20 @@ type AgentLoop struct {
 
 // processOptions configures how a message is processed
 type processOptions struct {
-	SessionKey      string         // Session identifier for history/context
-	Channel         string         // Target channel for tool execution
-	ChatID          string         // Target chat ID for tool execution
-	SenderID        string         // Sender identifier (for activity events)
-	UserMessage     string         // User message content (may include prefix)
-	Media           []string       // Media file paths attached to the message
-	DefaultResponse string         // Response when LLM returns empty
-	EnableSummary   bool           // Whether to trigger summarization
-	Deliver         bool           // Whether to publish the reply to the channel
-	NoHistory       bool           // If true, don't load session history (for heartbeat)
-	ChannelPrompt   string         // Channel-specific system prompt section
-	LLMOptions      map[string]any // Extra LLM request fields for this turn
-	Persisted       bool           // If true, user message was already saved to session by the channel
+	SessionKey      string              // Session identifier for history/context
+	Channel         string              // Target channel for tool execution
+	ChatID          string              // Target chat ID for tool execution
+	SenderID        string              // Sender identifier (for activity events)
+	UserMessage     string              // User message content (may include prefix)
+	Media           []string            // Media file paths attached to the message
+	DefaultResponse string              // Response when LLM returns empty
+	EnableSummary   bool                // Whether to trigger summarization
+	Deliver         bool                // Whether to publish the reply to the channel
+	NoHistory       bool                // If true, don't load session history
+	ChannelPrompt   string              // Channel-specific system prompt section
+	LLMOptions      map[string]any      // Extra LLM request fields for this turn
+	Persisted       bool                // If true, user message was already saved to session by the channel
+	Tools           *tools.ToolRegistry // Tools of this turn; nil means all tools
 }
 
 // createToolRegistry creates a tool registry with common tools.
@@ -295,27 +296,46 @@ func (al *AgentLoop) ProcessDirectWithChannel(ctx context.Context, content, sess
 	return al.processMessage(ctx, msg)
 }
 
-// ProcessHeartbeat processes a heartbeat with a rolling session history.
-// Keeps the last heartbeatMaxHistory messages so the agent has context
-// from recent heartbeats (avoids repeating itself, can track changes).
-func (al *AgentLoop) ProcessHeartbeat(ctx context.Context, content, channel, chatID string) (string, error) {
-	const sessionKey = "heartbeat"
+// ProcessEvent relays triggered cron events with a rolling session history,
+// so the agent knows what it relayed recently.
+func (al *AgentLoop) ProcessEvent(ctx context.Context, content, channel, chatID string) (string, error) {
 	const maxHistory = 10
 
 	response, err := al.runAgentLoop(ctx, processOptions{
-		SessionKey:      sessionKey,
+		SessionKey:      eventSession,
 		Channel:         channel,
 		ChatID:          chatID,
 		UserMessage:     content,
 		DefaultResponse: session.EmptyReply,
 	})
 
-	// Trim heartbeat session to keep only recent turns
-	if history := al.sessions.GetHistory(sessionKey); len(history) > maxHistory {
-		al.sessions.TruncateHistory(sessionKey, maxHistory)
+	if history := al.sessions.GetHistory(eventSession); len(history) > maxHistory {
+		al.sessions.TruncateHistory(eventSession, maxHistory)
 	}
 
 	return response, err
+}
+
+// checkInHidden are the tools a check-in goes without: the check-in prompt
+// carries the news and location already, and the decision tool is its only
+// way to reach the user.
+var checkInHidden = []string{"message", "tech_news", "ai_papers", "get_user_location"}
+
+// ProcessCheckIn runs one periodic check-in. The prompt holds everything the
+// harness gathered; decide is the tool that ends the turn with the decision.
+// A check-in starts without history and leaves none behind.
+func (al *AgentLoop) ProcessCheckIn(ctx context.Context, prompt, channel, chatID string, decide tools.Tool) error {
+	defer al.sessions.TruncateHistory(checkInSession, 0)
+	_, err := al.runAgentLoop(ctx, processOptions{
+		SessionKey:    checkInSession,
+		Channel:       channel,
+		ChatID:        chatID,
+		UserMessage:   prompt,
+		NoHistory:     true,
+		ChannelPrompt: prompts.CheckInSystem,
+		Tools:         al.tools.Derive(checkInHidden, decide),
+	})
+	return err
 }
 
 func (al *AgentLoop) processMessage(ctx context.Context, msg bus.InboundMessage) (string, error) {
@@ -370,10 +390,14 @@ func (al *AgentLoop) runAgentLoop(ctx context.Context, opts processOptions) (str
 		}
 	}
 
+	if opts.Tools == nil {
+		opts.Tools = al.tools
+	}
+
 	// 1. Update tool contexts
 	al.updateToolContexts(opts)
 
-	// 2. Build messages (skip history for heartbeat)
+	// 2. Build messages
 	var history []providers.Message
 	var summary string
 	if !opts.NoHistory {
@@ -399,7 +423,6 @@ func (al *AgentLoop) runAgentLoop(ctx context.Context, opts processOptions) (str
 		opts.Channel,
 		opts.ChatID,
 		opts.ChannelPrompt,
-		opts.NoHistory,
 	)
 
 	// 3. Save user message to session (skip if already persisted by channel)
@@ -443,8 +466,8 @@ func (al *AgentLoop) runAgentLoop(ctx context.Context, opts processOptions) (str
 		},
 	})
 
-	// 7. Save the reply to the session and publish it. Empty replies and
-	// noise (HEARTBEAT_OK) are never stored or shown.
+	// 7. Save the reply to the session and publish it. Empty replies are
+	// never stored or shown.
 	// A reply the message tool already delivered is not sent twice.
 	if opts.Deliver {
 		if !al.deliveredByMessageTool(finalContent) {
@@ -482,7 +505,7 @@ func (al *AgentLoop) runLLMIteration(ctx context.Context, messages []providers.M
 		logger.Debug("LLM iteration %d/%d", iteration, al.maxIterations)
 
 		// Build tool definitions
-		providerToolDefs := al.tools.ToProviderDefs()
+		providerToolDefs := opts.Tools.ToProviderDefs()
 
 		// Log LLM request details
 		logger.Debug("LLM request: iteration=%d model=%s messages=%d tools=%d", iteration, al.model, len(messages), len(providerToolDefs))
@@ -570,13 +593,15 @@ func (al *AgentLoop) runLLMIteration(ctx context.Context, messages []providers.M
 		al.sessions.AddFullMessage(opts.SessionKey, assistantMsg)
 
 		// Execute tool calls
+		endTurn := false
 		for _, tc := range response.ToolCalls {
 			// Log tool call with arguments preview
 			argsJSON, _ := json.Marshal(tc.Arguments)
 			argsPreview := utils.Truncate(string(argsJSON), 200)
 			logger.Info("tool call: %s(%s) iteration=%d", tc.Name, argsPreview, iteration)
 
-			toolResult := al.tools.ExecuteWithContext(ctx, tc.Name, tc.Arguments, opts.Channel, opts.ChatID)
+			toolResult := opts.Tools.ExecuteWithContext(ctx, tc.Name, tc.Arguments, opts.Channel, opts.ChatID)
+			endTurn = endTurn || (toolResult.EndTurn && !toolResult.IsError)
 
 			status := "success"
 			if toolResult.IsError {
@@ -600,6 +625,9 @@ func (al *AgentLoop) runLLMIteration(ctx context.Context, messages []providers.M
 			// Save tool result message to session
 			al.sessions.AddFullMessage(opts.SessionKey, toolResultMsg)
 		}
+		if endTurn {
+			break
+		}
 	}
 
 	return finalContent, iteration, lastTokenCount, nil
@@ -615,8 +643,8 @@ func (al *AgentLoop) updateToolContexts(opts processOptions) {
 	if src != session.SourceReply {
 		chatKey = opts.Channel + ":" + opts.ChatID
 	}
-	for _, name := range al.tools.List() {
-		tool, _ := al.tools.Get(name)
+	for _, name := range opts.Tools.List() {
+		tool, _ := opts.Tools.Get(name)
 		if st, ok := tool.(tools.SourcedTool); ok {
 			st.SetTurn(chatKey, src)
 		}
@@ -626,11 +654,17 @@ func (al *AgentLoop) updateToolContexts(opts processOptions) {
 	}
 }
 
+// Proactive turns run in their own sessions.
+const (
+	eventSession   = "heartbeat"
+	checkInSession = "checkin"
+)
+
 // turnSource is the source of what a turn of the given session posts to the
-// user: heartbeat and cron turns run in their own sessions.
+// user: proactive turns run in their own sessions.
 func turnSource(sessionKey string) session.Source {
 	switch {
-	case sessionKey == "heartbeat":
+	case sessionKey == eventSession || sessionKey == checkInSession:
 		return session.SourceHeartbeat
 	case strings.HasPrefix(sessionKey, "cron-"):
 		return session.SourceCron

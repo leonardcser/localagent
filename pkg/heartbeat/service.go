@@ -1,9 +1,12 @@
 package heartbeat
 
 import (
+	"cmp"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -11,7 +14,6 @@ import (
 	"localagent/pkg/bus"
 	"localagent/pkg/constants"
 	"localagent/pkg/logger"
-	"localagent/pkg/prompts"
 	"localagent/pkg/session"
 	"localagent/pkg/state"
 	"localagent/pkg/tools"
@@ -21,46 +23,45 @@ const (
 	minIntervalMinutes     = 5
 	defaultIntervalMinutes = 30
 	defaultMaxDaily        = 3
-	dedupWindow            = 24 * time.Hour
+	checkInTimeout         = 10 * time.Minute
 )
 
-// ActiveHours defines a time window during which heartbeats are allowed.
+// ActiveHours defines a time window during which check-ins are allowed.
 type ActiveHours struct {
 	Start    string // "HH:MM"
 	End      string // "HH:MM"
 	Timezone string // IANA timezone, e.g. "America/New_York"
 }
 
-// HeartbeatHandler is the function type for handling heartbeat.
-// It returns a ToolResult that can indicate async operations.
-// channel and chatID are derived from the last active user channel.
-// isCronEvent indicates the prompt is a cron-triggered event (not a periodic heartbeat).
-type HeartbeatHandler func(prompt, channel, chatID string, isCronEvent bool) *tools.ToolResult
+// CheckInFunc runs the agent on one check-in. The agent ends the turn by
+// calling decide, which records whether to send a message.
+type CheckInFunc func(ctx context.Context, prompt, channel, chatID string, decide tools.Tool) error
 
-// HeartbeatService manages periodic heartbeat checks
+// EventFunc runs the agent on triggered cron events and returns the reply to
+// deliver. A Silent result means the agent delivered it already.
+type EventFunc func(prompt, channel, chatID string) *tools.ToolResult
+
+// HeartbeatService runs periodic check-ins and delivers triggered cron
+// events. A check-in gathers the user's due tasks and the top stories,
+// compares them with what earlier check-ins presented, and asks the agent
+// only when something is new. The agent then sends one message or skips.
 type HeartbeatService struct {
 	workspace  string
 	bus        *bus.MessageBus
 	sessions   *session.SessionManager
 	state      *state.Manager
-	handler    HeartbeatHandler
+	memory     *memoryStore
+	sources    Sources
+	checkIn    CheckInFunc
+	onEvents   EventFunc
 	eventQueue *EventQueue
 	interval   time.Duration
 	enabled    bool
 	mu         sync.RWMutex
 	stopChan   chan struct{}
 
-	// Active hours gating
-	activeHours *ActiveHours
-
-	// Daily message budget
+	activeHours      *ActiveHours
 	maxDailyMessages int
-	dailySentCount   int
-	dailyResetDate   string // "2006-01-02"; resets when the date changes
-
-	// Deduplication: suppress identical alerts within dedupWindow
-	lastAlertText   string
-	lastAlertSentAt time.Time
 }
 
 // NewHeartbeatService creates a new heartbeat service
@@ -84,29 +85,45 @@ func NewHeartbeatService(workspace string, intervalMinutes, maxDailyMessages int
 		maxDailyMessages: maxDailyMessages,
 		enabled:          enabled,
 		state:            state.NewManager(workspace),
+		memory:           newMemoryStore(workspace),
 	}
 }
 
-// SetBus sets the message bus for delivering heartbeat results.
+// SetBus sets the message bus for delivering messages.
 func (hs *HeartbeatService) SetBus(msgBus *bus.MessageBus) {
 	hs.mu.Lock()
 	defer hs.mu.Unlock()
 	hs.bus = msgBus
 }
 
-// SetSessionManager sets the session manager for persisting heartbeat messages
-// to the target channel's session (so they survive page refresh and provide context).
+// SetSessionManager sets the session manager that keeps delivered messages
+// in the target chat, so they survive a page refresh and give context to
+// follow-up messages.
 func (hs *HeartbeatService) SetSessionManager(sm *session.SessionManager) {
 	hs.mu.Lock()
 	defer hs.mu.Unlock()
 	hs.sessions = sm
 }
 
-// SetHandler sets the heartbeat handler.
-func (hs *HeartbeatService) SetHandler(handler HeartbeatHandler) {
+// SetCheckIn sets the function that runs the agent on a check-in.
+func (hs *HeartbeatService) SetCheckIn(fn CheckInFunc) {
 	hs.mu.Lock()
 	defer hs.mu.Unlock()
-	hs.handler = handler
+	hs.checkIn = fn
+}
+
+// SetEventHandler sets the function that runs the agent on cron events.
+func (hs *HeartbeatService) SetEventHandler(fn EventFunc) {
+	hs.mu.Lock()
+	defer hs.mu.Unlock()
+	hs.onEvents = fn
+}
+
+// SetSources sets what check-ins look at.
+func (hs *HeartbeatService) SetSources(src Sources) {
+	hs.mu.Lock()
+	defer hs.mu.Unlock()
+	hs.sources = src
 }
 
 // SetEventQueue sets the event queue for receiving cron events.
@@ -117,7 +134,7 @@ func (hs *HeartbeatService) SetEventQueue(eq *EventQueue) {
 }
 
 // SetActiveHours configures the active hours window.
-// Heartbeats outside this window are skipped (cron events still go through).
+// Check-ins outside this window are skipped (cron events still go through).
 func (hs *HeartbeatService) SetActiveHours(ah *ActiveHours) {
 	hs.mu.Lock()
 	defer hs.mu.Unlock()
@@ -190,168 +207,126 @@ func (hs *HeartbeatService) runLoop(stopChan chan struct{}) {
 	}
 }
 
-// executeHeartbeat performs a single heartbeat check
+// executeHeartbeat delivers pending cron events, or runs a check-in when
+// there are none.
 func (hs *HeartbeatService) executeHeartbeat() {
 	hs.mu.RLock()
-	enabled := hs.enabled
-	handler := hs.handler
-	if !hs.enabled || hs.stopChan == nil {
-		hs.mu.RUnlock()
-		return
-	}
-	hs.mu.RUnlock()
-
-	if !enabled {
-		return
-	}
-
-	logger.Debug("heartbeat: executing")
-
-	hp := hs.buildPrompt()
-
-	// Active hours gate: skip periodic heartbeats outside the window.
-	// Cron events always go through regardless of active hours.
-	if !hp.isCronEvent && !hs.isWithinActiveHours() {
-		hs.logInfo("Skipped: outside active hours")
-		return
-	}
-
-	// Daily budget hard cap: skip periodic heartbeats when budget is exhausted.
-	// Cron events always go through.
-	if !hp.isCronEvent && hs.budgetExhausted() {
-		sent, max := hs.dailySent()
-		hs.logInfo("Skipped: daily budget exhausted (%d/%d)", sent, max)
-		return
-	}
-
-	if handler == nil {
-		hs.logError("Heartbeat handler not configured")
-		return
-	}
-
-	// Resolve delivery channel: prefer event-provided values, fall back to lastChannel
-	channel, chatID := hp.channel, hp.chatID
-	if channel == "" || chatID == "" {
-		lastChannel := hs.state.GetLastChannel()
-		channel, chatID = hs.parseLastChannel(lastChannel)
-		hs.logInfo("Resolved channel: %s, chatID: %s (from lastChannel: %s)", channel, chatID, lastChannel)
-	} else {
-		hs.logInfo("Using event channel: %s, chatID: %s", channel, chatID)
-	}
-
-	result := handler(hp.text, channel, chatID, hp.isCronEvent)
-
-	if result == nil {
-		hs.logInfo("Heartbeat handler returned nil result")
-		return
-	}
-
-	if result.IsError {
-		hs.logError("Heartbeat error: %s", result.ForLLM)
-		return
-	}
-
-	// For cron events, deliver unless already sent via message tool
-	if hp.isCronEvent {
-		if result.Silent {
-			hs.logInfo("Cron event: already delivered via message tool")
-			return
-		}
-		response := result.ForUser
-		if response == "" {
-			response = result.ForLLM
-		}
-		if response != "" {
-			hs.sendResponseTo(channel, chatID, session.SourceCron, response)
-		}
-		hs.logInfo("Cron event delivered: %s", result.ForLLM)
-		return
-	}
-
-	// Regular heartbeat: respect silent flag
-	if result.Silent {
-		hs.logInfo("Heartbeat OK - silent")
-		return
-	}
-
-	response := result.ForUser
-	if response == "" {
-		response = result.ForLLM
-	}
-
-	if response == "" {
-		return
-	}
-
-	// Deduplication: suppress identical alerts within the window
-	if hs.isDuplicate(response) {
-		hs.logInfo("Suppressed duplicate alert: %s", response)
-		return
-	}
-
-	hs.recordAlert(response)
-	hs.recordDailySend()
-	hs.sendResponse(response)
-	sent, max := hs.dailySent()
-	hs.logInfo("Heartbeat completed (%d/%d daily): %s", sent, max, result.ForLLM)
-}
-
-const heartbeatToken = "HEARTBEAT_OK"
-
-// StripHeartbeatToken reads a heartbeat reply. The model answers
-// HEARTBEAT_OK when nothing deserves the user's attention, sometimes wrapped
-// in its reasoning; any reply containing the token, carrying no text, or
-// explaining that no message was sent means silence (skip). Otherwise text is
-// the message for the user.
-func StripHeartbeatToken(raw string) (text string, skip bool) {
-	text = strings.TrimSpace(raw)
-	if strings.Contains(text, heartbeatToken) || session.IsNoise(text) || strings.HasPrefix(text, "No message sent") {
-		return "", true
-	}
-	return text, false
-}
-
-type heartbeatPrompt struct {
-	text        string
-	isCronEvent bool
-	channel     string
-	chatID      string
-}
-
-// buildPrompt builds the heartbeat prompt from pending events or the static heartbeat prompt.
-func (hs *HeartbeatService) buildPrompt() heartbeatPrompt {
-	hs.mu.RLock()
+	running := hs.enabled && hs.stopChan != nil
 	eq := hs.eventQueue
 	hs.mu.RUnlock()
+	if !running {
+		return
+	}
 
 	var events []Event
 	if eq != nil {
 		events = eq.Drain()
 	}
-
 	if len(events) > 0 {
-		// Use channel/chatID from the first event (all events in a batch
-		// typically share the same origin).
-		return heartbeatPrompt{
-			text:        hs.buildCronEventPrompt(events),
-			isCronEvent: true,
-			channel:     events[0].Channel,
-			chatID:      events[0].ChatID,
-		}
+		hs.deliverEvents(events)
+		return
+	}
+	hs.runCheckIn(time.Now())
+}
+
+// deliverEvents runs the agent on triggered cron events and delivers its
+// reply, unless the agent sent it with the message tool.
+func (hs *HeartbeatService) deliverEvents(events []Event) {
+	hs.mu.RLock()
+	handler := hs.onEvents
+	hs.mu.RUnlock()
+	if handler == nil {
+		hs.logError("Event handler not configured")
+		return
 	}
 
-	now := time.Now()
-	tz, _ := now.Zone()
-	sent, max := hs.dailySent()
-	remaining := max - sent
-	budgetLine := fmt.Sprintf("Messages sent today: %d/%d. You have %d remaining; make them count.", sent, max, remaining)
-	return heartbeatPrompt{
-		text: fmt.Sprintf("%s\n\n%s\n\nCurrent time: %s (%s)", prompts.Heartbeat, budgetLine, now.Format("2006-01-02 15:04:05"), tz),
+	// All events in a batch share the origin of the first.
+	channel, chatID := events[0].Channel, events[0].ChatID
+	if channel == "" || chatID == "" {
+		channel, chatID = hs.lastChannel()
+	}
+
+	result := handler(buildEventPrompt(events), channel, chatID)
+	switch {
+	case result == nil:
+		return
+	case result.IsError:
+		hs.logError("Cron event error: %s", result.ForLLM)
+	case result.Silent:
+		hs.logInfo("Cron event: already delivered via message tool")
+	default:
+		if response := cmp.Or(result.ForUser, result.ForLLM); response != "" {
+			hs.deliver(channel, chatID, session.SourceCron, response)
+		}
+		hs.logInfo("Cron event delivered: %s", result.ForLLM)
 	}
 }
 
-// buildCronEventPrompt builds a prompt for cron-triggered events.
-func (hs *HeartbeatService) buildCronEventPrompt(events []Event) string {
+// runCheckIn runs one periodic check-in.
+func (hs *HeartbeatService) runCheckIn(now time.Time) {
+	hs.mu.RLock()
+	run, src := hs.checkIn, hs.sources
+	hs.mu.RUnlock()
+
+	if !hs.isWithinActiveHours() {
+		hs.logInfo("Skipped: outside active hours")
+		return
+	}
+	sent := hs.memory.sentToday(now)
+	if len(sent) >= hs.maxDailyMessages {
+		hs.logInfo("Skipped: daily budget used (%d/%d)", len(sent), hs.maxDailyMessages)
+		return
+	}
+	if run == nil {
+		hs.logError("Check-in handler not configured")
+		return
+	}
+	channel, chatID := hs.lastChannel()
+	if channel == "" {
+		hs.logInfo("Skipped: no chat to deliver to")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), checkInTimeout)
+	defer cancel()
+
+	snap := src.gather(ctx, hs.logInfo)
+	d := hs.memory.diff(snap, now)
+	if d.empty() {
+		hs.logInfo("Skipped: nothing new since the last check-in")
+		return
+	}
+
+	decide := newDecisionTool(d.stories)
+	prompt := checkInPrompt(snap, d, sent, hs.maxDailyMessages, now)
+	if err := run(ctx, prompt, channel, chatID, decide); err != nil {
+		hs.logError("Check-in failed: %v", err)
+		return
+	}
+	if err := hs.memory.presented(d, now); err != nil {
+		hs.logError("Saving check-in memory: %v", err)
+	}
+
+	decision := decide.result()
+	if !decision.Send {
+		hs.logInfo("Skipped (%d tasks, %d stories new): %s", len(d.tasks), len(d.stories), decision.Reason)
+		return
+	}
+	if slices.ContainsFunc(sent, func(m sentMessage) bool { return m.Text == decision.Message }) {
+		hs.logInfo("Suppressed repeat of a message sent today: %s", decision.Message)
+		return
+	}
+	if !hs.deliver(channel, chatID, session.SourceHeartbeat, decision.Message) {
+		return
+	}
+	if err := hs.memory.recordSent(decision.Message, now); err != nil {
+		hs.logError("Saving check-in memory: %v", err)
+	}
+	hs.logInfo("Sent (%d/%d today) because %s: %s", len(sent)+1, hs.maxDailyMessages, decision.Reason, decision.Message)
+}
+
+// buildEventPrompt builds a prompt for cron-triggered events.
+func buildEventPrompt(events []Event) string {
 	var content strings.Builder
 	for i, e := range events {
 		if i > 0 {
@@ -402,7 +377,7 @@ func (hs *HeartbeatService) isWithinActiveHours() bool {
 	if start <= end {
 		return cur >= start && cur < end
 	}
-	// Overnight window (e.g. 22:00–06:00)
+	// Overnight window (e.g. 22:00-06:00)
 	return cur >= start || cur < end
 }
 
@@ -425,91 +400,34 @@ func parseTimeMinutes(t string) int {
 	return h*60 + m
 }
 
-// --- Daily budget ---
+// --- Delivery ---
 
-// dailySent returns the number of messages sent today and the max allowed.
-// Resets the counter if the date has changed.
-func (hs *HeartbeatService) dailySent() (sent, max int) {
-	today := time.Now().Format("2006-01-02")
-	if hs.dailyResetDate != today {
-		hs.dailySentCount = 0
-		hs.dailyResetDate = today
-	}
-	return hs.dailySentCount, hs.maxDailyMessages
+// lastChannel is the chat the user used last, or empty when there is none.
+func (hs *HeartbeatService) lastChannel() (channel, chatID string) {
+	return hs.parseLastChannel(hs.state.GetLastChannel())
 }
 
-// budgetExhausted returns true if the daily message budget has been used up.
-func (hs *HeartbeatService) budgetExhausted() bool {
-	sent, max := hs.dailySent()
-	return sent >= max
-}
-
-// recordDailySend increments the daily message counter.
-func (hs *HeartbeatService) recordDailySend() {
-	today := time.Now().Format("2006-01-02")
-	if hs.dailyResetDate != today {
-		hs.dailySentCount = 0
-		hs.dailyResetDate = today
-	}
-	hs.dailySentCount++
-}
-
-// --- Deduplication ---
-
-// isDuplicate returns true if the response is identical to the last alert
-// and was sent within the dedup window.
-func (hs *HeartbeatService) isDuplicate(text string) bool {
-	if hs.lastAlertText == "" {
-		return false
-	}
-	return text == hs.lastAlertText && time.Since(hs.lastAlertSentAt) < dedupWindow
-}
-
-// recordAlert stores the alert text and timestamp for dedup comparison.
-func (hs *HeartbeatService) recordAlert(text string) {
-	hs.lastAlertText = text
-	hs.lastAlertSentAt = time.Now()
-}
-
-// --- Response delivery ---
-
-// sendResponse sends the heartbeat response to the last active channel.
-func (hs *HeartbeatService) sendResponse(response string) {
-	lastChannel := hs.state.GetLastChannel()
-	if lastChannel == "" {
-		hs.logInfo("No last channel recorded, heartbeat result not sent")
-		return
-	}
-	platform, userID := hs.parseLastChannel(lastChannel)
-	hs.sendResponseTo(platform, userID, session.SourceHeartbeat, response)
-}
-
-// sendResponseTo sends a response to a specific channel/chatID and persists
-// it to the target session so it survives page refresh and provides context
-// for follow-up messages.
-func (hs *HeartbeatService) sendResponseTo(channel, chatID string, src session.Source, response string) {
+// deliver posts a message to channel:chatID and keeps it in that chat's
+// session. It reports whether the message was delivered.
+func (hs *HeartbeatService) deliver(channel, chatID string, src session.Source, text string) bool {
 	hs.mu.RLock()
 	msgBus := hs.bus
 	sm := hs.sessions
 	hs.mu.RUnlock()
 
 	if msgBus == nil || sm == nil {
-		hs.logInfo("No message bus or sessions configured, heartbeat result not sent")
-		return
+		hs.logInfo("No message bus or sessions configured, message not sent")
+		return false
 	}
-
 	if channel == "" || chatID == "" {
-		return
+		return false
 	}
-
-	// Persist to the target channel's session so the message survives
-	// page refresh and is included in follow-up conversation context.
-	if _, ok := sm.Deliver(msgBus, channel+":"+chatID, channel, chatID, src, response, nil); !ok {
-		hs.logInfo("Heartbeat result dropped (empty or repeated): %s", response)
-		return
+	if _, ok := sm.Deliver(msgBus, channel+":"+chatID, channel, chatID, src, text, nil); !ok {
+		hs.logInfo("Message dropped (empty or repeated): %s", text)
+		return false
 	}
-
-	hs.logInfo("Heartbeat result sent to %s:%s", channel, chatID)
+	hs.logInfo("Message sent to %s:%s", channel, chatID)
+	return true
 }
 
 // parseLastChannel parses the last channel string into platform and userID.

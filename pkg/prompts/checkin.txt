@@ -1,0 +1,1 @@
+Decide now with one `checkin` call: skip unless the user would clearly thank you for the interruption.

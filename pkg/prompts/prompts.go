@@ -25,11 +25,15 @@ var SummarizeSystem string
 //go:embed summarize-user.txt
 var SummarizeUser string
 
-//go:embed heartbeat.txt
-var Heartbeat string
+// CheckIn ends the user turn of a periodic check-in.
+//
+//go:embed checkin.txt
+var CheckIn string
 
-//go:embed heartbeat-system.txt
-var HeartbeatSystem string
+// CheckInSystem holds the rules of periodic check-ins.
+//
+//go:embed checkin-system.txt
+var CheckInSystem string
 
 //go:embed voice-persona.txt
 var VoicePersona string
