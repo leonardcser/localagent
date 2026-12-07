@@ -10,7 +10,7 @@ import {
 } from "#lib/domain/calendar.ts";
 import { addDays, localDay, parseDay } from "#lib/domain/dates.ts";
 import { cn } from "#lib/ui/cn.ts";
-import type { Draft } from "./calendar.svelte.ts";
+import { calendar, type Draft } from "./calendar.svelte.ts";
 import ItemChip from "./ItemChip.svelte";
 import {
   allDayByDay,
@@ -67,16 +67,16 @@ let {
   onday?: (day: string) => void;
 } = $props();
 
-const MAX_ALL_DAY = 3;
 const SNAP = 15;
 const coarse =
   typeof matchMedia !== "undefined" && matchMedia("(pointer: coarse)").matches;
+/** Height of one all-day row (a chip and its gap), for the resize handle. */
+const ALL_DAY_ROW = coarse ? 25 : 23;
 
 let bodyEl = $state<HTMLElement>();
 let allDayEl = $state<HTMLElement>();
 let headEl = $state<HTMLElement>();
 let gutterEl = $state<HTMLElement>();
-let expandedAllDay = $state(false);
 
 // --- Drag state -----------------------------------------------------------
 
@@ -371,6 +371,30 @@ let allDay = $derived(allDayByDay(shown));
 let allDayRows = $derived(
   Math.max(0, ...days.map((d) => allDay.get(d)?.length ?? 0)),
 );
+// Rows shown: the remembered height, never more than the busiest day needs.
+let allDayLimit = $derived(Math.min(calendar.allDayRows, allDayRows));
+
+/** Dragging the bottom edge of the all-day section shows more or fewer rows. */
+function resizeAllDay(e: PointerEvent) {
+  if (allDayRows <= 1) return;
+  e.preventDefault();
+  const handle = e.currentTarget as HTMLElement;
+  handle.setPointerCapture(e.pointerId);
+  const startY = e.clientY;
+  const start = Math.max(1, allDayLimit);
+  const move = (ev: PointerEvent) => {
+    const rows = start + Math.round((ev.clientY - startY) / ALL_DAY_ROW);
+    calendar.allDayRows = Math.max(1, Math.min(allDayRows, rows));
+  };
+  const end = () => {
+    handle.removeEventListener("pointermove", move);
+    handle.removeEventListener("pointerup", end);
+    handle.removeEventListener("pointercancel", end);
+  };
+  handle.addEventListener("pointermove", move);
+  handle.addEventListener("pointerup", end);
+  handle.addEventListener("pointercancel", end);
+}
 let ghost = $derived.by(() => {
   if (preview?.kind === "create")
     return { start: preview.start, end: preview.end };
@@ -454,19 +478,11 @@ let cols = $derived(
         {/each}
       </div>
     {/if}
-    <div bind:this={allDayEl} class="grid border-b border-border" style={cols}>
-      <div class="flex items-start justify-end pt-1.5 pr-2 text-xs text-fg-subtle">
-        {#if allDayRows > MAX_ALL_DAY}
-          <button type="button" class="hover:text-fg" onclick={() => (expandedAllDay = !expandedAllDay)}>
-            {expandedAllDay ? "Less" : "All day"}
-          </button>
-        {:else}
-          All day
-        {/if}
-      </div>
+    <div bind:this={allDayEl} class="group/allday relative grid border-b border-border" style={cols}>
+      <div class="flex items-start justify-end pt-1.5 pr-2 text-xs text-fg-subtle">All day</div>
       {#each days as day (day)}
         {@const list = allDay.get(day) ?? []}
-        {@const limit = expandedAllDay || list.length <= MAX_ALL_DAY ? list.length : MAX_ALL_DAY - 1}
+        {@const limit = list.length <= allDayLimit ? list.length : Math.max(0, allDayLimit - 1)}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div
           role="presentation"
@@ -490,7 +506,7 @@ let cols = $derived(
             <button
               type="button"
               class="h-5.5 rounded-sm px-1.5 text-left text-xs text-fg-muted hover:bg-hover touch:h-6"
-              onclick={() => (onday ? onday(day) : (expandedAllDay = true))}
+              onclick={() => (calendar.allDayRows = allDayRows)}
             >
               {list.length - limit} more
             </button>
@@ -502,6 +518,16 @@ let cols = $derived(
           {/if}
         </div>
       {/each}
+      {#if allDayRows > 1}
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div
+          class="absolute inset-x-0 -bottom-1 z-10 flex h-2 cursor-row-resize touch-none justify-center"
+          title="Drag to show more or fewer all-day tasks"
+          onpointerdown={resizeAllDay}
+        >
+          <span class="mt-0.5 h-1 w-8 rounded-full bg-border-strong opacity-0 transition-opacity group-hover/allday:opacity-100 touch:opacity-100"></span>
+        </div>
+      {/if}
     </div>
   </div>
 

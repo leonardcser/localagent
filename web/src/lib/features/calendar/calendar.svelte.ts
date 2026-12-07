@@ -22,6 +22,7 @@ export type Selection =
   | { kind: "draft"; draft: Draft };
 
 const VIEW_KEY = "calendar-view";
+const ALL_DAY_KEY = "calendar-all-day-rows";
 
 function storedView(): CalendarView {
   const v =
@@ -29,12 +30,22 @@ function storedView(): CalendarView {
   return v === "day" || v === "month" ? v : "week";
 }
 
+function storedAllDayRows(): number {
+  const n =
+    typeof localStorage === "undefined"
+      ? Number.NaN
+      : Number(localStorage.getItem(ALL_DAY_KEY));
+  return Number.isInteger(n) && n > 0 ? n : 3;
+}
+
 /**
  * Calendar UI state. It lives for the whole session, so coming back to the
- * calendar shows the same period; only the desktop view is remembered.
+ * calendar shows the same period. The desktop view and the height of the
+ * all-day section are remembered.
  */
 class CalendarState {
   #view = $state<CalendarView>(storedView());
+  #allDayRows = $state(storedAllDayRows());
   anchor = $state(localDay());
   selection = $state<Selection | null>(null);
 
@@ -45,6 +56,16 @@ class CalendarState {
   set view(v: CalendarView) {
     this.#view = v;
     localStorage.setItem(VIEW_KEY, v);
+  }
+
+  /** Rows of all-day items shown before "N more". */
+  get allDayRows() {
+    return this.#allDayRows;
+  }
+
+  set allDayRows(n: number) {
+    this.#allDayRows = n;
+    localStorage.setItem(ALL_DAY_KEY, String(n));
   }
 
   select(kind: ItemKind, id: string) {
