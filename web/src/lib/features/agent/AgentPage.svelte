@@ -19,6 +19,7 @@ let scrollEl = $state<HTMLElement>();
 let limit = $state(STEP);
 let pinned = $state(true);
 let dragging = $state(false);
+let lastTop = 0;
 
 let visible = $derived.by(() => {
   const list = chat.entries.filter((e) => !(e.kind === "card" && e.dismissed));
@@ -60,11 +61,15 @@ async function showEarlier() {
   scrollEl.scrollTop = scrollEl.scrollHeight - fromBottom;
 }
 
+// Only the user scrolling up unpins: a smooth scroll down to the latest
+// message passes through positions far from the bottom on its way.
 function onscroll() {
   if (!scrollEl) return;
-  pinned =
-    scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight < 48;
-  if (scrollEl.scrollTop < 300) void showEarlier();
+  const top = scrollEl.scrollTop;
+  if (scrollEl.scrollHeight - top - scrollEl.clientHeight < 48) pinned = true;
+  else if (top < lastTop) pinned = false;
+  lastTop = top;
+  if (top < 300) void showEarlier();
 }
 
 // Stay at the bottom while content grows (new messages, late markdown).
@@ -161,7 +166,8 @@ function ondrop(e: DragEvent) {
       {/if}
     </div>
     {#snippet footer()}
-      <div class="relative">
+      <!-- The reading column's width, so the button centers on the messages. -->
+      <div class="relative w-full max-w-column">
         {#if !pinned}
           <div class="absolute -top-12 left-1/2 -translate-x-1/2">
             <IconButton
