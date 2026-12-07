@@ -156,6 +156,17 @@
   padding-right: env(safe-area-inset-right, 0px);
 }
 
+/* The mobile tab bar sits on the home indicator. iOS reserves more room than
+   the indicator needs, so the bar keeps only part of the inset. Floating
+   controls above the bar offset from --tabbar-height. */
+:root {
+  --tabbar-inset: max(0px, calc(env(safe-area-inset-bottom, 0px) - 0.875rem));
+  --tabbar-height: calc(3.125rem + var(--tabbar-inset));
+}
+@utility pb-tabbar {
+  padding-bottom: var(--tabbar-inset);
+}
+
 /* Inset focus ring for full-width rows, where an outer ring would be clipped. */
 @utility focus-inset {
   &:focus-visible {

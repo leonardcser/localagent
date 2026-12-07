@@ -22,7 +22,7 @@ function active(href: string, pathname: string): boolean {
 
 <nav
   aria-label="Main"
-  class="flex shrink-0 border-t border-border bg-bg/85 pb-safe backdrop-blur-xl backdrop-saturate-150"
+  class="flex shrink-0 border-t border-border bg-bg/85 pb-tabbar backdrop-blur-xl backdrop-saturate-150"
 >
   {#each items as item (item.id)}
     {@const on = active(item.href, page.url.pathname)}
@@ -30,7 +30,7 @@ function active(href: string, pathname: string): boolean {
       href={item.href}
       aria-current={on ? "page" : undefined}
       class={cn(
-        "relative flex h-12.5 flex-1 flex-col items-center justify-center gap-0.5 text-[0.625rem] font-medium",
+        "relative flex h-12.5 flex-1 flex-col items-center justify-center gap-0.5 text-[0.625rem] leading-3 font-medium",
         on ? "text-accent" : "text-fg-subtle",
       )}
     >
@@ -41,7 +41,7 @@ function active(href: string, pathname: string): boolean {
           <span class="absolute -top-0.5 -right-1.5 size-2 rounded-full bg-accent"></span>
         {:else if item.id === "today" && tasks.counts.today > 0}
           <span
-            class="absolute -top-1.5 left-[calc(100%+1px)] h-4 min-w-4 rounded-full bg-fill-strong px-1 text-center text-[0.625rem] leading-4 font-semibold text-fg-muted tabular-nums"
+            class="absolute -top-1 left-[calc(100%+1px)] h-4 min-w-4 rounded-full bg-fill-strong px-1 text-center text-[0.625rem] leading-4 font-semibold text-fg-muted tabular-nums"
             >{tasks.counts.today}</span
           >
         {/if}

@@ -121,7 +121,7 @@ onMount(() => {
 
     <CommandPalette />
     <ShortcutsDialog />
-    <Toaster class="bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] md:bottom-6" />
+    <Toaster class="bottom-[calc(var(--tabbar-height)+1.375rem)] md:bottom-6" />
     {#if voice.active}<VoiceOverlay />{/if}
   {/if}
 </Tooltip.Provider>
