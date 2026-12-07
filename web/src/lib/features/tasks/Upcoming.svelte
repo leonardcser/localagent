@@ -8,6 +8,7 @@ import {
   isOpen,
   type TaskGroup,
 } from "#lib/domain/taskQuery.ts";
+import { areasOf, matchesFilter, sortRules } from "#lib/domain/taskView.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import Button from "#lib/ui/Button.svelte";
 import Calendar from "#lib/ui/Calendar.svelte";
@@ -18,8 +19,24 @@ import AddButton from "./AddButton.svelte";
 import ListSkeleton from "./ListSkeleton.svelte";
 import QuickAdd from "./QuickAdd.svelte";
 import TaskGroups from "./TaskGroups.svelte";
+import ViewMenu from "./ViewMenu.svelte";
+import { loadView, saveView } from "./viewStore.ts";
 
-let groups = $derived(agenda(tasks.all, tasks.today, tasks.lingering));
+let options = $state(loadView("upcoming"));
+$effect(() => {
+  saveView("upcoming", options);
+});
+let rules = $derived(sortRules[options.sort]);
+let areas = $derived(areasOf(tasks.all.filter((t) => t.due && isOpen(t))));
+
+let groups = $derived(
+  agenda(
+    tasks.all.filter((t) => matchesFilter(t, options)),
+    tasks.today,
+    tasks.lingering,
+    rules,
+  ),
+);
 let count = $derived(flatten(groups).filter(isOpen).length);
 let marks = $derived(
   new Set(
@@ -64,6 +81,7 @@ let defaults = $derived({ due: addDays(tasks.today, 1) });
 <Page title="Upcoming" subtitle={tasks.loaded && count ? String(count) : undefined} bind:scrollEl class="max-md:pb-24">
   {#snippet actions()}
     <Toolbar label="Upcoming actions">
+      <ViewMenu bind:value={options} {areas} />
       <Popover bind:open={pickerOpen} align="end">
         {#snippet trigger({ props })}
           <Button {...props} icon={CalendarDays} variant="ghost">{monthLabel}</Button>
@@ -78,7 +96,7 @@ let defaults = $derived({ due: addDays(tasks.today, 1) });
   {#if !tasks.loaded}
     <ListSkeleton />
   {:else}
-    <TaskGroups {groups} label="Upcoming" showDate={false} empty={emptyDay} />
+    <TaskGroups {groups} label="Upcoming" showDate={false} empty={emptyDay} {rules} />
   {/if}
 </Page>
 

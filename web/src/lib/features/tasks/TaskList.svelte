@@ -13,6 +13,13 @@ import {
   searchScore,
   type TaskScope,
 } from "#lib/domain/taskQuery.ts";
+import {
+  areasOf,
+  defaultView,
+  isDefaultView,
+  matchesFilter,
+  sortRules,
+} from "#lib/domain/taskView.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import EmptyState from "#lib/ui/EmptyState.svelte";
 import IconButton from "#lib/ui/IconButton.svelte";
@@ -26,6 +33,8 @@ import QuickAdd from "./QuickAdd.svelte";
 import TaskBoard from "./TaskBoard.svelte";
 import TaskGroups from "./TaskGroups.svelte";
 import { taskUi } from "./taskUi.svelte.ts";
+import ViewMenu from "./ViewMenu.svelte";
+import { loadView, saveView } from "./viewStore.ts";
 
 let { title, scope }: { title: string; scope: TaskScope } = $props();
 
@@ -44,6 +53,21 @@ $effect(() => {
   localStorage.setItem(`tasks-view:${key}`, view);
 });
 
+let options = $state({ ...defaultView });
+$effect.pre(() => {
+  options = loadView(key);
+});
+$effect(() => {
+  saveView(key, options);
+});
+let rules = $derived(sortRules[options.sort]);
+let filtered = $derived(tasks.all.filter((t) => matchesFilter(t, options)));
+let areas = $derived(
+  "area" in scope
+    ? []
+    : areasOf(flatten(scopeGroups(tasks.all, scope, tasks.today))),
+);
+
 let search = $state("");
 let searching = $state(false);
 let searchEl = $state<HTMLInputElement>();
@@ -55,7 +79,7 @@ $effect.pre(() => {
 });
 
 let groups = $derived.by(() => {
-  const all = scopeGroups(tasks.all, scope, tasks.today, tasks.lingering);
+  const all = scopeGroups(filtered, scope, tasks.today, tasks.lingering, rules);
   const q = search.trim();
   if (!q) return all;
   return all
@@ -66,7 +90,7 @@ let count = $derived(
   flatten(groups).filter((t) => t.status !== "done" || logbook).length,
 );
 let columns = $derived(
-  view === "board" ? boardColumns(tasks.all, scope, tasks.today) : [],
+  view === "board" ? boardColumns(filtered, scope, tasks.today, rules) : [],
 );
 
 let defaults = $derived.by((): TaskPatch => {
@@ -112,11 +136,11 @@ const empties = {
   },
 };
 let empty = $derived(
-  search
+  search || !isDefaultView(options)
     ? {
         icon: Search,
         title: "No matching tasks",
-        description: "Try another word.",
+        description: search ? "Try another word." : "Try another filter.",
       }
     : "list" in scope
       ? empties[scope.list]
@@ -152,6 +176,7 @@ let empty = $derived(
       {:else}
         <IconButton icon={Search} label="Search" shortcut="/" onclick={() => { searching = true; queueMicrotask(() => searchEl?.focus()); }} />
       {/if}
+      <ViewMenu bind:value={options} {areas} sorts={!logbook} />
       {#if !logbook}
         <SegmentedControl
           label="View"
@@ -172,11 +197,11 @@ let empty = $derived(
   {#if !tasks.loaded}
     <ListSkeleton />
   {:else if view === "board"}
-    <TaskBoard {columns} />
+    <TaskBoard {columns} {rules} />
   {:else if groups.length === 0 || flatten(groups).length === 0}
     <EmptyState icon={empty.icon} title={empty.title} description={empty.description} />
   {:else}
-    <TaskGroups {groups} label={title} hideTag={"area" in scope ? scope.area : undefined} limit={logbook ? 150 : Infinity} reorderable={!logbook} />
+    <TaskGroups {groups} label={title} hideTag={"area" in scope ? scope.area : undefined} limit={logbook ? 150 : Infinity} reorderable={!logbook} {rules} />
   {/if}
 </Page>
 

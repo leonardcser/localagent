@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Task } from "#lib/api/types.ts";
 import type { BoardColumn } from "#lib/domain/taskQuery.ts";
-import { byRules, clampSlot } from "#lib/domain/ordering.ts";
+import { byRules, clampSlot, type RuleCompare } from "#lib/domain/ordering.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import ContextMenu from "#lib/ui/ContextMenu.svelte";
 import { sortable } from "#lib/ui/sortable.ts";
@@ -12,7 +12,14 @@ import TaskMenu from "./TaskMenu.svelte";
 import TaskRow from "./TaskRow.svelte";
 import { taskUi } from "./taskUi.svelte.ts";
 
-let { columns }: { columns: BoardColumn[] } = $props();
+let {
+  columns,
+  rules = byRules,
+}: {
+  columns: BoardColumn[];
+  /** The sort's rules: cards move only among the cards they rank equal. */
+  rules?: RuleCompare;
+} = $props();
 
 let rows = $derived(columns.flatMap((c) => c.tasks));
 
@@ -43,7 +50,7 @@ function place(id: string, status: string, index: number): number | null {
   const others = col.tasks.filter((t) => t.id !== id);
   if (col.status === "done")
     return task.status === "done" ? col.tasks.findIndex((t) => t.id === id) : 0;
-  return clampSlot(others, task, index, byRules);
+  return clampSlot(others, task, index, rules);
 }
 
 /** Dropping on another column also sets the status (of the selection). */
@@ -57,7 +64,7 @@ function drop(id: string, status: string, index: number) {
   }
   const others = col.tasks.filter((t) => t.id !== id);
   const moved = task.status !== col.status;
-  moveTo(others, id, index, byRules, moved ? { status: col.status } : {});
+  moveTo(others, id, index, rules, moved ? { status: col.status } : {});
   const rest = moved ? taskUi.targets(id).filter((t) => t !== id) : [];
   if (rest.length) void tasks.setStatus(rest, col.status);
 }

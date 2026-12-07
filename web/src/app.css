@@ -156,6 +156,22 @@
   padding-right: env(safe-area-inset-right, 0px);
 }
 
+/* Area colors: each area picks a hue (lib/ui/areaColor.ts) and these set
+   the lightness and chroma per theme: the mark (the accent's weight) and the
+   quiet fill of a time block. */
+:root {
+  --area-l: 0.72;
+  --area-c: 0.13;
+  --area-fill-l: 0.32;
+  --area-fill-c: 0.055;
+}
+:root.light {
+  --area-l: 0.56;
+  --area-c: 0.16;
+  --area-fill-l: 0.91;
+  --area-fill-c: 0.045;
+}
+
 /* The mobile tab bar sits on the home indicator. iOS reserves more room than
    the indicator needs, so the bar keeps only part of the inset. Floating
    controls above the bar offset from --tabbar-height. */

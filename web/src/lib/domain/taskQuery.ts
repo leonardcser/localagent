@@ -10,7 +10,7 @@ import {
   localDay,
   parseDay,
 } from "./dates.ts";
-import { byOrder, byRules } from "./ordering.ts";
+import { byOrder, byRules, type RuleCompare } from "./ordering.ts";
 import { inArea, tagPath } from "./tags.ts";
 
 /** Which tasks a list page shows. */
@@ -36,6 +36,11 @@ export const isOpen = (t: Task) => t.status !== "done";
 /** Flagged first, then by due (undated last), then in the user's order. */
 export function byPriority(a: Task, b: Task): number {
   return byRules(a, b) || byOrder(a, b);
+}
+
+/** Sorts by a view's rules, then in the user's order. */
+function sortBy(rules: RuleCompare) {
+  return (a: Task, b: Task) => rules(a, b) || byOrder(a, b);
 }
 
 const byDoneDesc = (a: Task, b: Task) => (b.doneAtMs ?? 0) - (a.doneAtMs ?? 0);
@@ -64,12 +69,16 @@ function inScope(t: Task, scope: TaskScope, today: string): boolean {
   }
 }
 
-/** Grouped rows of a list page. `keep` holds ids that stay visible (just completed). */
+/**
+ * Grouped rows of a list page, each group sorted by `rules`. `keep` holds ids
+ * that stay visible (just completed).
+ */
 export function scopeGroups(
   all: Task[],
   scope: TaskScope,
   today: string,
   keep: ReadonlySet<string> = new Set(),
+  rules: RuleCompare = byRules,
 ): TaskGroup[] {
   const matches = all.filter(
     (t) =>
@@ -88,7 +97,7 @@ export function scopeGroups(
       };
     });
   }
-  list.sort(byPriority);
+  list.sort(sortBy(rules));
 
   if ("list" in scope && scope.list === "today") {
     const overdue = list.filter((t) => t.due && dueDay(t.due) < today);
@@ -154,10 +163,11 @@ export function agenda(
   all: Task[],
   today: string,
   keep: ReadonlySet<string> = new Set(),
+  rules: RuleCompare = byRules,
 ): TaskGroup[] {
   const dated = rows(
     all.filter((t) => t.due && (isOpen(t) || keep.has(t.id))),
-  ).sort(byPriority);
+  ).sort(sortBy(rules));
   const groups: TaskGroup[] = [];
   const overdue = dated.filter((t) => dueDay(t.due ?? "") < today);
   if (overdue.length)
@@ -287,8 +297,11 @@ export function boardColumns(
   all: Task[],
   scope: TaskScope,
   today: string,
+  rules: RuleCompare = byRules,
 ): BoardColumn[] {
-  const open = flatten(scopeGroups(all, scope, today));
+  const open = scopeGroups(all, scope, today, new Set(), rules)
+    .flatMap((g) => g.tasks)
+    .sort(sortBy(rules));
   const since = parseDay(addDays(today, -6)).getTime();
   const done = rows(
     all.filter(

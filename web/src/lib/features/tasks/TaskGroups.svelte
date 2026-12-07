@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
 import type { Task } from "#lib/api/types.ts";
-import { byRules, clampSlot } from "#lib/domain/ordering.ts";
+import { byRules, clampSlot, type RuleCompare } from "#lib/domain/ordering.ts";
 import { flatten, type TaskGroup } from "#lib/domain/taskQuery.ts";
 import { cn } from "#lib/ui/cn.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
@@ -24,6 +24,7 @@ let {
   hideTag,
   limit = Infinity,
   reorderable = true,
+  rules = byRules,
   empty,
 }: {
   groups: TaskGroup[];
@@ -36,6 +37,8 @@ let {
   limit?: number;
   /** Rows can be dragged among the rows the sort ranks equal (not the Logbook). */
   reorderable?: boolean;
+  /** The sort's rules: rows move only among the rows they rank equal. */
+  rules?: RuleCompare;
   /** Rendered under a group with no tasks (empty agenda days). */
   empty?: Snippet<[TaskGroup]>;
 } = $props();
@@ -65,7 +68,7 @@ function place(id: string, key: string, index: number): number | null {
   const task = group?.tasks.find((t) => t.id === id);
   if (!group || !task) return null;
   const others = group.tasks.filter((t) => t.id !== id);
-  return clampSlot(others, task, index, byRules);
+  return clampSlot(others, task, index, rules);
 }
 
 function drop(id: string, key: string, index: number) {
@@ -75,7 +78,7 @@ function drop(id: string, key: string, index: number) {
     group.tasks.filter((t) => t.id !== id),
     id,
     index,
-    byRules,
+    rules,
   );
 }
 
