@@ -42,7 +42,7 @@ function pick(hue: number) {
       aria-label="Color"
       value={String(current)}
       onValueChange={(v) => pick(Number(v))}
-      class="flex gap-1 p-1"
+      class="grid grid-cols-6 gap-1 p-1"
     >
       {#each AREA_HUES as { hue, name } (hue)}
         <DropdownMenu.RadioItem
