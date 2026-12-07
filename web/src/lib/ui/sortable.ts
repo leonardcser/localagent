@@ -150,8 +150,11 @@ export function sortable(opts: SortableOptions): Attachment<HTMLElement> {
         list.items.forEach((item, j) => {
           item.style.transition =
             "transform 160ms var(--ease-out), opacity 160ms";
+          // Dimmed: rows the item cannot pass in its own list, and every row
+          // of a list that refuses it. Another list that takes it stays lit.
           const reachable =
-            list.range && j >= list.range[0] && j < list.range[1];
+            list.range &&
+            (list !== source || (j >= list.range[0] && j < list.range[1]));
           if (!reachable) item.style.opacity = "0.4";
         });
       root.dataset.sorting = "";
@@ -222,6 +225,11 @@ export function sortable(opts: SortableOptions): Attachment<HTMLElement> {
       const { source, from, height } = drag;
       const target = drag.target ?? { list: source, index: from };
       for (const list of drag.lists) {
+        // The list the item would move to, other than its own, is marked.
+        list.el.toggleAttribute(
+          "data-sort-over",
+          list === target.list && list !== source,
+        );
         const room = height + (list.gap || source.gap);
         list.items.forEach((item, j) => {
           let shift = 0;
@@ -290,6 +298,7 @@ export function sortable(opts: SortableOptions): Attachment<HTMLElement> {
 
       // After the views re-render: drop the shifts, fly the ghost home.
       requestAnimationFrame(() => {
+        for (const list of d.lists) list.el.removeAttribute("data-sort-over");
         for (const list of d.lists)
           for (const item of list.items)
             Object.assign(item.style, {

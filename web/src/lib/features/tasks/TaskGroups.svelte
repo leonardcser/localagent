@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
 import type { Task } from "#lib/api/types.ts";
+import { withDay } from "#lib/domain/dates.ts";
 import { byRules, clampSlot, type RuleCompare } from "#lib/domain/ordering.ts";
 import { flatten, type TaskGroup } from "#lib/domain/taskQuery.ts";
 import { cn } from "#lib/ui/cn.ts";
@@ -62,24 +63,39 @@ let windowed = $derived.by(() => {
   return out;
 });
 
-/** Where a dragged row may go: only within its own group, among its equals. */
-function place(id: string, key: string, index: number): number | null {
-  const group = windowed.find((g) => g.key === key);
-  const task = group?.tasks.find((t) => t.id === id);
-  if (!group || !task) return null;
-  const others = group.tasks.filter((t) => t.id !== id);
-  return clampSlot(others, task, index, rules);
+/**
+ * The change a row takes when it moves to `group`: none within its own group,
+ * the group's day for a day group (keeping a time of day), null when the
+ * group does not take it.
+ */
+function change(task: Task, group: TaskGroup): { due?: string } | null {
+  if (group.tasks.some((t) => t.id === task.id)) return {};
+  if (!group.dropDay) return null;
+  return { due: withDay(task.due, group.dropDay) };
 }
 
+/** Where a dragged row may go: among its equals, in its group or a day's. */
+function place(id: string, key: string, index: number): number | null {
+  const group = windowed.find((g) => g.key === key);
+  const task = tasks.byId.get(id);
+  if (!group || !task) return null;
+  const patch = change(task, group);
+  if (!patch) return null;
+  const others = group.tasks.filter((t) => t.id !== id);
+  return clampSlot(others, { ...task, ...patch }, index, rules);
+}
+
+/** A row dropped on another day takes the selection along. */
 function drop(id: string, key: string, index: number) {
   const group = windowed.find((g) => g.key === key);
-  if (!group) return;
-  moveTo(
-    group.tasks.filter((t) => t.id !== id),
-    id,
-    index,
-    rules,
-  );
+  const task = tasks.byId.get(id);
+  if (!group || !task) return;
+  const patch = change(task, group);
+  if (!patch) return;
+  const others = group.tasks.filter((t) => t.id !== id);
+  moveTo(others, id, index, rules, patch);
+  const rest = patch.due ? taskUi.targets(id).filter((t) => t !== id) : [];
+  if (rest.length && group.dropDay) void setDue(rest, group.dropDay);
 }
 
 /** Keyboard reorder: one step up or down among the row's equals. */
@@ -113,7 +129,15 @@ function oncontextmenu(e: MouseEvent) {
 <svelte:window onkeydown={(e) => listKeys(e, rows, reorderable ? nudge : undefined)} />
 
 {#snippet groupRows(group: TaskGroup)}
-  <List label={group.title || label} data-sort-list={reorderable ? group.key : undefined}>
+  <!-- Empty day groups keep a slim list, so a row can be dropped on the day. -->
+  <List
+    label={group.title || label}
+    data-sort-list={reorderable ? group.key : undefined}
+    class={cn(
+      "relative isolate before:absolute before:inset-y-0 before:inset-x-[calc(var(--spacing-gutter)-0.5rem)] before:-z-1 before:rounded-md before:bg-selected before:opacity-0 before:transition-opacity data-sort-over:before:opacity-100",
+      reorderable && group.dropDay && group.tasks.length === 0 && "min-h-2 data-sort-over:min-h-row",
+    )}
+  >
     {#each group.tasks as task (task.id)}
       <TaskRow {task} {rows} showDate={group.showDate ?? showDate} hideTag={group.area ?? hideTag} />
     {/each}
@@ -143,9 +167,10 @@ function oncontextmenu(e: MouseEvent) {
               >
             {/if}
           {/snippet}
-          {#if group.tasks.length}
+          {#if group.tasks.length || (reorderable && group.dropDay)}
             {@render groupRows(group)}
-          {:else if empty}
+          {/if}
+          {#if !group.tasks.length && empty}
             {@render empty(group)}
           {/if}
         </ListSection>

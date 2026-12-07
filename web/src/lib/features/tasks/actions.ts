@@ -77,7 +77,8 @@ export function moveTo(
 ) {
   const task = tasks.byId.get(id);
   if (!task) return;
-  const updates = reorder(list, task, index, rules);
+  // The task ranks among its new neighbors as it will be after the patch.
+  const updates = reorder(list, { ...task, ...patch } as Task, index, rules);
   const own = updates.find((u) => u.id === id);
   if (own || Object.keys(patch).length)
     void tasks.update(id, { ...patch, ...(own && { order: own.order }) });

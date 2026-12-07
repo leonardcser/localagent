@@ -28,6 +28,8 @@ export interface TaskGroup {
   area?: string;
   /** Rows show their date chip (month groups, where the heading is not a day). */
   showDate?: boolean;
+  /** A day group: a task dropped here gets this due day. */
+  dropDay?: string;
   tasks: Task[];
 }
 
@@ -102,7 +104,8 @@ export function scopeGroups(
   if ("list" in scope && scope.list === "today") {
     const overdue = list.filter((t) => t.due && dueDay(t.due) < today);
     const due = list.filter((t) => !(t.due && dueDay(t.due) < today));
-    if (overdue.length === 0) return [{ key: "today", title: "", tasks: due }];
+    if (overdue.length === 0)
+      return [{ key: "today", title: "", dropDay: today, tasks: due }];
     const groups: TaskGroup[] = [
       {
         key: "overdue",
@@ -112,7 +115,8 @@ export function scopeGroups(
         tasks: overdue,
       },
     ];
-    if (due.length) groups.push({ key: "today", title: "Today", tasks: due });
+    // Today stays a drop target for overdue tasks even when it is empty.
+    groups.push({ key: "today", title: "Today", dropDay: today, tasks: due });
     return groups;
   }
 
@@ -194,6 +198,7 @@ export function agenda(
       key: day,
       title: dayHeading(day, today),
       day,
+      dropDay: day,
       tasks: byDay.get(day) ?? [],
     });
   }
