@@ -40,6 +40,7 @@ let {
   onmovetask,
   oncomplete,
   onday,
+  onclear,
 }: {
   days: string[];
   items: CalendarItem[];
@@ -65,6 +66,8 @@ let {
   onmovetask: (id: string, day: string, minutes?: number) => void;
   oncomplete: (item: CalendarItem) => void;
   onday?: (day: string) => void;
+  /** A click on empty space: close the editor. */
+  onclear?: () => void;
 } = $props();
 
 const SNAP = 15;
@@ -99,6 +102,8 @@ interface Gesture {
   day0: number;
   min0: number | null;
   started: boolean;
+  /** The pointer travelled; a new block needs a drag, not a click. */
+  moved: boolean;
   /** Touch drags start after a long press. */
   armed: boolean;
   timer?: ReturnType<typeof setTimeout>;
@@ -148,9 +153,11 @@ function begin(e: PointerEvent, mode: Mode, item?: CalendarItem) {
     day0: at.day,
     min0: at.min,
     started: false,
+    moved: false,
     armed: !touch,
   };
-  if (touch && item) {
+  // Touch: a long press arms the drag of an item or of a new block.
+  if (touch && (item || mode === "create")) {
     gesture.timer = setTimeout(() => {
       if (!gesture) return;
       gesture.armed = true;
@@ -186,6 +193,7 @@ function move(e: PointerEvent) {
   g.x = e.clientX;
   g.y = e.clientY;
   const far = Math.hypot(g.x - g.x0, g.y - g.y0) > (g.touch ? 8 : 3);
+  if (far) g.moved = true;
   if (!g.started) {
     if (!far) return;
     // A touch that moves before the long press is a scroll or a swipe.
@@ -315,18 +323,17 @@ function end(e: PointerEvent) {
   if (!g || e.pointerId !== g.pointerId) return;
   const p = preview;
   finish();
+  // A click selects an item; on empty space it only closes the editor, so a
+  // stray click or tap never starts a new block.
   if (!g.started) {
     preview = null;
-    // A click: select the item, or create on empty space.
     if (g.item) onselect(g.item);
-    else if (g.mode === "create" && g.min0 !== null) {
-      const lo = Math.floor(g.min0 / 30) * 30;
-      oncreate({
-        type: "block",
-        start: atMinutes(days[g.day0], lo),
-        end: atMinutes(days[g.day0], Math.min(lo + 60, MINUTES_PER_DAY)),
-      });
-    }
+    else onclear?.();
+    return;
+  }
+  // A long press lifted without a drag creates nothing either.
+  if (p?.kind === "create" && !g.moved) {
+    preview = null;
     return;
   }
   if (p?.kind === "create")

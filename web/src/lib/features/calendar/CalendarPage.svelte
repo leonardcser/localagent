@@ -364,6 +364,7 @@ function sheetTitle(): string {
             onmovetask={moveTask}
             oncomplete={toggle}
             onday={view === "week" ? showDay : undefined}
+            onclear={() => calendar.close()}
           />
         </div>
       {/if}
