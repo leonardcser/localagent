@@ -285,10 +285,13 @@ function loop() {
     if (!g?.started) return;
     if (scroller) {
       const r = scroller.getBoundingClientRect();
-      const top = (headEl?.getBoundingClientRect().bottom ?? r.top) + 24;
+      // Scroll up only in a band under the sticky header: over the header
+      // itself (the all-day row) the pointer moves all-day tasks.
+      const head = headEl?.getBoundingClientRect().bottom ?? r.top;
+      const top = head + 24;
       const edge = 40;
       const dy =
-        g.y < top
+        g.y >= head && g.y < top
           ? -(top - g.y)
           : g.y > r.bottom - edge
             ? g.y - (r.bottom - edge)
