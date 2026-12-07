@@ -6,6 +6,7 @@ import {
   updateLink,
 } from "#lib/api/links.ts";
 import type { Link, LinkPatch } from "#lib/api/types.ts";
+import { Creates, newId } from "./creates.ts";
 import { undoable } from "./undo.ts";
 
 const newestFirst = (a: Link, b: Link) => b.createdAtMs - a.createdAtMs;
@@ -17,6 +18,7 @@ class Links {
   /** Deleted locally, waiting for the Undo toast to expire. */
   private hidden = $state(new Set<string>());
   private loading: Promise<void> | null = null;
+  private creates = new Creates();
 
   /** Visible links, newest first. */
   list = $derived(
@@ -51,17 +53,38 @@ class Links {
       : [...this.all, link];
   }
 
-  async add(link: LinkPatch & { url: string }): Promise<Link | null> {
+  /** Saves a link; it shows at once under its final id. */
+  add(link: LinkPatch & { url: string }): Link {
     const existing = this.list.find((l) => l.url === link.url);
     if (existing) return existing;
-    try {
-      const created = await createLink(link);
-      this.upsert(created);
-      return created;
-    } catch (err) {
-      reportError(err, "Couldn't save the link", () => this.add(link));
-      return null;
-    }
+    const now = Date.now();
+    const local = Object.fromEntries(
+      Object.entries(link).map(([k, v]) => [k, v ?? undefined]),
+    );
+    const draft: Link = {
+      ...local,
+      url: link.url,
+      id: newId(),
+      createdAtMs: now,
+      updatedAtMs: now,
+    };
+    this.upsert(draft);
+    void this.creates.track(draft.id, async () => {
+      try {
+        const created = await createLink({
+          ...link,
+          id: draft.id,
+          createdAtMs: now,
+        });
+        if (this.all.some((l) => l.id === created.id)) this.upsert(created);
+        return true;
+      } catch (err) {
+        this.all = this.all.filter((l) => l.id !== draft.id);
+        reportError(err, "Couldn't save the link", () => this.add(link));
+        return false;
+      }
+    });
+    return draft;
   }
 
   /** Optimistic: the change shows at once and is rolled back on failure. */
@@ -72,6 +95,7 @@ class Links {
       Object.entries(patch).map(([k, v]) => [k, v ?? undefined]),
     );
     this.upsert({ ...before, ...local });
+    if (!(await this.creates.ready(id))) return null;
     try {
       const updated = await updateLink(id, patch);
       this.upsert(updated);
@@ -89,6 +113,7 @@ class Links {
     undoable(
       "Link deleted",
       async () => {
+        if (!(await this.creates.ready(id))) return;
         try {
           await deleteLink(id);
         } catch (err) {

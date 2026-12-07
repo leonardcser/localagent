@@ -107,12 +107,11 @@ export async function addBlockFor(task: Task) {
   const now = new Date();
   const next = Math.ceil((now.getHours() * 60 + now.getMinutes()) / 15) * 15;
   const minutes = timed ?? (day === today ? Math.min(next, 23 * 60) : 9 * 60);
-  const block = await blocks.add({
+  const block = blocks.add({
     taskId: task.id,
     startAtMs: atMinutes(day, minutes),
     endAtMs: atMinutes(day, minutes + 60),
   });
-  if (!block) return;
   calendar.anchor = day;
   await goto("/calendar");
   calendar.select("block", block.id);

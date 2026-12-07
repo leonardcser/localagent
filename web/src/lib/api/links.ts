@@ -7,7 +7,9 @@ export async function listLinks(tag?: string): Promise<Link[]> {
   return res.links;
 }
 
-export function createLink(link: LinkPatch & { url: string }): Promise<Link> {
+export function createLink(
+  link: LinkPatch & { id: string; url: string; createdAtMs: number },
+): Promise<Link> {
   return request<Link>("POST", "/api/links", link);
 }
 

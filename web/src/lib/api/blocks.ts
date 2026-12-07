@@ -15,7 +15,12 @@ export async function listBlocks(
 }
 
 export function createBlock(
-  block: Pick<Block, "taskId" | "startAtMs" | "endAtMs"> & { note?: string },
+  block: Pick<
+    Block,
+    "id" | "taskId" | "startAtMs" | "endAtMs" | "createdAtMs"
+  > & {
+    note?: string;
+  },
 ): Promise<Block> {
   return request<Block>("POST", "/api/blocks", block);
 }

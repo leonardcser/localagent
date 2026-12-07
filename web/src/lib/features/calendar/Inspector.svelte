@@ -11,7 +11,7 @@ import {
   minutesOn,
   parseMinutes,
 } from "#lib/domain/calendar.ts";
-import { localDay } from "#lib/domain/dates.ts";
+import { clockTime, localDay } from "#lib/domain/dates.ts";
 import { blocks } from "#lib/stores/blocks.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import Button from "#lib/ui/Button.svelte";
@@ -120,32 +120,37 @@ function saveSpan() {
   }
 }
 
-async function createBlock(t: Task) {
+function createBlock(t: Task) {
   const s = span();
   if (!s) return;
-  const created = await blocks.add({
+  const created = blocks.add({
     taskId: t.id,
     startAtMs: s.start,
     endAtMs: s.end,
   });
-  if (created) calendar.select("block", created.id);
+  calendar.select("block", created.id);
 }
 
-async function createTaskThenBlock(name: string) {
-  const t = await tasks.add({ title: name });
-  if (t) await createBlock(t);
+/** A task made for the new block is due when the block ends. */
+function createTaskThenBlock(name: string) {
+  const s = span();
+  if (!s) return;
+  const end = new Date(s.end);
+  createBlock(
+    tasks.add({ title: name, due: `${localDay(end)}T${clockTime(end)}` }),
+  );
 }
 
-async function createTask(e: SubmitEvent) {
+function createTask(e: SubmitEvent) {
   e.preventDefault();
   const name = title.trim();
   if (!name || !day) return;
   const m = parseMinutes(from);
-  const t = await tasks.add({
+  const t = tasks.add({
     title: name,
     due: m === null ? day : `${day}T${formatMinutes(m)}`,
   });
-  if (t) openTask(t.id);
+  openTask(t.id);
 }
 
 async function relink(t: Task) {
@@ -239,7 +244,7 @@ onMount(() => () => saveNote());
         onblur={saveNote}
       />
       {#if changingTask}
-        <TaskPicker bind:query onpick={relink} oncreate={async (name) => { const t = await tasks.add({ title: name }); if (t) await relink(t); }} />
+        <TaskPicker bind:query onpick={relink} oncreate={(name) => relink(tasks.add({ title: name }))} />
       {/if}
       <div class="flex flex-wrap gap-2">
         <Button icon={ArrowUpRight} onclick={() => task && openTask(task.id)}>Open task</Button>

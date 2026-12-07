@@ -66,12 +66,16 @@ function open(link: Link) {
 }
 
 /** Saves a URL and offers to name it. */
-async function save(url: string) {
-  const created = await links.add({ url });
-  if (!created) return;
+function save(url: string) {
+  const created = links.add({ url });
   selectedId = created.id;
   toasts.show("Link saved", {
-    action: { label: "Edit", run: () => (editing = created) },
+    action: {
+      label: "Edit",
+      // The server fills in the title after the save: edit the latest copy.
+      run: () =>
+        (editing = links.list.find((l) => l.id === created.id) ?? created),
+    },
   });
 }
 
@@ -84,7 +88,7 @@ async function submitDraft(e: Event) {
     return;
   }
   draft = "";
-  await save(url);
+  save(url);
 }
 
 function typing(target: EventTarget | null): boolean {
@@ -102,7 +106,7 @@ function onpaste(e: ClipboardEvent) {
   const url = extractUrl(e.clipboardData?.getData("text") ?? "");
   if (!url) return;
   e.preventDefault();
-  void save(url);
+  save(url);
 }
 
 async function showSearch() {

@@ -13,6 +13,7 @@ import type { Task, TaskPatch } from "#lib/api/types.ts";
 import { dueDay, localDay } from "#lib/domain/dates.ts";
 import { isOpen } from "#lib/domain/taskQuery.ts";
 import { toasts } from "#lib/ui/toast.svelte.ts";
+import { Creates, newId } from "./creates.ts";
 
 /** How long a completed task stays in place before it leaves the list. */
 const LINGER_MS = 1200;
@@ -25,7 +26,8 @@ const plural = (n: number, word: string) =>
 /**
  * All tasks, cached for the whole app and kept live by the shell. Every
  * mutation is optimistic: the change shows at once and is rolled back with
- * an error toast if the server refuses it.
+ * an error toast if the server refuses it. A new task has its final id from
+ * the start; changes to it wait until the server has it.
  */
 class Tasks {
   all = $state<Task[]>([]);
@@ -36,6 +38,8 @@ class Tasks {
   lingering = $state(new Set<string>());
 
   private loading: Promise<void> | null = null;
+  /** Tasks being created; changes to them wait (see Creates). */
+  readonly creates = new Creates();
   /** Deleted ids whose server call waits for the undo window. */
   private hidden = new Set<string>();
   private pending = new Set<{
@@ -112,33 +116,52 @@ class Tasks {
     this.all = this.all.map((t) => map.get(t.id) ?? t);
   }
 
-  /** Adds a task; it shows at once under a temporary id. */
-  async add(patch: TaskPatch): Promise<Task | null> {
+  /**
+   * Adds a task. It shows at once under its final id; a subtask of a task
+   * still being created is sent after its parent.
+   */
+  add(patch: TaskPatch): Task {
     const now = Date.now();
-    const tempId = `new-${now}-${Math.random().toString(36).slice(2, 7)}`;
+    const id = newId();
     const draft: Task = {
       ...(stripNulls(patch) as Partial<Task>),
-      id: tempId,
+      id,
       title: patch.title ?? "",
       status: "todo",
       flagged: patch.flagged ?? false,
-      order: patch.order ?? now,
+      // The server appends new tasks the same way.
+      order: Math.max(0, ...this.all.map((t) => t.order)) + 1,
       createdAtMs: now,
       updatedAtMs: now,
     };
     this.all = [...this.all, draft];
-    try {
-      const created = await createTask({ status: "todo", ...patch });
-      const rest = this.all.filter((t) => t.id !== tempId);
-      this.all = rest.some((t) => t.id === created.id)
-        ? rest
-        : [...rest, created];
-      return created;
-    } catch (err) {
-      this.all = this.all.filter((t) => t.id !== tempId);
-      reportError(err, "Couldn't add the task", () => this.add(patch));
-      return null;
-    }
+    void this.creates.track(id, async () => {
+      const parent = patch.parentId;
+      if (parent && !(await this.creates.ready(parent))) {
+        this.drop(id);
+        return false;
+      }
+      try {
+        const created = await createTask({
+          status: "todo",
+          ...patch,
+          id,
+          createdAtMs: now,
+        });
+        if (this.byId.has(id)) this.merge([created]);
+        return true;
+      } catch (err) {
+        this.drop(id);
+        reportError(err, "Couldn't add the task", () => this.add(patch));
+        return false;
+      }
+    });
+    return draft;
+  }
+
+  /** Forgets a task that never reached the server, with its subtasks. */
+  private drop(id: string) {
+    this.all = this.all.filter((t) => t.id !== id && t.parentId !== id);
   }
 
   /** Changes one or more tasks at once. */
@@ -148,6 +171,7 @@ class Tasks {
     const before = this.all;
     const local = stripNulls(patch);
     this.patchLocal(set, (t) => ({ ...t, ...local }));
+    if (!(await this.creates.allReady(list))) return;
     try {
       if (list.length === 1) this.merge([await updateTask(list[0], patch)]);
       else this.merge((await batchUpdateTasks(list, patch)).updated);
@@ -166,6 +190,7 @@ class Tasks {
     const recurring = this.all.filter((t) => set.has(t.id) && t.recurrence);
     this.patchLocal(set, (t) => ({ ...t, status: "done", doneAtMs: at }));
     this.linger(list);
+    if (!(await this.creates.allReady(list))) return;
     try {
       if (list.length === 1) this.merge([await completeTask(list[0])]);
       else this.merge((await batchCompleteTasks(list)).completed);
@@ -273,6 +298,8 @@ class Tasks {
       (t) => !gone.has(t.id) && !gone.has(t.parentId ?? ""),
     );
     try {
+      // A task whose create failed is gone already.
+      if (!(await this.creates.allReady(ids))) return;
       if (ids.length === 1) await deleteTask(ids[0], keepalive);
       else await batchDeleteTasks(ids, keepalive);
     } catch (err) {

@@ -3,6 +3,7 @@ package todo
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"localagent/pkg/db"
 )
@@ -342,5 +343,35 @@ func TestFillLinkTitleKeepsTypedTitles(t *testing.T) {
 	}
 	if got := s.ListLinks("")[0].Title; got != "Mine" {
 		t.Fatalf("title = %q", got)
+	}
+}
+
+func TestAddKeepsClientID(t *testing.T) {
+	s := testService(t)
+	const id = "0123456789abcdef"
+
+	created := time.Now().UnixMilli() - 5000
+	task, err := s.AddTask(Task{ID: id, Title: "Draft", CreatedAtMS: created})
+	if err != nil || task.ID != id || task.CreatedAtMS != created {
+		t.Fatalf("AddTask = %+v, %v", task, err)
+	}
+	again, err := s.AddTask(Task{ID: id, Title: "Retry"})
+	if err != nil || again.Title != "Draft" || len(s.ListTasks("", "")) != 1 {
+		t.Fatalf("retried AddTask = %+v, %v", again, err)
+	}
+	if far, _ := s.AddTask(Task{Title: "Skewed", CreatedAtMS: 1}); far.CreatedAtMS == 1 {
+		t.Error("kept a creation time far from the server clock")
+	}
+	if _, err := s.AddTask(Task{ID: "../x", Title: "Bad"}); !errors.As(err, new(*InvalidError)) {
+		t.Fatalf("bad id error = %v", err)
+	}
+
+	block, err := s.AddBlock(Block{ID: "fedcba9876543210", TaskID: id, StartAtMS: 1, EndAtMS: 2})
+	if err != nil || block.ID != "fedcba9876543210" {
+		t.Fatalf("AddBlock = %+v, %v", block, err)
+	}
+	link, err := s.AddLink(Link{ID: "00000000000000aa", URL: "https://example.com"})
+	if err != nil || link.ID != "00000000000000aa" {
+		t.Fatalf("AddLink = %+v, %v", link, err)
 	}
 }

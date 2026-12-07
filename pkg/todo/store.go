@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -259,16 +260,23 @@ func (s *TodoService) AddTask(task Task) (*Task, error) {
 	if err := normalizeTask(&task); err != nil {
 		return nil, err
 	}
+	id, err := newID(task.ID)
+	if err != nil {
+		return nil, err
+	}
+	if existing, err := s.GetTask(id); err == nil {
+		return &existing, nil
+	}
 	now := time.Now().UnixMilli()
-	task.ID = utils.RandHex(8)
-	task.CreatedAtMS = now
+	task.ID = id
+	task.CreatedAtMS = createdAt(task.CreatedAtMS, now)
 	task.UpdatedAtMS = now
 	task.DoneAtMS = nil
 	if task.Status == "done" {
 		task.DoneAtMS = &now
 	}
 
-	err := s.inTx(func(q *dbq.Queries) error {
+	err = s.inTx(func(q *dbq.Queries) error {
 		ctx := context.Background()
 		if err := checkParent(ctx, q, task.ID, task.ParentID); err != nil {
 			return err
@@ -512,10 +520,18 @@ func (s *TodoService) AddBlock(block Block) (*Block, error) {
 	if err := normalizeBlock(&block); err != nil {
 		return nil, err
 	}
-	block.ID = utils.RandHex(8)
-	block.CreatedAtMS = time.Now().UnixMilli()
+	id, err := newID(block.ID)
+	if err != nil {
+		return nil, err
+	}
+	if row, err := s.q.GetBlock(context.Background(), id); err == nil {
+		existing := dbBlockToBlock(row)
+		return &existing, nil
+	}
+	block.ID = id
+	block.CreatedAtMS = createdAt(block.CreatedAtMS, time.Now().UnixMilli())
 
-	err := s.inTx(func(q *dbq.Queries) error {
+	err = s.inTx(func(q *dbq.Queries) error {
 		ctx := context.Background()
 		if err := checkTaskRef(ctx, q, "task", block.TaskID); err != nil {
 			return err
@@ -602,12 +618,20 @@ func (s *TodoService) AddLink(link Link) (*Link, error) {
 	if err := normalizeLink(&link); err != nil {
 		return nil, err
 	}
+	id, err := newID(link.ID)
+	if err != nil {
+		return nil, err
+	}
+	if row, err := s.q.GetLink(context.Background(), id); err == nil {
+		existing := dbLinkToLink(row)
+		return &existing, nil
+	}
 	now := time.Now().UnixMilli()
-	link.ID = utils.RandHex(8)
-	link.CreatedAtMS = now
+	link.ID = id
+	link.CreatedAtMS = createdAt(link.CreatedAtMS, now)
 	link.UpdatedAtMS = now
 
-	err := s.q.InsertLink(context.Background(), dbq.InsertLinkParams{
+	err = s.q.InsertLink(context.Background(), dbq.InsertLinkParams{
 		ID:          link.ID,
 		Url:         link.URL,
 		Title:       link.Title,
@@ -815,4 +839,31 @@ func computeNextDue(due string, recurrence string) string {
 		return next.Format(dateTimeLayout)
 	}
 	return next.Format(dateLayout)
+}
+
+// idPattern is the form of every task, block and link ID.
+var idPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+// newID returns the ID for a new item: the one the client chose, so its
+// optimistic copy keeps its identity, or a fresh one. Creating an item whose
+// ID exists returns the existing item, which makes a retried create safe.
+func newID(id string) (string, error) {
+	if id == "" {
+		return utils.RandHex(8), nil
+	}
+	if !idPattern.MatchString(id) {
+		return "", invalid("id must be 16 lowercase hex characters, got %q", id)
+	}
+	return id, nil
+}
+
+// createdAt is the creation time of a new item: the client's, so its
+// optimistic copy keeps its place in lists sorted by age, unless it is more
+// than a day from the server's clock.
+func createdAt(client, now int64) int64 {
+	const day = int64(24 * time.Hour / time.Millisecond)
+	if client == 0 || client < now-day || client > now+day {
+		return now
+	}
+	return client
 }
