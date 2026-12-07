@@ -62,12 +62,11 @@
   --spacing-ctl-sm: 1.75rem;
   --spacing-ctl-md: 2rem;
   --spacing-ctl-lg: 2.25rem;
-  /* List row height, page gutter, sidebar width */
+  /* List row height and page gutter */
   --spacing-row: 2rem;
   --spacing-gutter: 1.5rem;
   /* The one vertical gap: under the page header and between page blocks */
   --spacing-section: 1.25rem;
-  --spacing-sidebar: 15rem;
   --spacing-icon: 1rem;
   /* The one reading column (lists, chat, settings), gutters included */
   --container-column: 45rem;

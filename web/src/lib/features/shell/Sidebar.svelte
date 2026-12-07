@@ -2,13 +2,18 @@
 import { untrack } from "svelte";
 import ChevronRight from "@lucide/svelte/icons/chevron-right";
 import Hash from "@lucide/svelte/icons/hash";
+import PanelLeft from "@lucide/svelte/icons/panel-left";
 import Search from "@lucide/svelte/icons/search";
 import { page } from "$app/state";
-import { areaHref, type TagNode, tagTree } from "#lib/domain/tags.ts";
+import { areaHref, type TagNode, tagPath, tagTree } from "#lib/domain/tags.ts";
 import { chat } from "#lib/stores/chat.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
+import { areaHue, markColor } from "#lib/ui/areaColor.ts";
+import { cn } from "#lib/ui/cn.ts";
+import IconButton from "#lib/ui/IconButton.svelte";
 import Kbd from "#lib/ui/Kbd.svelte";
 import SidebarItem from "#lib/ui/SidebarItem.svelte";
+import Tooltip from "#lib/ui/Tooltip.svelte";
 import {
   agentItem,
   isActive,
@@ -17,6 +22,31 @@ import {
   taskLists,
 } from "./nav.ts";
 import { palette } from "./palette.svelte.ts";
+import { sidebar } from "./sidebar.svelte.ts";
+
+let compact = $derived(sidebar.collapsed);
+let resizing = $state(false);
+
+/** Drags the right edge: a width between the limits, or the icon rail. */
+function resize(e: PointerEvent) {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  const handle = e.currentTarget as HTMLElement;
+  handle.setPointerCapture(e.pointerId);
+  const x0 = e.clientX;
+  const w0 = sidebar.shown;
+  resizing = true;
+  const move = (ev: PointerEvent) => sidebar.resizeTo(w0 + ev.clientX - x0);
+  const end = () => {
+    resizing = false;
+    handle.removeEventListener("pointermove", move);
+    handle.removeEventListener("pointerup", end);
+    handle.removeEventListener("pointercancel", end);
+  };
+  handle.addEventListener("pointermove", move);
+  handle.addEventListener("pointerup", end);
+  handle.addEventListener("pointercancel", end);
+}
 
 let tree = $derived(tagTree(tasks.allTags));
 // Parents start collapsed. Opening an area expands its parents once; the
@@ -60,10 +90,12 @@ let pathname = $derived(decodeURIComponent(page.url.pathname));
         count={tasks.counts.areas[node.tag]}
         active={pathname === decodeURIComponent(href)}
         icon={Hash}
-        disclosure={node.children.length > 0}
+        iconColor={markColor(areaHue(tagPath(node.tag)[0]))}
+        disclosure={!compact && node.children.length > 0}
         {depth}
+        {compact}
       />
-      {#if node.children.length > 0}
+      {#if !compact && node.children.length > 0}
         <button
           type="button"
           aria-label={collapsed.has(node.tag) ? `Expand ${node.label}` : `Collapse ${node.label}`}
@@ -78,7 +110,7 @@ let pathname = $derived(decodeURIComponent(page.url.pathname));
         </button>
       {/if}
     </div>
-    {#if node.children.length > 0 && !collapsed.has(node.tag)}
+    {#if !compact && node.children.length > 0 && !collapsed.has(node.tag)}
       {@render areas(node.children, depth + 1)}
     {/if}
   {/each}
@@ -86,21 +118,41 @@ let pathname = $derived(decodeURIComponent(page.url.pathname));
 
 <nav
   aria-label="Main"
-  class="flex h-full w-sidebar shrink-0 flex-col border-r border-border bg-sidebar pt-safe"
+  class={cn(
+    "relative flex h-full shrink-0 flex-col border-r border-border bg-sidebar pt-safe",
+    !resizing && "transition-[width] duration-150 ease-out",
+  )}
+  style:width="{sidebar.shown}px"
 >
-  <div class="px-3 pt-3 pb-2">
-    <button
-      type="button"
-      class="flex h-ctl-md w-full items-center gap-2 rounded-md bg-fill px-2.5 text-base text-fg-subtle shadow-[inset_0_0_0_1px_var(--color-border)] transition-colors hover:text-fg-muted"
-      onclick={() => palette.show()}
-    >
-      <Search class="size-icon" strokeWidth={1.75} />
-      <span class="flex-1 text-left">Search</span>
-      <Kbd keys="mod+k" />
-    </button>
+  <div class={cn("pt-3 pb-2", compact ? "px-2" : "px-3")}>
+    {#if compact}
+      <Tooltip label="Search" shortcut="mod+k" side="right">
+        {#snippet trigger({ props })}
+          <button
+            {...props}
+            type="button"
+            aria-label="Search"
+            class="flex h-ctl-md w-full items-center justify-center rounded-md bg-fill text-fg-subtle shadow-[inset_0_0_0_1px_var(--color-border)] transition-colors hover:text-fg-muted"
+            onclick={() => palette.show()}
+          >
+            <Search class="size-icon" strokeWidth={1.75} />
+          </button>
+        {/snippet}
+      </Tooltip>
+    {:else}
+      <button
+        type="button"
+        class="flex h-ctl-md w-full items-center gap-2 rounded-md bg-fill px-2.5 text-base text-fg-subtle shadow-[inset_0_0_0_1px_var(--color-border)] transition-colors hover:text-fg-muted"
+        onclick={() => palette.show()}
+      >
+        <Search class="size-icon" strokeWidth={1.75} />
+        <span class="flex-1 text-left">Search</span>
+        <Kbd keys="mod+k" />
+      </button>
+    {/if}
   </div>
 
-  <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-3">
+  <div class={cn("flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto pb-3", compact ? "px-2" : "px-3")}>
     <div class="flex flex-col gap-px">
       <SidebarItem
         href={agentItem.href}
@@ -108,6 +160,7 @@ let pathname = $derived(decodeURIComponent(page.url.pathname));
         icon={agentItem.icon}
         active={isActive("/", pathname)}
         dot={chat.unread > 0}
+        {compact}
       />
     </div>
 
@@ -119,6 +172,7 @@ let pathname = $derived(decodeURIComponent(page.url.pathname));
           icon={item.icon}
           count={count(item.id)}
           active={isActive(item.href, pathname)}
+          {compact}
         />
       {/each}
     </div>
@@ -130,24 +184,55 @@ let pathname = $derived(decodeURIComponent(page.url.pathname));
           label={item.label}
           icon={item.icon}
           active={isActive(item.href, pathname)}
+          {compact}
         />
       {/each}
     </div>
 
     {#if tree.length > 0}
       <div class="flex flex-col gap-px">
-        <h2 class="px-2 pb-1 text-sm font-medium text-fg-subtle">Areas</h2>
+        {#if compact}
+          <h2 class="sr-only">Areas</h2>
+        {:else}
+          <h2 class="px-2 pb-1 text-sm font-medium text-fg-subtle">Areas</h2>
+        {/if}
         {@render areas(tree, 0)}
       </div>
     {/if}
   </div>
 
-  <div class="border-t border-border px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-    <SidebarItem
-      href={settingsItem.href}
-      label={settingsItem.label}
-      icon={settingsItem.icon}
-      active={isActive(settingsItem.href, pathname)}
+  <div
+    class={cn(
+      "flex gap-1 border-t border-border py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]",
+      compact ? "flex-col px-2" : "items-center px-3",
+    )}
+  >
+    <div class="min-w-0 flex-1">
+      <SidebarItem
+        href={settingsItem.href}
+        label={settingsItem.label}
+        icon={settingsItem.icon}
+        active={isActive(settingsItem.href, pathname)}
+        {compact}
+      />
+    </div>
+    <IconButton
+      icon={PanelLeft}
+      label={compact ? "Expand sidebar" : "Collapse sidebar"}
+      shortcut={"mod+\\"}
+      size="sm"
+      class={compact ? "w-full" : ""}
+      onclick={() => sidebar.toggle()}
     />
+  </div>
+
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    class="group absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize touch-none"
+    title="Drag to resize, double-click to collapse"
+    onpointerdown={resize}
+    ondblclick={() => sidebar.toggle()}
+  >
+    <div class={cn("mx-auto h-full w-0.5 transition-colors", resizing ? "bg-accent" : "group-hover:bg-border-strong")}></div>
   </div>
 </nav>

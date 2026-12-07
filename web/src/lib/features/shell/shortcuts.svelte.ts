@@ -6,6 +6,7 @@ import { chat } from "#lib/stores/chat.svelte.ts";
 import { matchesChord } from "#lib/ui/keys.ts";
 import { allNav } from "./nav.ts";
 import { palette } from "./palette.svelte.ts";
+import { sidebar } from "./sidebar.svelte.ts";
 
 interface NewItem {
   label: string;
@@ -42,6 +43,7 @@ export function shortcutGroups(): {
         ["c", "Message the agent"],
         ["n", shortcuts.newItem?.label ?? "New task"],
         ["shift+mod+l", "Toggle dark mode"],
+        ["mod+\\", "Collapse or expand the sidebar"],
         ["?", "Keyboard shortcuts"],
       ],
     },
@@ -85,6 +87,11 @@ export function installShortcuts(): () => void {
     if (matchesChord(e, "mod+k")) {
       e.preventDefault();
       palette.open = !palette.open;
+      return;
+    }
+    if (matchesChord(e, "mod+\\")) {
+      e.preventDefault();
+      sidebar.toggle();
       return;
     }
     if (matchesChord(e, "shift+mod+l")) {
