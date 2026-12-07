@@ -302,6 +302,8 @@ func TestAreaAPI(t *testing.T) {
 	expect(t, e.json("POST", "/api/tags/rename", map[string]any{"from": "side projects", "to": "code"}), http.StatusNoContent)
 	expectError(t, e.json("POST", "/api/tags/rename", map[string]any{"from": "nope", "to": "x"}), http.StatusNotFound)
 
+	expectError(t, e.json("POST", "/api/tags/delete", map[string]any{"tag": "nope"}), http.StatusNotFound)
+
 	areas := decode[struct {
 		Areas []todo.Area `json:"areas"`
 	}](t, e.json("GET", "/api/areas", nil))

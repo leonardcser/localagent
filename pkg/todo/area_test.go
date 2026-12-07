@@ -81,3 +81,27 @@ func TestRenamedAreaKeepsItsColor(t *testing.T) {
 		t.Errorf("nil hue must clear: %v", got)
 	}
 }
+
+func TestDeleteTagKeepsTasks(t *testing.T) {
+	s := testService(t)
+	a, _ := s.AddTask(Task{Title: "a", Tags: []string{"work::client", "home"}})
+	s.AddLink(Link{URL: "https://example.com", Tags: []string{"work"}})
+	hue := 145
+	s.SetAreaHue("work", &hue)
+
+	if err := s.DeleteTag("work"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetTask(a.ID); !slices.Equal(got.Tags, []string{"home"}) {
+		t.Errorf("task tags = %v", got.Tags)
+	}
+	if got := s.ListLinks(""); len(got) != 1 || len(got[0].Tags) != 0 {
+		t.Errorf("links = %+v", got)
+	}
+	if got := s.ListAreas(); len(got) != 0 {
+		t.Errorf("the color must go: %v", got)
+	}
+	if err := s.DeleteTag("work"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("deleting again: %v", err)
+	}
+}

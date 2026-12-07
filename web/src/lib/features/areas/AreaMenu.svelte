@@ -1,5 +1,6 @@
 <script lang="ts">
 import Pencil from "@lucide/svelte/icons/pencil";
+import Trash from "@lucide/svelte/icons/trash-2";
 import { DropdownMenu } from "bits-ui";
 import type { Snippet } from "svelte";
 import { tagPath } from "#lib/domain/tags.ts";
@@ -10,8 +11,8 @@ import MenuItem from "#lib/ui/MenuItem.svelte";
 import MenuSeparator from "#lib/ui/MenuSeparator.svelte";
 import { AREA_HUES, areaHue, defaultHue, markColor } from "./areaColor.ts";
 
-// Right click on an area: rename it, and pick the color of a top-level area
-// (nested areas share their area's color).
+// Right click on an area: rename it, pick the color of a top-level area
+// (nested areas share their area's color), or delete it.
 let {
   tag,
   onrename,
@@ -61,6 +62,8 @@ function pick(hue: number) {
       {/each}
     </DropdownMenu.RadioGroup>
   {/if}
+  <MenuSeparator />
+  <MenuItem icon={Trash} label="Delete" danger onSelect={() => areas.remove(tag)} />
 {/snippet}
 
 <ContextMenu {menu}>{@render children()}</ContextMenu>

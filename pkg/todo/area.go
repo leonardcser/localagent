@@ -75,17 +75,38 @@ func (s *TodoService) RenameTag(from, to string) error {
 	if from == to {
 		return nil
 	}
-	rename := func(tags []string) ([]string, bool) {
-		out := make([]string, len(tags))
-		changed := false
-		for i, t := range tags {
-			out[i] = t
-			if t == from {
-				out[i] = to
-			} else if strings.HasPrefix(t, from+TagSep) {
-				out[i] = to + t[len(from):]
+	return s.retag(from, func(t string) string { return to + t[len(from):] },
+		func(ctx context.Context, q *dbq.Queries) (bool, error) {
+			return moveAreaColor(ctx, q, from, to)
+		})
+}
+
+// DeleteTag removes a tag and every tag nested under it from all tasks and
+// links, and forgets the area's color. The tasks and links stay.
+func (s *TodoService) DeleteTag(tag string) error {
+	return s.retag(tag, func(string) string { return "" },
+		func(ctx context.Context, q *dbq.Queries) (bool, error) {
+			if _, err := q.GetArea(ctx, tag); errors.Is(err, sql.ErrNoRows) {
+				return false, nil
+			} else if err != nil {
+				return false, err
 			}
-			changed = changed || out[i] != t
+			return true, q.DeleteArea(ctx, tag)
+		})
+}
+
+// retag rewrites `from` and the tags nested under it on every task and link
+// with mapTag ("" drops the tag). When from is an area, area then updates its
+// color in the same transaction and reports whether it changed.
+func (s *TodoService) retag(from string, mapTag func(string) string, area func(context.Context, *dbq.Queries) (bool, error)) error {
+	retagged := func(tags []string) ([]string, bool) {
+		out := make([]string, 0, len(tags))
+		changed := false
+		for _, t := range tags {
+			if t == from || strings.HasPrefix(t, from+TagSep) {
+				t, changed = mapTag(t), true
+			}
+			out = append(out, t)
 		}
 		return normalizeTags(out), changed
 	}
@@ -93,7 +114,7 @@ func (s *TodoService) RenameTag(from, to string) error {
 	var tasks []Task
 	var links []Link
 	areas := false
-	err = s.inTx(func(q *dbq.Queries) error {
+	err := s.inTx(func(q *dbq.Queries) error {
 		ctx := context.Background()
 		now := time.Now().UnixMilli()
 		taskRows, err := q.ListTasks(ctx)
@@ -102,7 +123,7 @@ func (s *TodoService) RenameTag(from, to string) error {
 		}
 		for _, r := range taskRows {
 			t := dbTaskToTask(r)
-			tags, changed := rename(t.Tags)
+			tags, changed := retagged(t.Tags)
 			if !changed {
 				continue
 			}
@@ -118,7 +139,7 @@ func (s *TodoService) RenameTag(from, to string) error {
 		}
 		for _, r := range linkRows {
 			l := dbLinkToLink(r)
-			tags, changed := rename(l.Tags)
+			tags, changed := retagged(l.Tags)
 			if !changed {
 				continue
 			}
@@ -134,7 +155,7 @@ func (s *TodoService) RenameTag(from, to string) error {
 		if strings.Contains(from, TagSep) {
 			return nil
 		}
-		areas, err = moveAreaColor(ctx, q, from, to)
+		areas, err = area(ctx, q)
 		return err
 	})
 	if err != nil {

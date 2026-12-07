@@ -590,3 +590,16 @@ func (s *Server) handleTagRename(c *echo.Context) error {
 	}
 	return c.NoContent(http.StatusNoContent)
 }
+
+func (s *Server) handleTagDelete(c *echo.Context) error {
+	var body struct {
+		Tag string `json:"tag"`
+	}
+	if err := bindJSON(c, &body); err != nil {
+		return err
+	}
+	if err := s.todoService.DeleteTag(body.Tag); err != nil {
+		return todoError(err)
+	}
+	return c.NoContent(http.StatusNoContent)
+}
