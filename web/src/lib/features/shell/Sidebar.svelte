@@ -121,7 +121,14 @@ async function rename(node: TagNode, label: string) {
   {#each nodes as node (node.tag)}
     {@const href = areaHref(node.tag)}
     {@const color = markColor(areaHue(tagPath(node.tag)[0]))}
-    <div class="relative">
+    <!-- Double-click renames in place; the context menu offers it too. The
+         first click follows the link, so that navigation must not reset
+         focus, which would blur and close the name field. -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="relative" data-sveltekit-reset="false" ondblclick={(e) => {
+        // The disclosure button toggles; double-clicking it is not a rename.
+        if (!compact && !(e.target as Element).closest("button")) renaming = node.tag;
+      }}>
       {#if renaming === node.tag}
         <div class="flex h-ctl-sm items-center gap-2 rounded-md bg-selected pr-1 touch:h-ctl-md" style:padding-left="{8 + depth * 16}px">
           <Hash class="size-icon shrink-0" style="color: {color}" strokeWidth={1.75} />

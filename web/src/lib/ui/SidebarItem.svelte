@@ -41,7 +41,7 @@ let {
     aria-current={active ? "page" : undefined}
     aria-label={compact ? label : undefined}
     class={cn(
-      "relative flex h-ctl-sm items-center gap-2 rounded-md text-base transition-colors duration-100 focus-inset touch:h-ctl-md",
+      "relative flex h-ctl-sm select-none items-center gap-2 rounded-md text-base transition-colors duration-100 focus-inset touch:h-ctl-md",
       active ? "bg-selected text-fg" : "text-fg-muted hover:bg-hover hover:text-fg",
       compact ? "justify-center" : disclosure ? "pr-8 touch:pr-9" : "pr-2",
     )}
