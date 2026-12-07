@@ -28,9 +28,6 @@ RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -g 1000 localagent \
     && adduser -u 1000 -G localagent -D -h /home/localagent localagent
 
-HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD wget -q --spider http://localhost:18790/health || exit 1
-
 COPY --from=builder /src/build/localagent /usr/local/bin/localagent
 
 USER localagent
