@@ -22,9 +22,25 @@ class TaskUi {
   focusNew = $state(false);
   /** How the current page starts a new task (its quick add, a calendar draft). */
   startNew: (() => void) | null = null;
+  /**
+   * The task whose history entry is being popped. Back is asynchronous: until
+   * it lands, the task counts as closed, so a second close cannot pop the
+   * page under it too.
+   */
+  private closing = $state<string | null>(null);
+
+  constructor() {
+    // Once Back has landed (the router applies the state first), Forward may
+    // bring the task back.
+    if (typeof window !== "undefined")
+      addEventListener("popstate", () =>
+        setTimeout(() => (this.closing = null)),
+      );
+  }
 
   get openId(): string | null {
-    return page.state.taskId ?? null;
+    const id = page.state.taskId ?? null;
+    return id === this.closing ? null : id;
   }
 
   /**
@@ -42,6 +58,7 @@ class TaskUi {
 
   /** Opens a task in place (side panel on desktop, sheet on iPhone). */
   open(id: string, picker: Picker | null = null) {
+    this.closing = null;
     this.cursor = id;
     this.picker = picker;
     if (this.selected.size > 1 || !this.selected.has(id))
@@ -53,9 +70,12 @@ class TaskUi {
   }
 
   close() {
-    if (!this.openId) return;
-    if (page.state.opened) history.back();
-    else replaceState("", { ...page.state, taskId: undefined });
+    const id = this.openId;
+    if (!id) return;
+    if (page.state.opened) {
+      this.closing = id;
+      history.back();
+    } else replaceState("", { ...page.state, taskId: undefined });
   }
 
   /** Plain click: cursor, single selection, open. */
