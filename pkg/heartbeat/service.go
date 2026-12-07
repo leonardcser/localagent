@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -42,15 +41,15 @@ type CheckInFunc func(ctx context.Context, prompt, channel, chatID string, decid
 type EventFunc func(prompt, channel, chatID string) *tools.ToolResult
 
 // HeartbeatService runs periodic check-ins and delivers triggered cron
-// events. A check-in gathers the user's due tasks and the top stories,
-// compares them with what earlier check-ins presented, and asks the agent
-// only when something is new. The agent then sends one message or skips.
+// events. A check-in gathers the user's due tasks and the top stories and
+// shows them to the agent with the messages it already sent. The agent then
+// sends one message or skips.
 type HeartbeatService struct {
 	workspace  string
 	bus        *bus.MessageBus
 	sessions   *session.SessionManager
 	state      *state.Manager
-	memory     *memoryStore
+	sent       *sentLog
 	sources    Sources
 	checkIn    CheckInFunc
 	onEvents   EventFunc
@@ -85,7 +84,7 @@ func NewHeartbeatService(workspace string, intervalMinutes, maxDailyMessages int
 		maxDailyMessages: maxDailyMessages,
 		enabled:          enabled,
 		state:            state.NewManager(workspace),
-		memory:           newMemoryStore(workspace),
+		sent:             newSentLog(workspace),
 	}
 }
 
@@ -272,9 +271,10 @@ func (hs *HeartbeatService) runCheckIn(now time.Time) {
 		hs.logInfo("Skipped: outside active hours")
 		return
 	}
-	sent := hs.memory.sentToday(now)
-	if len(sent) >= hs.maxDailyMessages {
-		hs.logInfo("Skipped: daily budget used (%d/%d)", len(sent), hs.maxDailyMessages)
+	sent := hs.sent.recent(now)
+	today := sentOn(sent, now)
+	if today >= hs.maxDailyMessages {
+		hs.logInfo("Skipped: daily budget used (%d/%d)", today, hs.maxDailyMessages)
 		return
 	}
 	if run == nil {
@@ -291,38 +291,24 @@ func (hs *HeartbeatService) runCheckIn(now time.Time) {
 	defer cancel()
 
 	snap := src.gather(ctx, hs.logInfo)
-	d := hs.memory.diff(snap, now)
-	if d.empty() {
-		hs.logInfo("Skipped: nothing new since the last check-in")
-		return
-	}
-
-	decide := newDecisionTool(d.stories)
-	prompt := checkInPrompt(snap, d, sent, hs.maxDailyMessages, now)
-	if err := run(ctx, prompt, channel, chatID, decide); err != nil {
+	decide := newDecisionTool(snap.stories)
+	if err := run(ctx, checkInPrompt(snap, sent, hs.maxDailyMessages, now), channel, chatID, decide); err != nil {
 		hs.logError("Check-in failed: %v", err)
 		return
-	}
-	if err := hs.memory.presented(d, now); err != nil {
-		hs.logError("Saving check-in memory: %v", err)
 	}
 
 	decision := decide.result()
 	if !decision.Send {
-		hs.logInfo("Skipped (%d tasks, %d stories new): %s", len(d.tasks), len(d.stories), decision.Reason)
-		return
-	}
-	if slices.ContainsFunc(sent, func(m sentMessage) bool { return m.Text == decision.Message }) {
-		hs.logInfo("Suppressed repeat of a message sent today: %s", decision.Message)
+		hs.logInfo("Skipped: %s", decision.Reason)
 		return
 	}
 	if !hs.deliver(channel, chatID, session.SourceHeartbeat, decision.Message) {
 		return
 	}
-	if err := hs.memory.recordSent(decision.Message, now); err != nil {
-		hs.logError("Saving check-in memory: %v", err)
+	if err := hs.sent.add(decision.Message, now); err != nil {
+		hs.logError("Saving sent messages: %v", err)
 	}
-	hs.logInfo("Sent (%d/%d today) because %s: %s", len(sent)+1, hs.maxDailyMessages, decision.Reason, decision.Message)
+	hs.logInfo("Sent (%d/%d today) because %s: %s", today+1, hs.maxDailyMessages, decision.Reason, decision.Message)
 }
 
 // buildEventPrompt builds a prompt for cron-triggered events.

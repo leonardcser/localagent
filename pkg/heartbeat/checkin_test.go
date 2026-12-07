@@ -61,76 +61,41 @@ func send(message string, stories ...string) map[string]any {
 	return map[string]any{"action": "send", "reason": "big release", "message": message, "stories": ids}
 }
 
-func TestCheckInAsksOnlyWhenSomethingIsNew(t *testing.T) {
+func TestCheckInShowsEverythingAndWhatWasSent(t *testing.T) {
 	e := newCheckInEnv(t)
 	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.Local)
-
-	e.hs.runCheckIn(now)
-	if len(e.prompts) != 0 {
-		t.Fatal("check-in with nothing to look at asked the agent")
-	}
-
-	e.tasks, e.stories = []todo.Task{rent}, []news.Story{release}
-	e.hs.runCheckIn(now)
-	if len(e.prompts) != 1 {
-		t.Fatalf("agent asked %d times, want 1", len(e.prompts))
-	}
-	for _, want := range []string{"[hn:1] Model X released", "link: https://example.com/x", "Pay rent (due today)"} {
-		if !strings.Contains(e.prompts[0], want) {
-			t.Errorf("prompt lacks %q:\n%s", want, e.prompts[0])
-		}
-	}
-
-	// Skipped items stay presented: the same world asks nothing.
-	e.hs.runCheckIn(now.Add(time.Hour))
-	if len(e.prompts) != 1 {
-		t.Fatal("unchanged check-in asked the agent again")
-	}
-
-	// A new story is new; the task is listed as already presented.
-	e.stories = append(e.stories, library)
-	e.hs.runCheckIn(now.Add(2 * time.Hour))
-	if len(e.prompts) != 2 {
-		t.Fatal("new story did not ask the agent")
-	}
-	if p := e.prompts[1]; strings.Contains(p, "[hn:1]") || !strings.Contains(p, "[hn:2]") ||
-		!strings.Contains(p, "Still due, already presented today\n- Pay rent") {
-		t.Errorf("second prompt:\n%s", p)
-	}
-
-	// The next day presents due tasks again, not stories.
-	e.hs.runCheckIn(now.Add(24 * time.Hour))
-	if len(e.prompts) != 3 || strings.Contains(e.prompts[2], "[hn:") || !strings.Contains(e.prompts[2], "Tasks due:\n- Pay rent") {
-		t.Fatalf("next day prompts = %d, last:\n%s", len(e.prompts), e.prompts[len(e.prompts)-1])
-	}
-}
-
-func TestCheckInSendsDecidedMessage(t *testing.T) {
-	e := newCheckInEnv(t)
-	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.Local)
-	e.stories = []news.Story{release}
+	e.tasks, e.stories = []todo.Task{rent}, []news.Story{release, library}
 	msg := "[Model X](https://example.com/x) just dropped."
 	e.act = func(decide tools.Tool) *tools.ToolResult {
 		return decide.Execute(context.Background(), send(msg, "hn:1"))
 	}
 
 	e.hs.runCheckIn(now)
+	for _, want := range []string{"[hn:1] Model X released", "link: https://example.com/x", "[hn:2]", "Pay rent (due today)", "Sent in the last 48 hours\nNothing."} {
+		if !strings.Contains(e.prompts[0], want) {
+			t.Errorf("prompt lacks %q:\n%s", want, e.prompts[0])
+		}
+	}
 	out, _ := e.bus.SubscribeOutbound(context.Background())
 	if out.Content != msg || out.Source != string(session.SourceHeartbeat) {
 		t.Fatalf("outbound = %+v", out)
 	}
 
-	// The message shows up in the next check-in and counts against the budget.
-	e.stories = append(e.stories, library)
+	// The next check-in shows the same world and the message, which counts
+	// against the budget.
 	e.act = nil
 	e.hs.runCheckIn(now.Add(time.Hour))
-	if p := e.prompts[1]; !strings.Contains(p, "Messages sent today: 1 of 3.") || !strings.Contains(p, "- 10:00: "+msg) {
+	if p := e.prompts[1]; !strings.Contains(p, "[hn:1]") || !strings.Contains(p, "Messages sent today: 1 of 3.") || !strings.Contains(p, "- Mon 10:00: "+msg) {
 		t.Errorf("prompt after send:\n%s", p)
 	}
 
-	// Memory survives a restart.
-	if got := newMemoryStore(e.hs.workspace).sentToday(now); len(got) != 1 || got[0].Text != msg {
+	// The sent message survives a restart and is forgotten after two days.
+	l := newSentLog(e.hs.workspace)
+	if got := l.recent(now.Add(time.Hour)); len(got) != 1 || got[0].Text != msg {
 		t.Errorf("reloaded sent = %+v", got)
+	}
+	if got := l.recent(now.Add(49 * time.Hour)); len(got) != 0 {
+		t.Errorf("sent after two days = %+v", got)
 	}
 }
 
@@ -138,12 +103,16 @@ func TestCheckInStopsAtDailyBudget(t *testing.T) {
 	e := newCheckInEnv(t)
 	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.Local)
 	for i := range 3 {
-		e.hs.memory.recordSent(string(rune('a'+i)), now)
+		e.hs.sent.add(string(rune('a'+i)), now)
 	}
 	e.stories = []news.Story{release}
 	e.hs.runCheckIn(now)
 	if len(e.prompts) != 0 {
 		t.Fatal("check-in over budget asked the agent")
+	}
+	e.hs.runCheckIn(now.Add(16 * time.Hour))
+	if len(e.prompts) != 1 {
+		t.Fatal("budget did not reset the next day")
 	}
 }
 

@@ -87,10 +87,10 @@ uses the OpenAI-compatible chat completions API to talk to any LLM provider
   (name, description). Loaded from three sources with priority: workspace >
   global (`~/.localagent/skills`) > builtin (`skills/` in working directory).
 - **`heartbeat`** - Periodic check-ins and cron event delivery. A check-in
-  gathers due tasks, top stories (`news`) and location, and asks the agent only
-  when something is new since the last one. The agent must end with the
-  `checkin` tool: skip, or send one message that links every story it cites.
-  Memory of sent messages and presented items is in `state/checkin.json`.
+  shows the agent the due tasks, top stories (`news`), location and the
+  messages it sent in the last 48 hours (`state/checkin.json`). The agent must
+  end with the `checkin` tool: skip, or send one message that links every
+  story it cites.
 - **`news`** - Structured stories from Hacker News, Lobsters and Hugging Face
   papers, shared by the news tools and check-ins.
 - **`config`** - JSON config loaded from `~/.localagent/config.json`. Supports
