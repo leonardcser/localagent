@@ -1,9 +1,12 @@
 import { tagPath } from "#lib/domain/tags.ts";
 
 // Hues far enough apart to tell areas apart at a glance, without the yellows
-// that turn muddy as a dark fill. Blue (the accent's 258) marks untagged items.
-const HUES = [25, 55, 145, 195, 225, 300, 345];
+// that turn muddy as a dark fill. Blue (the accent's 258) marks untagged
+// items and red (the flag's 24) marks flagged ones, so areas use neither.
+const HUES = [55, 145, 195, 225, 300, 345];
 const ACCENT_HUE = 258;
+/** The hue of flagged items, the flag's red. */
+export const FLAG_HUE = 24;
 
 function hash(s: string): number {
   let h = 0;

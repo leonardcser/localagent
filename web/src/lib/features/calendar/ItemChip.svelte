@@ -1,6 +1,6 @@
 <script lang="ts">
 import { formatMinutes } from "#lib/domain/calendar.ts";
-import { fillColor, markColor, tagsHue } from "#lib/ui/areaColor.ts";
+import { FLAG_HUE, fillColor, markColor, tagsHue } from "#lib/ui/areaColor.ts";
 import Checkbox from "#lib/ui/Checkbox.svelte";
 import { cn } from "#lib/ui/cn.ts";
 import type { CalendarItem, Segment } from "./items.ts";
@@ -34,8 +34,10 @@ let {
 
 let isBlock = $derived(item.kind === "block");
 // Blocks are filled with their area's color; tasks stay neutral chips and
-// carry the color on their checkbox ring.
-let hue = $derived(tagsHue(item.task?.tags));
+// carry the color on their checkbox ring. Flagged items of both kinds are
+// filled with the flag's red.
+let flagged = $derived(!!item.task?.flagged);
+let hue = $derived(flagged ? FLAG_HUE : tagsHue(item.task?.tags));
 let minutes = $derived(segment ? segment.bottom - segment.top : 0);
 let start = $derived(segment ? formatMinutes(segment.top) : (time ?? ""));
 let end = $derived(
@@ -67,9 +69,11 @@ function onkeydown(e: KeyboardEvent) {
       ? selected
         ? "bg-(--tint) text-accent-fg"
         : "bg-(--fill) text-fg"
-      : selected
-        ? "bg-[color-mix(in_oklab,var(--color-fg)_14%,var(--color-bg))] text-fg shadow-[inset_0_0_0_1px_var(--color-accent)]"
-        : "bg-[color-mix(in_oklab,var(--color-fg)_8%,var(--color-bg))] text-fg hover:bg-[color-mix(in_oklab,var(--color-fg)_12%,var(--color-bg))]",
+      : flagged
+        ? cn("bg-(--fill) text-fg", selected && "shadow-[inset_0_0_0_1px_var(--color-accent)]")
+        : selected
+          ? "bg-[color-mix(in_oklab,var(--color-fg)_14%,var(--color-bg))] text-fg shadow-[inset_0_0_0_1px_var(--color-accent)]"
+          : "bg-[color-mix(in_oklab,var(--color-fg)_8%,var(--color-bg))] text-fg hover:bg-[color-mix(in_oklab,var(--color-fg)_12%,var(--color-bg))]",
     segment && (minutes >= 40 ? "flex-col px-1.5 py-1" : "items-center gap-1.5 px-1.5"),
     segment?.depth && "ring-1 ring-bg",
     lifted && "z-30 opacity-90 shadow-float",
