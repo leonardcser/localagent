@@ -7,6 +7,7 @@ import type { Task } from "#lib/api/types.ts";
 import { noRules } from "#lib/domain/ordering.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import Checkbox from "#lib/ui/Checkbox.svelte";
+import DateChip from "#lib/ui/DateChip.svelte";
 import IconButton from "#lib/ui/IconButton.svelte";
 import { sortable } from "#lib/ui/sortable.ts";
 import { moveTo, toggleDone } from "./actions.ts";
@@ -82,6 +83,7 @@ function rename(t: Task, title: string) {
           }}
           onblur={(e) => rename(t, e.currentTarget.value)}
         />
+        {#if t.due}<DateChip due={t.due} done={t.status === "done"} class="shrink-0" />{/if}
         <span class="flex items-center gap-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 touch:opacity-100">
           <IconButton size="sm" icon={ChevronRight} label="Open subtask" onclick={() => taskUi.open(t.id)} />
           <IconButton size="sm" icon={X} label="Delete subtask" class="touch:hidden" onclick={() => tasks.remove(t.id)} />
