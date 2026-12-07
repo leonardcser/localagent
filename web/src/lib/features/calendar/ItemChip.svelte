@@ -1,5 +1,6 @@
 <script lang="ts">
 import { formatMinutes } from "#lib/domain/calendar.ts";
+import { fillColor, markColor, tagsHue } from "#lib/ui/areaColor.ts";
 import Checkbox from "#lib/ui/Checkbox.svelte";
 import { cn } from "#lib/ui/cn.ts";
 import type { CalendarItem, Segment } from "./items.ts";
@@ -32,6 +33,9 @@ let {
 } = $props();
 
 let isBlock = $derived(item.kind === "block");
+// Blocks are filled with their area's color; tasks stay neutral chips and
+// carry the color on their checkbox ring.
+let hue = $derived(tagsHue(item.task?.tags));
 let minutes = $derived(segment ? segment.bottom - segment.top : 0);
 let start = $derived(segment ? formatMinutes(segment.top) : (time ?? ""));
 let end = $derived(
@@ -61,8 +65,8 @@ function onkeydown(e: KeyboardEvent) {
     segment ? "absolute z-[1] touch-manipulation" : "h-5.5 shrink-0 items-center gap-1.5 px-1.5 touch:h-6",
     isBlock
       ? selected
-        ? "bg-accent text-accent-fg"
-        : "bg-[color-mix(in_oklab,var(--color-accent)_18%,var(--color-bg))] text-fg shadow-[inset_2px_0_0_var(--color-accent)]"
+        ? "bg-(--tint) text-accent-fg"
+        : "bg-(--fill) text-fg"
       : selected
         ? "bg-[color-mix(in_oklab,var(--color-fg)_14%,var(--color-bg))] text-fg shadow-[inset_0_0_0_1px_var(--color-accent)]"
         : "bg-[color-mix(in_oklab,var(--color-fg)_8%,var(--color-bg))] text-fg hover:bg-[color-mix(in_oklab,var(--color-fg)_12%,var(--color-bg))]",
@@ -70,7 +74,7 @@ function onkeydown(e: KeyboardEvent) {
     segment?.depth && "ring-1 ring-bg",
     lifted && "z-30 opacity-90 shadow-float",
   )}
-  {style}
+  style="--tint: {markColor(hue)}; --fill: {fillColor(hue)};{style ?? ''}"
   {onpointerdown}
   {onkeydown}
 >
@@ -78,7 +82,7 @@ function onkeydown(e: KeyboardEvent) {
     <Checkbox
       checked={item.done}
       label="Complete {item.title}"
-      class="size-3.5 touch:size-4"
+      class={cn("size-3.5 touch:size-4", !item.done && "shadow-[inset_0_0_0_1.5px_var(--tint)] hover:text-(--tint)")}
       onchange={() => oncomplete(item)}
     />
   {/if}

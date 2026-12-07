@@ -16,8 +16,11 @@ import {
   viewDays,
 } from "#lib/domain/calendar.ts";
 import { weekStartsOn } from "#lib/domain/dates.ts";
+import { areasOf, matchesFilter } from "#lib/domain/taskView.ts";
 import { palette } from "#lib/features/shell/palette.svelte.ts";
 import { taskUi } from "#lib/features/tasks/taskUi.svelte.ts";
+import ViewMenu from "#lib/features/tasks/ViewMenu.svelte";
+import { loadView, saveView } from "#lib/features/tasks/viewStore.ts";
 import { blocks } from "#lib/stores/blocks.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import Button from "#lib/ui/Button.svelte";
@@ -47,7 +50,18 @@ const views: { value: CalendarView; label: string }[] = [
 // iPhone always shows one day; the desktop remembers its view.
 let view = $derived<CalendarView>(wide.current ? calendar.view : "day");
 let today = $derived(tasks.today);
-let items = $derived(buildItems(tasks.all, blocks.all));
+let options = $state(loadView("calendar"));
+$effect(() => {
+  saveView("calendar", options);
+});
+let areas = $derived(areasOf(tasks.all));
+// A block shows when its task passes the filter.
+let items = $derived(
+  buildItems(
+    tasks.all.filter((t) => matchesFilter(t, options)),
+    blocks.all,
+  ),
+);
 let days = $derived(
   view === "month" ? [] : viewDays(view, calendar.anchor, weekStart),
 );
@@ -298,6 +312,7 @@ function sheetTitle(): string {
       {#snippet actions()}
         {#if wide.current}
           <Toolbar label="Calendar">
+            <ViewMenu bind:value={options} {areas} sorts={false} />
             <SegmentedControl label="View" options={views} bind:value={() => view, setView} class="mr-2 w-52" />
             <IconButton icon={ChevronLeft} variant="secondary" label="Previous {view}" shortcut="left" onclick={() => go(-1)} />
             <Button onclick={goToday}>Today</Button>
@@ -306,6 +321,7 @@ function sheetTitle(): string {
         {:else}
           <Toolbar label="Calendar">
             <Button onclick={goToday} class="mr-1">Today</Button>
+            <ViewMenu bind:value={options} {areas} sorts={false} />
             <IconButton icon={CalendarIcon} label="Choose a day" onclick={() => (monthOpen = true)} />
             <IconButton icon={Plus} label="New block" onclick={newBlock} />
           </Toolbar>
