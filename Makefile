@@ -1,4 +1,4 @@
-.PHONY: all web-build build build-all clean test lint fmt deps run deploy help
+.PHONY: all web-build build build-all clean test lint fmt deps run help
 
 # Build variables
 BINARY_NAME=localagent
@@ -9,9 +9,6 @@ MAIN_GO=$(CMD_DIR)/main.go
 # Version
 VERSION?=$(shell git describe --tags --always --dirty 2>/dev/null || echo "dev")
 LDFLAGS=-ldflags "-X main.version=$(VERSION)"
-
-# Deploy target (see remote-configs roles/localagent)
-DEPLOY_HOST?=dev@core
 
 # Go variables
 GO?=go
@@ -97,13 +94,6 @@ deps:
 ## run: Build and run localagent
 run: build
 	@$(BUILD_DIR)/$(BINARY_NAME) $(ARGS)
-
-## deploy: Build the committed HEAD on core and restart it
-deploy:
-	@git diff --quiet HEAD || echo "Uncommitted changes are not deployed."
-	@git archive HEAD | ssh $(DEPLOY_HOST) localagent-build $(shell git describe --tags --always)
-	@ssh $(DEPLOY_HOST) systemctl --user restart localagent
-	@echo "Deployed $(shell git describe --tags --always) to $(DEPLOY_HOST)"
 
 ## help: Show this help message
 help:

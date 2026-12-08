@@ -33,8 +33,8 @@ cd web && bun run lint
 # Frontend format
 cd web && bun run format
 
-# Deploy the committed HEAD: core builds the image and restarts the service
-make deploy
+# Deploy: core builds main from Forgejo and restarts the service
+git push forgejo main
 ```
 
 ## Architecture

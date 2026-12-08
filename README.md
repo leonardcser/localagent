@@ -37,8 +37,9 @@ Set `LOCALAGENT_URL` to point the web dev server at another gateway.
 
 ## Deploy
 
-`make deploy` sends the committed HEAD to Core, which builds the container
-image and restarts the service (see `roles/localagent` in remote-configs).
+Push to `main` on the `forgejo` remote. Core builds the container image and
+restarts the service within a minute (see `roles/forgejo-deploy` in
+remote-configs).
 
 See [AGENTS.md](AGENTS.md) for the architecture.
 
