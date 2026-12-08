@@ -379,14 +379,10 @@ func (al *AgentLoop) runAgentLoop(ctx context.Context, opts processOptions) (str
 	al.mu.Lock()
 	defer al.mu.Unlock()
 
-	// 0. Record last channel for heartbeat notifications (skip internal channels)
-	if opts.Channel != "" && opts.ChatID != "" {
-		// Don't record internal channels (cli, system, subagent)
-		if !constants.IsInternalChannel(opts.Channel) {
-			channelKey := fmt.Sprintf("%s:%s", opts.Channel, opts.ChatID)
-			if err := al.RecordLastChannel(channelKey); err != nil {
-				logger.Warn("failed to record last channel: %v", err)
-			}
+	// 0. Record the chat that check-ins and cron events go to
+	if channel, chatID := opts.conversation(); channel != "" && chatID != "" && !constants.IsInternalChannel(channel) {
+		if err := al.RecordLastChannel(channel + ":" + chatID); err != nil {
+			logger.Warn("failed to record last channel: %v", err)
 		}
 	}
 
@@ -600,7 +596,8 @@ func (al *AgentLoop) runLLMIteration(ctx context.Context, messages []providers.M
 			argsPreview := utils.Truncate(string(argsJSON), 200)
 			logger.Info("tool call: %s(%s) iteration=%d", tc.Name, argsPreview, iteration)
 
-			toolResult := opts.Tools.ExecuteWithContext(ctx, tc.Name, tc.Arguments, opts.Channel, opts.ChatID)
+			channel, chatID := opts.conversation()
+			toolResult := opts.Tools.ExecuteWithContext(ctx, tc.Name, tc.Arguments, channel, chatID)
 			endTurn = endTurn || (toolResult.EndTurn && !toolResult.IsError)
 
 			status := "success"
@@ -643,15 +640,30 @@ func (al *AgentLoop) updateToolContexts(opts processOptions) {
 	if src != session.SourceReply {
 		chatKey = opts.Channel + ":" + opts.ChatID
 	}
+	channel, chatID := opts.conversation()
 	for _, name := range opts.Tools.List() {
 		tool, _ := opts.Tools.Get(name)
 		if st, ok := tool.(tools.SourcedTool); ok {
 			st.SetTurn(chatKey, src)
 		}
 		if ct, ok := tool.(tools.ContextualTool); ok {
-			ct.SetContext(opts.Channel, opts.ChatID)
+			ct.SetContext(channel, chatID)
 		}
 	}
+}
+
+// conversation is the chat that everything of this turn except its direct
+// reply goes to: messages, images, scheduled reminders and later check-ins.
+// A user turn belongs to the chat of its session, so a voice turn, which
+// joins the web chat, answers in the call but follows up in the web chat. A
+// proactive turn runs in its own session and goes to the chat it targets.
+func (opts processOptions) conversation() (channel, chatID string) {
+	if turnSource(opts.SessionKey) == session.SourceReply {
+		if channel, chatID, ok := strings.Cut(opts.SessionKey, ":"); ok && channel != "" && chatID != "" {
+			return channel, chatID
+		}
+	}
+	return opts.Channel, opts.ChatID
 }
 
 // Proactive turns run in their own sessions.
