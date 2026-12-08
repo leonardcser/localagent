@@ -76,7 +76,7 @@ function onpaste(e: ClipboardEvent) {
         bind:value={chat.draft}
         placeholder="Message the agent"
         aria-label="Message"
-        class="min-h-ctl-md py-1.5"
+        class="py-[calc((var(--spacing-ctl-md)-var(--text-base--line-height))/2)]"
         {onkeydown}
         {onpaste}
       />
