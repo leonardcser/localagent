@@ -19,6 +19,7 @@ var migrations = []migration{
 	{6, migrateFlagTasks},
 	{7, migrateCreateAreas},
 	{8, migrateAddTaskProgress},
+	{9, migrateReminderCheckpoint},
 }
 
 func Migrate(db *sql.DB) error {
@@ -166,4 +167,21 @@ func migrateCreateAreas(tx *sql.Tx) error {
 func migrateAddTaskProgress(tx *sql.Tx) error {
 	_, err := tx.Exec(`ALTER TABLE tasks ADD COLUMN progress INTEGER`)
 	return err
+}
+
+// migrateReminderCheckpoint replaces the log of sent reminders with the time of
+// the last reminder check, so a reminder fires only when its time passes.
+func migrateReminderCheckpoint(tx *sql.Tx) error {
+	for _, stmt := range []string{
+		`DROP TABLE sent_reminders`,
+		`CREATE TABLE reminder_checkpoint (
+			id            INTEGER PRIMARY KEY CHECK (id = 1),
+			checked_at_ms INTEGER NOT NULL
+		)`,
+	} {
+		if _, err := tx.Exec(stmt); err != nil {
+			return err
+		}
+	}
+	return nil
 }

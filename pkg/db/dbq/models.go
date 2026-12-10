@@ -32,11 +32,9 @@ type Link struct {
 	UpdatedAtMs int64  `json:"updatedAtMs"`
 }
 
-type SentReminder struct {
-	TaskID   string `json:"taskId"`
-	Offset   string `json:"offset"`
-	FireAtMs int64  `json:"fireAtMs"`
-	SentAtMs int64  `json:"sentAtMs"`
+type ReminderCheckpoint struct {
+	ID          int64 `json:"id"`
+	CheckedAtMs int64 `json:"checkedAtMs"`
 }
 
 type Task struct {

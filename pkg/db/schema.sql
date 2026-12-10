@@ -44,12 +44,9 @@ CREATE TABLE links (
 
 CREATE INDEX idx_links_created ON links(created_at_ms);
 
-CREATE TABLE sent_reminders (
-    task_id    TEXT NOT NULL,
-    offset     TEXT NOT NULL,
-    fire_at_ms INTEGER NOT NULL,
-    sent_at_ms INTEGER NOT NULL,
-    PRIMARY KEY (task_id, offset, fire_at_ms)
+CREATE TABLE reminder_checkpoint (
+    id            INTEGER PRIMARY KEY CHECK (id = 1),
+    checked_at_ms INTEGER NOT NULL
 );
 
 CREATE TABLE areas (

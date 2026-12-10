@@ -15,8 +15,8 @@ type Notifier interface {
 	Remind(taskID, title, when string)
 }
 
-// maxLateness bounds how late a missed reminder (e.g. while the gateway was
-// down) is still delivered. It must stay below the sent_reminders retention.
+// maxLateness bounds how late a reminder missed while the gateway was down is
+// still delivered.
 const maxLateness = 24 * time.Hour
 
 // dayLevelOffsets are offsets that make sense for date-only dues (no time component).
@@ -47,11 +47,11 @@ func (s *Service) Start() {
 		defer close(s.done)
 		ticker := time.NewTicker(30 * time.Second)
 		defer ticker.Stop()
-		s.check() // run immediately on start
+		s.check(time.Now()) // run immediately on start
 		for {
 			select {
 			case <-ticker.C:
-				s.check()
+				s.check(time.Now())
 			case <-s.stop:
 				return
 			}
@@ -66,7 +66,12 @@ func (s *Service) Stop() {
 	<-s.done
 }
 
-func (s *Service) check() {
+// check sends the reminders whose fire time passed since the previous check.
+// A task moved to a time that already passed gets no reminder.
+func (s *Service) check(now time.Time) {
+	nowMs := now.UnixMilli()
+	sinceMs := max(s.lastCheck(nowMs), nowMs-maxLateness.Milliseconds())
+
 	rows, err := s.db.Query(
 		`SELECT id, title, due, reminders FROM tasks
 		 WHERE status != 'done' AND reminders != '[]' AND due != ''`,
@@ -86,11 +91,8 @@ func (s *Service) check() {
 	}
 	rows.Close()
 
-	now := time.Now()
-	nowMs := now.UnixMilli()
-
 	for _, t := range tasks {
-		dueTime, hasTime := parseDue(t.due)
+		dueTime, hasTime := parseDue(t.due, now.Location())
 		if dueTime.IsZero() {
 			continue
 		}
@@ -111,43 +113,34 @@ func (s *Service) check() {
 			}
 
 			fireAtMs := dueTime.Add(-dur).UnixMilli()
-			if fireAtMs > nowMs || fireAtMs < nowMs-maxLateness.Milliseconds() {
-				continue // not yet, or too late to be useful
-			}
-
-			if s.alreadySent(t.id, offsetKey, fireAtMs) {
+			if fireAtMs <= sinceMs || fireAtMs > nowMs {
 				continue
 			}
 
 			s.notify.Remind(t.id, t.title, humanizeOffset(offsetKey))
-
-			s.recordSent(t.id, offsetKey, fireAtMs, nowMs)
 			logger.Info("reminder: sent %s for task %q (%s)", offsetKey, t.title, t.id)
 		}
 	}
 
-	// Cleanup old entries (> 30 days)
-	s.db.Exec(`DELETE FROM sent_reminders WHERE sent_at_ms < ?`, nowMs-30*24*60*60*1000)
+	if _, err := s.db.Exec(
+		`INSERT INTO reminder_checkpoint (id, checked_at_ms) VALUES (1, ?)
+		 ON CONFLICT (id) DO UPDATE SET checked_at_ms = excluded.checked_at_ms`,
+		nowMs,
+	); err != nil {
+		logger.Error("reminder: save checkpoint: %v", err)
+	}
 }
 
-func (s *Service) alreadySent(taskID, offset string, fireAtMs int64) bool {
-	var count int
-	err := s.db.QueryRow(
-		`SELECT COUNT(*) FROM sent_reminders WHERE task_id = ? AND offset = ? AND fire_at_ms = ?`,
-		taskID, offset, fireAtMs,
-	).Scan(&count)
-	return err == nil && count > 0
+// lastCheck returns when reminders were last checked, or nowMs on the first run.
+func (s *Service) lastCheck(nowMs int64) int64 {
+	var ms int64
+	if err := s.db.QueryRow(`SELECT checked_at_ms FROM reminder_checkpoint WHERE id = 1`).Scan(&ms); err != nil {
+		return nowMs
+	}
+	return ms
 }
 
-func (s *Service) recordSent(taskID, offset string, fireAtMs, sentAtMs int64) {
-	s.db.Exec(
-		`INSERT OR IGNORE INTO sent_reminders (task_id, offset, fire_at_ms, sent_at_ms) VALUES (?, ?, ?, ?)`,
-		taskID, offset, fireAtMs, sentAtMs,
-	)
-}
-
-func parseDue(due string) (time.Time, bool) {
-	loc := time.Now().Location()
+func parseDue(due string, loc *time.Location) (time.Time, bool) {
 	if strings.Contains(due, "T") {
 		t, err := time.ParseInLocation("2006-01-02T15:04", due, loc)
 		if err != nil {
