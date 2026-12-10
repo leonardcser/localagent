@@ -1,6 +1,7 @@
 <script lang="ts">
 import Bell from "@lucide/svelte/icons/bell";
 import CalendarIcon from "@lucide/svelte/icons/calendar";
+import ChartNoAxesColumn from "@lucide/svelte/icons/chart-no-axes-column";
 import CircleDot from "@lucide/svelte/icons/circle-dot";
 import Clock from "@lucide/svelte/icons/clock";
 import CornerLeftUp from "@lucide/svelte/icons/corner-left-up";
@@ -11,10 +12,11 @@ import Link from "@lucide/svelte/icons/link";
 import Repeat from "@lucide/svelte/icons/repeat";
 import TagIcon from "@lucide/svelte/icons/tag";
 import X from "@lucide/svelte/icons/x";
+import type { Snippet } from "svelte";
 import type { Task, TaskPatch } from "#lib/api/types.ts";
 import { dueDay, dueLabel, dueState, dueTime } from "#lib/domain/dates.ts";
 import { linkHost } from "#lib/domain/quickAdd.ts";
-import { shortRecurrence } from "#lib/domain/recurrence.ts";
+import { describeRecurrence } from "#lib/domain/recurrence.ts";
 import { describeReminders } from "#lib/domain/reminders.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import Button from "#lib/ui/Button.svelte";
@@ -24,11 +26,15 @@ import IconButton from "#lib/ui/IconButton.svelte";
 import Input from "#lib/ui/Input.svelte";
 import Menu from "#lib/ui/Menu.svelte";
 import Popover from "#lib/ui/Popover.svelte";
+import ProgressSlider from "#lib/ui/ProgressSlider.svelte";
+import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
+import Tag from "#lib/ui/Tag.svelte";
 import Textarea from "#lib/ui/Textarea.svelte";
 import Toolbar from "#lib/ui/Toolbar.svelte";
 import type { IconComponent } from "#lib/ui/types.ts";
 import {
   setDue,
+  setStatus,
   setTime,
   statusLabels,
   toggleDone,
@@ -50,21 +56,21 @@ let parent = $derived(
   task.parentId ? tasks.byId.get(task.parentId) : undefined,
 );
 let done = $derived(task.status === "done");
+let time = $derived(task.due ? dueTime(task.due) : undefined);
 
 let title = $state("");
 let notes = $state("");
 let url = $state("");
-let time = $state("");
+let timeDraft = $state("");
 let percent = $state(0);
 let menuOpen = $state(false);
-let open = $state<Record<Picker | "status" | "time", boolean>>({
+let open = $state<Record<Picker | "time", boolean>>({
   date: false,
   time: false,
   tags: false,
   repeat: false,
   reminder: false,
   link: false,
-  status: false,
 });
 
 // Local drafts follow the task, except while the field is being edited.
@@ -73,7 +79,7 @@ $effect.pre(() => {
   if (editing !== "title") title = task.title;
   if (editing !== "notes") notes = task.description ?? "";
   url = task.url ?? "";
-  time = task.due ? (dueTime(task.due) ?? "") : "";
+  timeDraft = time ?? "";
   percent = task.progress ?? 0;
 });
 
@@ -85,6 +91,13 @@ $effect(() => {
   // Let the sheet finish opening so the popover anchors in place.
   setTimeout(() => (open[p] = true), sheet ? 250 : 0);
 });
+
+function changeStatus(status: Task["status"]) {
+  if (status === task.status) return;
+  void (status === "done" || done
+    ? toggleDone([task.id])
+    : setStatus([task.id], status));
+}
 
 function commitTitle() {
   editing = null;
@@ -108,8 +121,7 @@ function commitUrl() {
 
 function commitTime(value: string | null) {
   open.time = false;
-  if ((value ?? "") !== (task.due ? (dueTime(task.due) ?? "") : ""))
-    void setTime(task.id, value);
+  if ((value ?? "") !== (time ?? "")) void setTime(task.id, value);
 }
 
 function created(ms: number): string {
@@ -119,23 +131,94 @@ function created(ms: number): string {
     year: "numeric",
   });
 }
+
+const statusOptions = (["todo", "doing", "done"] as const).map((s) => ({
+  value: s,
+  label: statusLabels[s],
+}));
 </script>
 
-{#snippet chip(key: Picker | "status" | "time", icon: IconComponent, label: string, set: boolean, content: import("svelte").Snippet, tone?: string)}
+<!-- One property: a label on the left, its value on the right. -->
+{#snippet row(Icon: IconComponent, label: string, value: Snippet)}
+  <dt class="flex h-ctl-sm items-center gap-2 text-sm text-fg-subtle touch:h-ctl-md">
+    <Icon class="size-icon shrink-0" strokeWidth={1.75} />
+    {label}
+  </dt>
+  <dd class="flex min-w-0 items-center">{@render value()}</dd>
+{/snippet}
+
+<!-- A property edited in a popover. Unset values read as a muted "Add". -->
+{#snippet field(key: Picker | "time", value: string | Snippet | undefined, content: Snippet, tone?: string)}
   <Popover bind:open={open[key]} class="p-1.5">
     {#snippet trigger({ props })}
-      <Button
+      <button
         {...props}
-        size="sm"
-        variant={set ? "secondary" : "ghost"}
-        icon={icon}
-        class={cn("max-w-full", !set && "text-fg-subtle", tone)}
+        type="button"
+        class={cn(
+          "-ml-2 flex h-ctl-sm min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 text-left text-base outline-none hover:bg-hover focus-visible:bg-hover data-[state=open]:bg-hover touch:h-ctl-md",
+          value ? "text-fg" : "text-fg-subtle",
+          tone,
+        )}
       >
-        <span class="truncate">{label}</span>
-      </Button>
+        {#if typeof value === "function"}{@render value()}{:else}<span class="truncate">{value ?? "Add"}</span>{/if}
+      </button>
     {/snippet}
     {@render content()}
   </Popover>
+{/snippet}
+
+{#snippet statusValue()}
+  <SegmentedControl
+    size="sm"
+    label="Status"
+    options={statusOptions}
+    bind:value={() => task.status, changeStatus}
+    class="-ml-0.5 w-full"
+  />
+{/snippet}
+{#snippet progressValue()}
+  <ProgressSlider
+    bind:value={percent}
+    label="Progress"
+    muted={task.progress === undefined}
+    oncommit={(v) => save({ progress: v })}
+    class="-ml-1.5 flex-1"
+  />
+  <span class={cn("w-11 shrink-0 text-right text-sm tabular-nums", task.progress === undefined ? "text-fg-subtle" : "text-fg-muted")}>
+    {task.progress === undefined ? "None" : `${percent}%`}
+  </span>
+{/snippet}
+{#snippet dateValue()}
+  {@render field(
+    "date",
+    task.due ? dueLabel(dueDay(task.due), tasks.today) : undefined,
+    dateContent,
+    task.due && !done ? { overdue: "text-danger", today: "text-accent", future: "" }[dueState(task.due, tasks.today)] : undefined,
+  )}
+{/snippet}
+{#snippet timeValue()}{@render field("time", time, timeContent)}{/snippet}
+{#snippet reminderValue()}{@render field("reminder", describeReminders(task.reminders) || undefined, reminderContent)}{/snippet}
+{#snippet repeatValue()}{@render field("repeat", task.recurrence ? describeRecurrence(task.recurrence) : undefined, repeatContent)}{/snippet}
+{#snippet tagChips()}
+  <span class="flex min-w-0 flex-wrap gap-1 py-1">
+    {#each task.tags ?? [] as tag (tag)}<Tag {tag} />{/each}
+  </span>
+{/snippet}
+{#snippet tagsValue()}{@render field("tags", task.tags?.length ? tagChips : undefined, tagsContent)}{/snippet}
+{#snippet linkValue()}
+  {@render field("link", task.url ? linkHost(task.url) : undefined, linkContent)}
+  {#if task.url}
+    <a
+      href={task.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="Open link"
+      title="Open link"
+      class="inline-flex size-ctl-sm shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-hover hover:text-fg touch:size-ctl-md"
+    >
+      <ExternalLink class="size-icon" strokeWidth={1.75} />
+    </a>
+  {/if}
 {/snippet}
 
 {#snippet dateContent()}
@@ -152,12 +235,12 @@ function created(ms: number): string {
     class="flex w-56 items-center gap-1"
     onsubmit={(e) => {
       e.preventDefault();
-      commitTime(time || null);
+      commitTime(timeDraft || null);
     }}
   >
     <!-- svelte-ignore a11y_autofocus -->
-    <Input bind:value={time} size="sm" type="time" step={900} aria-label="Time" class="flex-1" autofocus />
-    {#if task.due && dueTime(task.due)}
+    <Input bind:value={timeDraft} size="sm" type="time" step={900} aria-label="Time" class="flex-1" autofocus />
+    {#if time}
       <IconButton size="sm" icon={X} label="Remove time" onclick={() => commitTime(null)} />
     {/if}
     <Button type="submit" size="sm">Save</Button>
@@ -189,51 +272,10 @@ function created(ms: number): string {
     <!-- svelte-ignore a11y_autofocus -->
     <Input bind:value={url} size="sm" type="url" placeholder="https://" aria-label="Link" class="flex-1" autofocus />
     {#if task.url}
-      <a
-        href={task.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="Open link"
-        title="Open link"
-        class="inline-flex size-ctl-sm shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-hover hover:text-fg"
-      >
-        <ExternalLink class="size-icon" strokeWidth={1.75} />
-      </a>
       <IconButton size="sm" icon={X} label="Remove link" onclick={() => { url = ""; commitUrl(); }} />
     {/if}
     <Button type="submit" size="sm">Save</Button>
   </form>
-{/snippet}
-{#snippet statusContent()}
-  <div class="flex w-44 flex-col">
-    {#each ["todo", "doing", "done"] as const as s (s)}
-      <button
-        type="button"
-        class="flex h-ctl-sm items-center gap-2 rounded-sm px-2 text-left text-base hover:bg-selected touch:h-ctl-md"
-        aria-pressed={task.status === s}
-        onclick={() => {
-          open.status = false;
-          if (s !== task.status) void (s === "done" ? toggleDone([task.id]) : tasks.setStatus(task.id, s));
-        }}
-      >
-        <span class="flex-1">{statusLabels[s]}</span>
-        {#if task.status === s}<span class="size-1.5 rounded-full bg-accent"></span>{/if}
-      </button>
-    {/each}
-    <div class="mt-1 flex h-ctl-sm items-center gap-2 border-t border-border px-2 pt-1 touch:h-ctl-md">
-      <input
-        type="range"
-        min="0"
-        max="100"
-        step="5"
-        bind:value={percent}
-        aria-label="Progress"
-        class="min-w-0 flex-1 accent-(--color-accent)"
-        onchange={() => save({ progress: percent })}
-      />
-      <span class="w-9 text-right text-sm tabular-nums text-fg-muted">{percent}%</span>
-    </div>
-  </div>
 {/snippet}
 
 <div class="flex h-full min-h-0 flex-col">
@@ -242,8 +284,6 @@ function created(ms: number): string {
       <Button size="sm" variant="ghost" icon={CornerLeftUp} class="min-w-0 -ml-2 text-fg-muted" onclick={() => taskUi.open(parent.id)}>
         <span class="truncate">{parent.title}</span>
       </Button>
-    {:else}
-      <span class="text-sm text-fg-subtle">{done ? "Completed" : statusLabels[task.status]}</span>
     {/if}
     <Toolbar label="Task actions" class="ml-auto">
       <IconButton
@@ -271,7 +311,7 @@ function created(ms: number): string {
         progress={task.status === "doing"}
         percent={task.progress}
         label={done ? "Reopen" : "Complete"}
-        class="mt-0.5 touch:mt-px"
+        class="mt-1 touch:mt-0.5"
         onchange={() => toggleDone([task.id])}
       />
       <Textarea
@@ -293,61 +333,40 @@ function created(ms: number): string {
       />
     </div>
 
-    <div class="mt-3 -ml-1 flex flex-wrap gap-1">
-      {@render chip(
-        "date",
-        CalendarIcon,
-        task.due ? dueLabel(dueDay(task.due), tasks.today) : "Date",
-        !!task.due,
-        dateContent,
-        task.due && !done ? { overdue: "text-danger", today: "text-accent", future: "" }[dueState(task.due, tasks.today)] : undefined,
-      )}
+    <dl class="mt-4 grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-2 gap-y-0.5">
+      {@render row(CircleDot, "Status", statusValue)}
+      {#if !done}{@render row(ChartNoAxesColumn, "Progress", progressValue)}{/if}
+      {@render row(CalendarIcon, "Date", dateValue)}
       {#if task.due}
-        {@render chip("time", Clock, dueTime(task.due) ?? "Time", !!dueTime(task.due), timeContent)}
-        {@render chip("reminder", Bell, describeReminders(task.reminders) || "Remind", !!task.reminders?.length, reminderContent)}
+        {@render row(Clock, "Time", timeValue)}
+        {@render row(Bell, "Remind", reminderValue)}
       {/if}
-      {@render chip("repeat", Repeat, task.recurrence ? shortRecurrence(task.recurrence) : "Repeat", !!task.recurrence, repeatContent)}
-      {@render chip(
-        "tags",
-        TagIcon,
-        task.tags?.length ? task.tags.map((t) => t.split("::").at(-1)).join(", ") : "Tags",
-        !!task.tags?.length,
-        tagsContent,
-      )}
-      {#if task.status === "doing"}
-        {@render chip(
-          "status",
-          CircleDot,
-          task.progress === undefined ? "In progress" : `In progress · ${task.progress}%`,
-          true,
-          statusContent,
-          "text-accent",
-        )}
-      {:else}
-        {@render chip("status", CircleDot, done ? "Done" : "Status", done, statusContent)}
-      {/if}
-      {@render chip("link", Link, task.url ? linkHost(task.url) : "Link", !!task.url, linkContent)}
+      {@render row(Repeat, "Repeat", repeatValue)}
+      {@render row(TagIcon, "Tags", tagsValue)}
+      {@render row(Link, "Link", linkValue)}
+    </dl>
+
+    <div class="mt-4 border-t border-border pt-3">
+      <Textarea
+        bind:value={notes}
+        placeholder="Add notes…"
+        aria-label="Notes"
+        maxHeight={480}
+        class="min-h-16 text-fg-muted"
+        onfocus={() => (editing = "notes")}
+        oninput={() => {
+          clearTimeout(notesTimer);
+          notesTimer = setTimeout(commitNotes, 800);
+        }}
+        onblur={() => {
+          editing = null;
+          commitNotes();
+        }}
+      />
     </div>
 
-    <Textarea
-      bind:value={notes}
-      placeholder="Notes"
-      aria-label="Notes"
-      maxHeight={480}
-      class="mt-4 text-fg-muted"
-      onfocus={() => (editing = "notes")}
-      oninput={() => {
-        clearTimeout(notesTimer);
-        notesTimer = setTimeout(commitNotes, 800);
-      }}
-      onblur={() => {
-        editing = null;
-        commitNotes();
-      }}
-    />
-
     {#if !task.parentId}
-      <div class="mt-5"><Subtasks parent={task} /></div>
+      <div class="mt-3 border-t border-border pt-3"><Subtasks parent={task} /></div>
     {/if}
 
     <p class="mt-6 text-xs text-fg-subtle">

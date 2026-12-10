@@ -47,7 +47,7 @@ function onkeydown(e: KeyboardEvent, i: number) {
       aria-checked={active}
       tabindex={active ? 0 : -1}
       class={cn(
-        "inline-flex flex-1 items-center justify-center gap-1.5 rounded-sm px-2.5 font-medium transition-colors duration-100",
+        "inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-sm px-2.5 font-medium transition-colors duration-100",
         size === "sm" ? "text-sm" : "text-base",
         active
           ? "bg-raised text-fg shadow-[0_0_0_1px_var(--color-border),0_1px_2px_oklch(0_0_0/0.15)]"

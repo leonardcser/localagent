@@ -64,6 +64,11 @@ export function setStatus(ids: string[], status: Task["status"]) {
   return tasks.setStatus(ids, status);
 }
 
+/** Sets how far along the tasks are, which puts them in progress. */
+export function setProgress(ids: string[], progress: number | null) {
+  return tasks.update(ids, { progress });
+}
+
 /**
  * Moves a task to `index` of `list` (the view's rows without it), among the
  * rows `rules` rank equal to it. `patch` rides along (a board column's status).
