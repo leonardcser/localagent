@@ -215,6 +215,20 @@
     overscroll-behavior: none;
   }
 
+  /* iOS home screen apps get a layout viewport shorter than the screen (873pt
+     on a 932pt screen), so fixed elements stop above the home indicator. The
+     body spans the full screen instead and, through layout containment,
+     becomes the box every fixed element is placed in. */
+  @media (display-mode: standalone) {
+    html {
+      overflow: hidden;
+    }
+    body {
+      height: 100lvh;
+      contain: layout;
+    }
+  }
+
   :focus-visible {
     outline: 2px solid var(--color-accent);
     outline-offset: 2px;
