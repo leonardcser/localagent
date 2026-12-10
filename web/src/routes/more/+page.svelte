@@ -26,6 +26,42 @@ let areas = $derived.by(() => {
   walk(tagTree(tasks.allTags), 0);
   return out;
 });
+
+// TEMP: viewport diagnostics for the iOS tab bar gap.
+let diag = $state("");
+$effect(() => {
+  const probe = (css: string) => {
+    const el = document.createElement("div");
+    el.style.cssText = `position:absolute;visibility:hidden;${css}`;
+    document.body.append(el);
+    const h = el.getBoundingClientRect().height;
+    el.remove();
+    return Math.round(h * 10) / 10;
+  };
+  const measure = () => {
+    const shell = document.querySelector("body .fixed.inset-0");
+    const nav = document.querySelector('nav[aria-label="Main"]');
+    const vv = window.visualViewport;
+    const r = (el: Element | null) => {
+      const b = el?.getBoundingClientRect();
+      return b ? `${Math.round(b.top)}-${Math.round(b.bottom)}` : "none";
+    };
+    diag = [
+      `ua ${navigator.userAgent.match(/OS [\d_]+/)?.[0] ?? "?"}`,
+      `standalone ${matchMedia("(display-mode: standalone)").matches}`,
+      `screen ${screen.width}x${screen.height} dpr ${devicePixelRatio}`,
+      `inner ${innerWidth}x${innerHeight}`,
+      `client ${document.documentElement.clientHeight}`,
+      `vv ${vv?.height} off ${vv?.offsetTop}`,
+      `vh ${probe("height:100vh")} lvh ${probe("height:100lvh")} dvh ${probe("height:100dvh")} svh ${probe("height:100svh")}`,
+      `safe top ${probe("height:env(safe-area-inset-top)")} bottom ${probe("height:env(safe-area-inset-bottom)")}`,
+      `shell ${r(shell)} nav ${r(nav)}`,
+    ].join("\n");
+  };
+  measure();
+  addEventListener("resize", measure);
+  return () => removeEventListener("resize", measure);
+});
 </script>
 
 <svelte:head><title>More · localagent</title></svelte:head>
@@ -63,4 +99,5 @@ let areas = $derived.by(() => {
       </ListRow>
     </List>
   </ListSection>
+  <pre class="px-4 py-2 text-xs whitespace-pre-wrap text-fg-muted">{diag}</pre>
 </Page>
