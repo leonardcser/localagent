@@ -188,6 +188,12 @@ func (t *AddTaskTool) Parameters() map[string]any {
 				"type":        "string",
 				"description": "Task description with details.",
 			},
+			"progress": map[string]any{
+				"type":        "integer",
+				"minimum":     0,
+				"maximum":     100,
+				"description": "How far along the task is, as a percentage. Setting it puts the task in progress (status doing).",
+			},
 			"flagged": map[string]any{
 				"type":        "boolean",
 				"description": "Flag the task as important. Leave unset for ordinary tasks.",
@@ -232,6 +238,10 @@ func (t *AddTaskTool) Execute(_ context.Context, args map[string]any) *ToolResul
 	task := todo.Task{Title: title}
 	if v, ok := args["description"].(string); ok {
 		task.Description = v
+	}
+	if v, ok := args["progress"].(float64); ok {
+		n := int64(v)
+		task.Progress = &n
 	}
 	if v, ok := args["flagged"].(bool); ok {
 		task.Flagged = v
@@ -320,6 +330,12 @@ func (t *ModifyTasksTool) Parameters() map[string]any {
 				"enum":        []string{"todo", "doing", "done"},
 				"description": "New status (action=update).",
 			},
+			"progress": map[string]any{
+				"type":        "integer",
+				"minimum":     0,
+				"maximum":     100,
+				"description": "Progress percentage (action=update). Setting it moves the task to doing. Changing status away from doing clears it.",
+			},
 			"tags": map[string]any{
 				"type":        "array",
 				"items":       map[string]any{"type": "string"},
@@ -375,7 +391,7 @@ func (t *ModifyTasksTool) Execute(_ context.Context, args map[string]any) *ToolR
 	case "update":
 		patch := buildPatch(args)
 		if len(patch) == 0 {
-			return ErrorResult("no fields to update; provide at least one of: title, description, flagged, url, due, recurrence, status, tags, reminders, parentId")
+			return ErrorResult("no fields to update; provide at least one of: title, description, flagged, url, due, recurrence, status, progress, tags, reminders, parentId")
 		}
 		tasks, errs := t.service.BatchUpdate(ids, patch)
 		result.Tasks = tasks
@@ -398,7 +414,7 @@ func (t *ModifyTasksTool) Execute(_ context.Context, args map[string]any) *ToolR
 
 func buildPatch(args map[string]any) map[string]any {
 	patch := make(map[string]any)
-	for _, key := range []string{"title", "description", "flagged", "url", "due", "recurrence", "status", "parentId"} {
+	for _, key := range []string{"title", "description", "flagged", "url", "due", "recurrence", "status", "progress", "parentId"} {
 		if v, ok := args[key]; ok {
 			patch[key] = v
 		}

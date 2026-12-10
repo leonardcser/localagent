@@ -55,6 +55,7 @@ let title = $state("");
 let notes = $state("");
 let url = $state("");
 let time = $state("");
+let percent = $state(0);
 let menuOpen = $state(false);
 let open = $state<Record<Picker | "status" | "time", boolean>>({
   date: false,
@@ -73,6 +74,7 @@ $effect.pre(() => {
   if (editing !== "notes") notes = task.description ?? "";
   url = task.url ?? "";
   time = task.due ? (dueTime(task.due) ?? "") : "";
+  percent = task.progress ?? 0;
 });
 
 // A shortcut or a swipe asked for a picker.
@@ -218,6 +220,19 @@ function created(ms: number): string {
         {#if task.status === s}<span class="size-1.5 rounded-full bg-accent"></span>{/if}
       </button>
     {/each}
+    <div class="mt-1 flex h-ctl-sm items-center gap-2 border-t border-border px-2 pt-1 touch:h-ctl-md">
+      <input
+        type="range"
+        min="0"
+        max="100"
+        step="5"
+        bind:value={percent}
+        aria-label="Progress"
+        class="min-w-0 flex-1 accent-(--color-accent)"
+        onchange={() => save({ progress: percent })}
+      />
+      <span class="w-9 text-right text-sm tabular-nums text-fg-muted">{percent}%</span>
+    </div>
   </div>
 {/snippet}
 
@@ -254,6 +269,7 @@ function created(ms: number): string {
       <Checkbox
         checked={done}
         progress={task.status === "doing"}
+        percent={task.progress}
         label={done ? "Reopen" : "Complete"}
         class="mt-0.5 touch:mt-px"
         onchange={() => toggleDone([task.id])}
@@ -299,7 +315,14 @@ function created(ms: number): string {
         tagsContent,
       )}
       {#if task.status === "doing"}
-        {@render chip("status", CircleDot, "In progress", true, statusContent, "text-accent")}
+        {@render chip(
+          "status",
+          CircleDot,
+          task.progress === undefined ? "In progress" : `In progress · ${task.progress}%`,
+          true,
+          statusContent,
+          "text-accent",
+        )}
       {:else}
         {@render chip("status", CircleDot, done ? "Done" : "Status", done, statusContent)}
       {/if}

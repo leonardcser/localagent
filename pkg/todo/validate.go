@@ -52,9 +52,20 @@ func normalizeTask(t *Task) error {
 	}
 	if t.Status == "" {
 		t.Status = "todo"
+		if t.Progress != nil {
+			t.Status = "doing"
+		}
 	}
 	if !slices.Contains(Statuses, t.Status) {
 		return invalid("status must be one of %s", strings.Join(Statuses, ", "))
+	}
+	if t.Progress != nil {
+		if *t.Progress < 0 || *t.Progress > 100 {
+			return invalid("progress must be a percentage from 0 to 100, got %d", *t.Progress)
+		}
+		if t.Status != "doing" {
+			return invalid("progress is only for tasks in progress (status doing)")
+		}
 	}
 	t.URL = strings.TrimSpace(t.URL)
 	if t.URL != "" && !absoluteURL(t.URL) {
@@ -227,6 +238,35 @@ func (p patch) millis(key string, dst *int64) error {
 	return nil
 }
 
+// progress applies the progress percentage. Setting one puts the task in
+// progress; moving the task out of progress clears it.
+func (p patch) progress(t *Task) error {
+	v, ok := p["progress"]
+	if !ok {
+		if p.has("status") && t.Status != "doing" {
+			t.Progress = nil
+		}
+		return nil
+	}
+	if v == nil {
+		t.Progress = nil
+		return nil
+	}
+	var f float64
+	if err := p.number("progress", &f); err != nil {
+		return err
+	}
+	if f != float64(int64(f)) {
+		return invalid("progress must be a whole percentage, got %v", f)
+	}
+	n := int64(f)
+	t.Progress = &n
+	if !p.has("status") {
+		t.Status = "doing"
+	}
+	return nil
+}
+
 func (p patch) has(keys ...string) bool {
 	for _, k := range keys {
 		if _, ok := p[k]; ok {
@@ -236,7 +276,7 @@ func (p patch) has(keys ...string) bool {
 	return false
 }
 
-var taskPatchKeys = []string{"title", "description", "status", "flagged", "url", "due", "recurrence", "tags", "reminders", "parentId", "order"}
+var taskPatchKeys = []string{"title", "description", "status", "progress", "flagged", "url", "due", "recurrence", "tags", "reminders", "parentId", "order"}
 
 func (p patch) applyTask(t *Task) error {
 	if !p.has(taskPatchKeys...) {
@@ -257,6 +297,9 @@ func (p patch) applyTask(t *Task) error {
 		if err := p.str(f.key, f.dst); err != nil {
 			return err
 		}
+	}
+	if err := p.progress(t); err != nil {
+		return err
 	}
 	if err := p.bool("flagged", &t.Flagged); err != nil {
 		return err

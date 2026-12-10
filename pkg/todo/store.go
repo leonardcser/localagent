@@ -22,6 +22,7 @@ type Task struct {
 	Title       string   `json:"title"`
 	Description string   `json:"description,omitempty"`
 	Status      string   `json:"status"`
+	Progress    *int64   `json:"progress,omitempty"`
 	Flagged     bool     `json:"flagged"`
 	URL         string   `json:"url,omitempty"`
 	Due         string   `json:"due,omitempty"`
@@ -292,6 +293,7 @@ func (s *TodoService) AddTask(task Task) (*Task, error) {
 			Title:       task.Title,
 			Description: task.Description,
 			Status:      task.Status,
+			Progress:    nullInt(task.Progress),
 			Flagged:     boolInt(task.Flagged),
 			Url:         task.URL,
 			Due:         task.Due,
@@ -302,7 +304,7 @@ func (s *TodoService) AddTask(task Task) (*Task, error) {
 			SortOrder:   task.Order,
 			CreatedAtMs: task.CreatedAtMS,
 			UpdatedAtMs: task.UpdatedAtMS,
-			DoneAtMs:    nullMillis(task.DoneAtMS),
+			DoneAtMs:    nullInt(task.DoneAtMS),
 		})
 	})
 	if err != nil {
@@ -350,6 +352,7 @@ func (s *TodoService) UpdateTask(taskID string, fields map[string]any) (*Task, e
 			Title:       task.Title,
 			Description: task.Description,
 			Status:      task.Status,
+			Progress:    nullInt(task.Progress),
 			Flagged:     boolInt(task.Flagged),
 			Url:         task.URL,
 			Due:         task.Due,
@@ -359,7 +362,7 @@ func (s *TodoService) UpdateTask(taskID string, fields map[string]any) (*Task, e
 			ParentID:    task.ParentID,
 			SortOrder:   task.Order,
 			UpdatedAtMs: task.UpdatedAtMS,
-			DoneAtMs:    nullMillis(task.DoneAtMS),
+			DoneAtMs:    nullInt(task.DoneAtMS),
 		})
 	})
 	if err != nil {
@@ -394,6 +397,7 @@ func (s *TodoService) CompleteTask(taskID string) (*Task, error) {
 		return nil, err
 	}
 	task.Status = "done"
+	task.Progress = nil
 	task.DoneAtMS = &now
 	task.UpdatedAtMS = now
 
@@ -747,6 +751,9 @@ func dbTaskToTask(r dbq.Task) Task {
 	}
 	json.Unmarshal([]byte(r.Tags), &t.Tags)
 	json.Unmarshal([]byte(r.Reminders), &t.Reminders)
+	if r.Progress.Valid {
+		t.Progress = &r.Progress.Int64
+	}
 	if r.DoneAtMs.Valid {
 		t.DoneAtMS = &r.DoneAtMs.Int64
 	}
@@ -777,11 +784,11 @@ func dbLinkToLink(r dbq.Link) Link {
 	return l
 }
 
-func nullMillis(ms *int64) sql.NullInt64 {
-	if ms == nil {
+func nullInt(v *int64) sql.NullInt64 {
+	if v == nil {
 		return sql.NullInt64{}
 	}
-	return sql.NullInt64{Int64: *ms, Valid: true}
+	return sql.NullInt64{Int64: *v, Valid: true}
 }
 
 func boolInt(b bool) int64 {

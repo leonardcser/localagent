@@ -13,7 +13,8 @@ CREATE TABLE tasks (
     done_at_ms    INTEGER,
     reminders     TEXT NOT NULL DEFAULT '[]',
     flagged       INTEGER NOT NULL DEFAULT 0,
-    url           TEXT NOT NULL DEFAULT ''
+    url           TEXT NOT NULL DEFAULT '',
+    progress      INTEGER
 );
 
 CREATE INDEX idx_tasks_status ON tasks(status);

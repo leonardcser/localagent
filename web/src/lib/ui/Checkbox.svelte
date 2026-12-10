@@ -5,6 +5,7 @@ import { cn } from "./cn.ts";
 let {
   checked,
   progress = false,
+  percent,
   label,
   onchange,
   class: className,
@@ -12,6 +13,8 @@ let {
   checked: boolean;
   /** In progress: an accent ring with a center dot. */
   progress?: boolean;
+  /** How far along, from 0 to 100: the dot becomes a pie that fills up. */
+  percent?: number;
   /** Accessible name, e.g. "Complete Pay rent". */
   label: string;
   onchange: (checked: boolean) => void;
@@ -40,7 +43,14 @@ let {
   }}
 >
   {#if progress && !checked}
-    <span class="size-2 rounded-full bg-accent group-hover:hidden touch:size-2.5"></span>
+    {#if percent === undefined}
+      <span class="size-2 rounded-full bg-accent group-hover:hidden touch:size-2.5"></span>
+    {:else}
+      <span
+        class="absolute inset-[3px] rounded-full group-hover:hidden"
+        style:background="conic-gradient(var(--color-accent) {percent}%, transparent 0)"
+      ></span>
+    {/if}
   {/if}
   <Check class={cn("size-3 touch:size-3.5", progress && !checked && "hidden group-hover:block")} strokeWidth={3} />
 </button>

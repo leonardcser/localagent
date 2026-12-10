@@ -55,4 +55,5 @@ type Task struct {
 	Reminders   string        `json:"reminders"`
 	Flagged     int64         `json:"flagged"`
 	Url         string        `json:"url"`
+	Progress    sql.NullInt64 `json:"progress"`
 }

@@ -67,6 +67,7 @@ function rename(t: Task, title: string) {
         <Checkbox
           checked={t.status === "done"}
           progress={t.status === "doing"}
+          percent={t.progress}
           label={t.status === "done" ? `Reopen ${t.title}` : `Complete ${t.title}`}
           onchange={() => toggleDone([t.id])}
         />

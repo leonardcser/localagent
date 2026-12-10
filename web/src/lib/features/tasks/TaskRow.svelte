@@ -46,6 +46,7 @@ let tags = $derived((task.tags ?? []).filter((t) => t !== hideTag));
 let hasMeta = $derived(
   !!(
     parent ||
+    task.progress !== undefined ||
     tags.length ||
     subtasks.length ||
     task.recurrence ||
@@ -59,6 +60,7 @@ let hasMeta = $derived(
   <Checkbox
     checked={done}
     progress={task.status === "doing"}
+    percent={task.progress}
     label={done ? `Reopen ${task.title}` : `Complete ${task.title}`}
     onchange={() => toggleDone([task.id])}
   />
@@ -69,6 +71,9 @@ let hasMeta = $derived(
     <span class="inline-flex min-w-0 items-center gap-1 truncate">
       <CornerLeftUp class="size-3 shrink-0" strokeWidth={2} />{parent.title}
     </span>
+  {/if}
+  {#if task.progress !== undefined}
+    <span class="tabular-nums text-accent" aria-label="{task.progress}% done">{task.progress}%</span>
   {/if}
   {#if subtasks.length}
     <span class="inline-flex items-center gap-1 tabular-nums" aria-label="{subDone} of {subtasks.length} subtasks done">

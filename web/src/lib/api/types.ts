@@ -5,6 +5,8 @@ export interface Task {
   title: string;
   description?: string;
   status: "todo" | "doing" | "done";
+  /** How far along a task in progress is, from 0 to 100. */
+  progress?: number;
   flagged: boolean;
   /** A link the task is about; "read later" tasks carry one. */
   url?: string;

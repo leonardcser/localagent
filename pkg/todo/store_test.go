@@ -375,3 +375,42 @@ func TestAddKeepsClientID(t *testing.T) {
 		t.Fatalf("AddLink = %+v, %v", link, err)
 	}
 }
+
+func TestProgressKeepsTaskInProgress(t *testing.T) {
+	s := testService(t)
+	task, _ := s.AddTask(Task{Title: "Write thesis"})
+
+	updated, err := s.UpdateTask(task.ID, map[string]any{"progress": float64(40)})
+	if err != nil {
+		t.Fatalf("set progress: %v", err)
+	}
+	if updated.Status != "doing" || updated.Progress == nil || *updated.Progress != 40 {
+		t.Fatalf("progress 40 should move the task to doing, got %q %v", updated.Status, updated.Progress)
+	}
+
+	updated, _ = s.UpdateTask(task.ID, map[string]any{"title": "Write thesis draft"})
+	if updated.Progress == nil || *updated.Progress != 40 {
+		t.Fatalf("unrelated edits should keep progress, got %v", updated.Progress)
+	}
+
+	updated, _ = s.UpdateTask(task.ID, map[string]any{"status": "todo"})
+	if updated.Progress != nil {
+		t.Fatalf("leaving doing should clear progress, got %d", *updated.Progress)
+	}
+
+	s.UpdateTask(task.ID, map[string]any{"progress": float64(70)})
+	done, _ := s.CompleteTask(task.ID)
+	if got, _ := s.GetTask(task.ID); done.Progress != nil || got.Progress != nil {
+		t.Fatal("completing a task should clear its progress")
+	}
+
+	for _, fields := range []map[string]any{
+		{"progress": float64(101)},
+		{"progress": float64(12.5)},
+		{"progress": float64(50), "status": "todo"},
+	} {
+		if _, err := s.UpdateTask(task.ID, fields); !errors.As(err, new(*InvalidError)) {
+			t.Fatalf("%v: expected InvalidError, got %v", fields, err)
+		}
+	}
+}

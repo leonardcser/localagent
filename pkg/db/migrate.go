@@ -18,6 +18,7 @@ var migrations = []migration{
 	{5, migrateAddReminders},
 	{6, migrateFlagTasks},
 	{7, migrateCreateAreas},
+	{8, migrateAddTaskProgress},
 }
 
 func Migrate(db *sql.DB) error {
@@ -157,5 +158,12 @@ func migrateCreateAreas(tx *sql.Tx) error {
 		name TEXT PRIMARY KEY,
 		hue  INTEGER NOT NULL
 	)`)
+	return err
+}
+
+// migrateAddTaskProgress lets a task in progress record how far along it is,
+// as a percentage.
+func migrateAddTaskProgress(tx *sql.Tx) error {
+	_, err := tx.Exec(`ALTER TABLE tasks ADD COLUMN progress INTEGER`)
 	return err
 }

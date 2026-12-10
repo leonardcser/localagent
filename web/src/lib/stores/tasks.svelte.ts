@@ -169,8 +169,7 @@ class Tasks {
     const list = typeof ids === "string" ? [ids] : ids;
     const set = new Set(list);
     const before = this.all;
-    const local = stripNulls(patch);
-    this.patchLocal(set, (t) => ({ ...t, ...local }));
+    this.patchLocal(set, (t) => applyPatch(t, patch));
     if (!(await this.creates.allReady(list))) return;
     try {
       if (list.length === 1) this.merge([await updateTask(list[0], patch)]);
@@ -188,7 +187,12 @@ class Tasks {
     const before = this.all;
     const at = Date.now();
     const recurring = this.all.filter((t) => set.has(t.id) && t.recurrence);
-    this.patchLocal(set, (t) => ({ ...t, status: "done", doneAtMs: at }));
+    this.patchLocal(set, (t) => ({
+      ...t,
+      status: "done",
+      progress: undefined,
+      doneAtMs: at,
+    }));
     this.linger(list);
     if (!(await this.creates.allReady(list))) return;
     try {
@@ -333,6 +337,18 @@ function truncate(s: string, n = 32): string {
 function prefixes(tag: string): string[] {
   const parts = tag.split("::");
   return parts.map((_, i) => parts.slice(0, i + 1).join("::"));
+}
+
+/**
+ * The task after `patch`, as the server applies it: setting progress puts the
+ * task in progress, and leaving progress clears it.
+ */
+function applyPatch(task: Task, patch: TaskPatch): Task {
+  const next = { ...task, ...stripNulls(patch) };
+  if (patch.progress != null && patch.status === undefined)
+    next.status = "doing";
+  if (next.status !== "doing") next.progress = undefined;
+  return next;
 }
 
 function stripNulls(patch: TaskPatch): Partial<Task> {
