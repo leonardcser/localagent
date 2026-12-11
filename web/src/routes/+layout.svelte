@@ -111,6 +111,10 @@ onMount(() => {
       </div>
       <TaskDetailHost />
     </div>
+    <!-- iOS draws a blurred scroll edge under the status bar of the home
+         screen app, spilling into the page header, unless a fixed bar with a
+         solid color sits at the top edge. -->
+    <div aria-hidden="true" class="pointer-events-none fixed inset-x-0 top-0 z-30 h-[env(safe-area-inset-top)] bg-bg md:hidden"></div>
 
     {#if offline}
       <div
