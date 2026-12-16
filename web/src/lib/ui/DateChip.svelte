@@ -2,6 +2,7 @@
 import Calendar from "@lucide/svelte/icons/calendar";
 import Hourglass from "@lucide/svelte/icons/hourglass";
 import { dueLabel, dueState } from "#lib/domain/dates.ts";
+import { clock } from "#lib/stores/clock.svelte.ts";
 import { cn } from "./cn.ts";
 
 let {
@@ -18,7 +19,7 @@ let {
   class?: string;
 } = $props();
 
-let state = $derived(done ? "future" : dueState(due));
+let state = $derived(done ? "future" : dueState(due, clock.today));
 let tone = $derived(
   state === "overdue" || (deadline && state === "today")
     ? "text-danger"
@@ -36,5 +37,5 @@ let tone = $derived(
   {:else}
     <Calendar class="size-3 touch:size-3.5" strokeWidth={2} />
   {/if}
-  {dueLabel(due)}
+  {dueLabel(due, clock.today)}
 </span>

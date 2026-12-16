@@ -8,10 +8,10 @@ header counts days won over the last 30 that had something to win.
 ## When the day ends
 
 The day ends at 04:00, not at midnight. Until then, it is still the day before:
-habit check-ins, focus tasks and done tasks count for it, and the agent treats
-it as today. A **Still Wednesday** chip shows in the Today and Habits headers
+habit check-ins, focus tasks and done tasks count for it, task dates and
+**Tomorrow** follow it, and the agent treats it as today. A **Still Wednesday** chip shows in the Today and Habits headers
 meanwhile, and checking off a habit says which day it counted for. Change the
-time under **Habits > Settings > Day ends at**, from midnight to 06:00. The
+time under **Settings > Day ends at**, from midnight to 06:00. The
 calendar and work sessions keep to clock dates.
 
 ## Focus tasks

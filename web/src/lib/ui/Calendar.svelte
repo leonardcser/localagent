@@ -4,7 +4,7 @@ import ChevronRight from "@lucide/svelte/icons/chevron-right";
 import { type DateValue, parseDate } from "@internationalized/date";
 import { Calendar } from "bits-ui";
 import { untrack } from "svelte";
-import { localDay } from "#lib/domain/dates.ts";
+import { clock } from "#lib/stores/clock.svelte.ts";
 import { weekStart } from "#lib/stores/weekStart.svelte.ts";
 import { cn } from "./cn.ts";
 import IconButton from "./IconButton.svelte";
@@ -32,7 +32,7 @@ let selected = $derived<DateValue | undefined>(
   value ? parseDate(value.slice(0, 10)) : undefined,
 );
 let placeholder = $state<DateValue>(
-  parseDate(untrack(() => month ?? value ?? localDay()).slice(0, 10)),
+  parseDate(untrack(() => month ?? value ?? clock.today).slice(0, 10)),
 );
 $effect(() => {
   if (month && month.slice(0, 7) !== placeholder.toString().slice(0, 7))
@@ -40,7 +40,8 @@ $effect(() => {
 });
 </script>
 
-<!-- A compact month grid: date pickers and the Upcoming month picker. -->
+<!-- A compact month grid: date pickers and the Upcoming month picker. Today
+     is the day that counts, which runs past midnight until the day ends. -->
 <Calendar.Root
   type="single"
   value={selected}
@@ -90,7 +91,7 @@ $effect(() => {
                     class={cn(
                       "relative flex size-ctl-sm items-center justify-center rounded-md text-sm tabular-nums text-fg outline-none transition-colors duration-100",
                       "hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent",
-                      "data-[today]:font-semibold data-[today]:not-data-[selected]:text-accent",
+                      date.toString() === clock.today && "font-semibold not-data-[selected]:text-accent",
                       "data-[outside-month]:text-fg-subtle/60",
                       "data-[selected]:bg-accent data-[selected]:text-accent-fg data-[selected]:hover:bg-accent",
                     )}

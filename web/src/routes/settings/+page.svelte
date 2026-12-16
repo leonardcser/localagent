@@ -1,5 +1,9 @@
 <script lang="ts">
 import { userPrefersMode } from "mode-watcher";
+import { reportError } from "#lib/api/client.ts";
+import { formatMinutes } from "#lib/domain/calendar.ts";
+import { clock } from "#lib/stores/clock.svelte.ts";
+import Select from "#lib/ui/Select.svelte";
 import { shortcuts } from "#lib/features/shell/shortcuts.svelte.ts";
 import { push } from "#lib/stores/push.svelte.ts";
 import { weekStart } from "#lib/stores/weekStart.svelte.ts";
@@ -8,6 +12,17 @@ import Kbd from "#lib/ui/Kbd.svelte";
 import ListSection from "#lib/ui/ListSection.svelte";
 import Page from "#lib/ui/Page.svelte";
 import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
+
+/** Times the day can end, on the hour from midnight to 06:00. */
+const dayEnds = Array.from({ length: 7 }, (_, h) => `0${h}:00`);
+let dayEnd = $derived(formatMinutes(clock.dayEnd));
+async function changeDayEnd(at: string) {
+  try {
+    await clock.setDayEnd(at);
+  } catch (err) {
+    reportError(err, "Couldn't change when the day ends");
+  }
+}
 </script>
 
 <svelte:head><title>Settings · localagent</title></svelte:head>
@@ -48,11 +63,24 @@ import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
 {#snippet calendarsControl()}
   <Button href="/settings/calendars">Manage</Button>
 {/snippet}
+{#snippet dayEndControl()}
+  <Select aria-label="Day ends at" size="sm" class="w-32 shrink-0" bind:value={() => dayEnd, (v) => void changeDayEnd(v)}>
+    {#each dayEnds as at (at)}<option value={at}>{at === "00:00" ? "Midnight" : at}</option>{/each}
+  </Select>
+{/snippet}
 {#snippet paletteHint()}<Kbd keys="mod+k" />{/snippet}
 
 <Page title="Settings">
   <ListSection title="Appearance">
     {@render row("Theme", undefined, themeControl)}
+  </ListSection>
+
+  <ListSection title="Day">
+    {@render row(
+      "Day ends at",
+      "Until then, late nights still count for the day before.",
+      dayEndControl,
+    )}
   </ListSection>
 
   <ListSection title="Calendar">
