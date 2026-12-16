@@ -6,7 +6,7 @@ import {
   formatMinutes,
   parseMinutes,
 } from "#lib/domain/calendar.ts";
-import { addDays, localDay } from "#lib/domain/dates.ts";
+import { addDays, duration, localDay } from "#lib/domain/dates.ts";
 import { ownerOf, type SessionOwner, timer } from "#lib/domain/sessions.ts";
 import TaskPicker from "#lib/features/calendar/TaskPicker.svelte";
 import { sessions } from "#lib/stores/sessions.svelte.ts";
@@ -76,6 +76,12 @@ function span(): { startAt: number; endAt?: number } | null {
   return { startAt, endAt };
 }
 
+/** How long the entered span lasts, shown under the end time. */
+let length = $derived.by(() => {
+  const s = span();
+  return s?.endAt ? duration(s.endAt - s.startAt) : undefined;
+});
+
 function save(e?: Event) {
   e?.preventDefault();
   const d = sessionUi.draft;
@@ -144,7 +150,7 @@ function onkeydown(e: KeyboardEvent) {
           <span class="flex h-ctl-md items-center tabular-nums text-focus">{timer(sessions.now - session.startAt)}</span>
         </div>
       {:else}
-        <Field label="End">
+        <Field label="End" hint={length}>
           <Input type="time" bind:value={to} required oninput={() => (error = "")} />
         </Field>
       {/if}
