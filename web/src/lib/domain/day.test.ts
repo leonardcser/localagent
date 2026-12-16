@@ -102,3 +102,18 @@ test("tasks due for the day are all offered before important ones from other day
   expect(ids.slice(0, 2)).toEqual(["overdue", "today"]);
   expect(ids).toHaveLength(8);
 });
+
+test("tasks planned for the next two days fill the room after what is due", () => {
+  const tasks = [
+    task("due", { dueOn: day }),
+    task("tomorrow", { dueOn: "2026-12-17" }),
+    task("in two days", { dueOn: "2026-12-18" }),
+    task("next week", { dueOn: "2026-12-23" }),
+    task("undated"),
+  ];
+  expect(focusCandidates(tasks, day).map((t) => t.id)).toEqual([
+    "due",
+    "tomorrow",
+    "in two days",
+  ]);
+});
