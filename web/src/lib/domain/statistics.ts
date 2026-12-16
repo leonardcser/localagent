@@ -1,6 +1,6 @@
 import type { Entry, Occurrence, Task } from "../api/types.ts";
 import { addOutcome, focusDone, isWon, outcome } from "./day.ts";
-import { addDays, dueDay, localDay, parseDay } from "./dates.ts";
+import { addDays, countedDay, dueDay, localDay, parseDay } from "./dates.ts";
 import { habitHistory, type TrackedHabit } from "./habits.ts";
 import { deadlineOf, dueOf } from "./taskDates.ts";
 
@@ -137,12 +137,12 @@ export function statistics(
     if (planned) addOutcome(planned, planned.day, outcome(task), today);
     if (task.status !== "done" || !task.closedAt) continue;
     const timestamp = new Date(task.closedAt);
-    const day = localDay(timestamp);
-    if (task.closedAt < first || task.closedAt >= after) continue;
+    const day = countedDay(timestamp);
+    const bar = byDay.get(day);
+    if (!bar) continue;
     hours[(timestamp.getDay() + 6) % 7][Math.floor(timestamp.getHours() / 2)]
       .tasks++;
-    const bar = byDay.get(day);
-    if (bar) bar.completed++;
+    bar.completed++;
     const deadline = deadlineOf(task);
     if (deadline) {
       deadlines++;

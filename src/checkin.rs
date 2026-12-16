@@ -79,14 +79,15 @@ pub async fn run(app: &Shared) -> Result<()> {
         tools::stories(app, "ai_papers"),
         tools::location(app)
     );
-    let today = Local::now().date_naive();
     let (tasks, sent, suggestions) = app.db.transaction(|db, _| {
+        let clock = crate::planning::Clock::load(db, None)?;
+        let today = clock.today()?;
         let suggestions = if Local::now().hour() >= 17 && allowed(db, 1)? {
             crate::planning::opportunities(db, today)?
         } else {
             Vec::new()
         };
-        let tasks = crate::planning::due_today(db, &crate::planning::Clock::default(), today)?;
+        let tasks = crate::planning::due_today(db, &clock, today)?;
         let mut stmt = db.prepare(
             "SELECT json_extract(data,'$.content') FROM messages
              WHERE ts>=? AND json_extract(data,'$.source')='heartbeat' ORDER BY id",
@@ -125,7 +126,7 @@ pub(crate) async fn decide(app: &Shared, payload: V) -> Result<String> {
         .system_prompt(format!(
             "{}\n{}\n{}",
             agent::prompt(app),
-            agent::local_time(),
+            agent::local_time(app),
             include_str!("../prompts/checkin-system.txt")
         ))
         .tools(checkin)

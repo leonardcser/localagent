@@ -213,10 +213,10 @@ impl Task {
         };
         let start = self.start()?;
         let from = match (self.repeat_from, start) {
-            (Some(RepeatFrom::Done), Start::Day(_)) => Start::Day(clock.day_of(closed_at)?),
+            (Some(RepeatFrom::Done), Start::Day(_)) => Start::Day(clock.counted_day(closed_at)?),
             (Some(RepeatFrom::Done), Start::At(ms)) => {
                 let wall = clock.at(ms)?.time();
-                Start::At(clock.local(clock.day_of(closed_at)?.and_time(wall))?)
+                Start::At(clock.local(clock.counted_day(closed_at)?.and_time(wall))?)
             }
             _ => start,
         };

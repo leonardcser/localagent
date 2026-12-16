@@ -34,7 +34,7 @@ function loadPaused(): SessionOwner | null {
   if (typeof localStorage === "undefined") return null;
   try {
     const { owner, day } = JSON.parse(localStorage.getItem(PAUSED_KEY) ?? "{}");
-    return owner && day === clock.today ? owner : null;
+    return owner && day === clock.date ? owner : null;
   } catch {
     return null;
   }
@@ -185,8 +185,8 @@ class Sessions {
 
   /** Time on `owner` today, the running session included. */
   today(owner: SessionOwner): number {
-    const from = atMinutes(clock.today, 0);
-    const to = atMinutes(addDays(clock.today, 1), 0);
+    const from = atMinutes(clock.date, 0);
+    const to = atMinutes(addDays(clock.date, 1), 0);
     return spent(this.list, from, to, this.time, (s) => sameOwner(s, owner));
   }
 
@@ -239,7 +239,7 @@ class Sessions {
     if (owner)
       localStorage.setItem(
         PAUSED_KEY,
-        JSON.stringify({ owner, day: clock.today }),
+        JSON.stringify({ owner, day: clock.date }),
       );
     else localStorage.removeItem(PAUSED_KEY);
   }

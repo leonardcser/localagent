@@ -3,7 +3,7 @@
 // days; Today scores the day as it goes.
 
 import type { Task } from "#lib/api/types.ts";
-import { addDays, dueDay, localDay } from "./dates.ts";
+import { addDays, countedDay, dueDay } from "./dates.ts";
 import { byRank } from "./ordering.ts";
 import { dueOf } from "./taskDates.ts";
 import { byPriority, inToday, isOpen } from "./taskQuery.ts";
@@ -14,9 +14,9 @@ export const maxFocus = 3;
 /** The day a task is planned for, or "". */
 const planned = (t: Task) => dueDay(dueOf(t) ?? "");
 
-/** The day a done task was done, or "". */
+/** The day a done task counts as done on, or "". */
 const doneOn = (t: Task) =>
-  t.status === "done" && t.closedAt ? localDay(new Date(t.closedAt)) : "";
+  t.status === "done" && t.closedAt ? countedDay(new Date(t.closedAt)) : "";
 
 /** `day`'s focus tasks in list order; cancelled ones no longer count. */
 export function focusOn(tasks: Task[], day: string): Task[] {

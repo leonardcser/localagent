@@ -128,7 +128,9 @@ impl Batch {
         cancel: &smelt_sdk::CancellationToken,
     ) -> Result<V> {
         ensure!((1..=100).contains(&self.items.len()), "provide 1-100 items");
-        let clock = Clock::new(self.timezone.as_deref())?;
+        let clock = app
+            .db
+            .transaction(|db, _| Clock::load(db, self.timezone.as_deref()))?;
         let mut results = Vec::new();
         let mut failed = 0;
         for (index, item) in self.items.into_iter().enumerate() {
@@ -871,7 +873,7 @@ async fn calendar_tool(app: &Shared, clock: &Clock, action: &str, mut args: Args
                     Ok(json!({"entries":list.collect::<Result<Vec<_>>>()?}))
                 });
             }
-            let today = clock.midnight(clock.today()?)?;
+            let today = clock.midnight(clock.date()?)?;
             let from = start.map(|v| match when(clock, &v)? {
                 When::Day(d) => clock.midnight(d),
                 When::At(ms) => Ok(ms),
@@ -1575,7 +1577,7 @@ fn session_patch(clock: &Clock, args: &mut Args) -> Result<SessionPatch> {
 fn sessions_tool(s: &Store, clock: &Clock, action: &str, mut args: Args) -> Result<V> {
     let session = match action {
         "list" => {
-            let today = clock.today()?;
+            let today = clock.date()?;
             let from = match args.text("start")? {
                 Some(v) => clock
                     .moment(&v)

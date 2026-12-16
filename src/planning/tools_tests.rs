@@ -21,8 +21,16 @@ async fn run(app: &Shared, name: &str, items: V) -> V {
     }
 }
 
+/// Today and the days around it, as the agent's tools count them.
+fn today() -> chrono::NaiveDate {
+    Clock::default()
+        .ending(time::DEFAULT_DAY_END)
+        .today()
+        .unwrap()
+}
+
 fn day(offset: i64) -> String {
-    (chrono::Local::now().date_naive() + Duration::days(offset)).to_string()
+    (today() + Duration::days(offset)).to_string()
 }
 
 #[tokio::test]
@@ -835,7 +843,7 @@ async fn goals_keep_to_their_period_and_measure_progress() {
             .contains("support itself")
     );
     // A week long over moves on to the current week, not the one after it.
-    let today = Clock::default().today().unwrap();
+    let today = today();
     let monday = today - chrono::Days::new(today.weekday().num_days_from_monday().into());
     assert_eq!(
         (

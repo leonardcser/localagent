@@ -110,20 +110,34 @@ pub(crate) fn prompt(app: &Shared) -> String {
     }
     s
 }
-pub(crate) fn local_time() -> String {
-    format!(
-        "Local time: {}",
-        Local::now().format("%A %Y-%m-%d %H:%M (UTC%:z)")
-    )
+/// The time, and the day it counts for while a late night runs past midnight.
+pub(crate) fn local_time(app: &Shared) -> String {
+    let now = Local::now();
+    let time = format!("Local time: {}", now.format("%A %Y-%m-%d %H:%M (UTC%:z)"));
+    let clock = app
+        .db
+        .transaction(|db, _| crate::planning::Clock::load(db, None));
+    match clock.and_then(|c| Ok((c.day_end(), c.today()?))) {
+        Ok((end, today)) if today != now.date_naive() => format!(
+            "{time}. The day ends at {}, so today is still {}: habits, focus and done tasks count for it.",
+            end.format("%H:%M"),
+            today.format("%A %Y-%m-%d"),
+        ),
+        Ok(_) => time,
+        Err(e) => {
+            eprintln!("day end: {e}");
+            time
+        }
+    }
 }
 const VOICE_NOTE: &str = "voice call";
 
 /// Appends what changed since the last turn as context notes: earlier
 /// history, and the prompt cache over it, stay as they were.
-fn turn_context(history: &mut Vec<HistoryItem>, role: Role) {
+fn turn_context(app: &Shared, history: &mut Vec<HistoryItem>, role: Role) {
     apply_history_append(
         history,
-        &HistoryAppend::context("time".into(), local_time()),
+        &HistoryAppend::context("time".into(), local_time(app)),
     );
     let channel = match role {
         Role::Voice => HistoryAppend::context(
@@ -294,7 +308,7 @@ async fn run(
     let mut activity = Vec::new();
     let mut calls = HashMap::new();
     let mut history = history(app, key)?;
-    turn_context(&mut history, role);
+    turn_context(app, &mut history, role);
     let outcome = assistant(app)
         .await?
         .turn(input)

@@ -57,8 +57,8 @@ const widths = { column: "max-w-column", full: "" };
     <div class="flex h-13 items-center gap-2 px-gutter touch:h-14">
       {#if leading}{@render leading()}{/if}
       <div class="flex min-w-0 items-baseline gap-2">
-        <h1 class="min-w-0 truncate text-lg font-semibold">{title}</h1>
-        {#if subtitle}<span class="shrink-0 text-base tabular-nums text-fg-subtle">{subtitle}</span>{/if}
+        <h1 class="max-w-full shrink-0 truncate text-lg font-semibold">{title}</h1>
+        {#if subtitle}<span class="min-w-0 truncate text-base tabular-nums text-fg-subtle">{subtitle}</span>{/if}
       </div>
       {#if actions}<div class="ml-auto flex items-center gap-1">{@render actions()}</div>{/if}
     </div>

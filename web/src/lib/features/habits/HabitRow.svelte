@@ -100,16 +100,20 @@ function commit(after: HabitDay, message: string) {
   if (undo) toasts.dismiss(undo);
   void habits.save(habit, date, after);
   if (!message) return;
-  undo = toasts.show(`${name}: ${message}`, {
-    action: {
-      label: "Undo",
-      run: () => {
-        const current = habits.all.find((h) => h.id === id);
-        if (current && sameDay(progress(current, date), after))
-          void habits.save(current, date, before);
+  const still = clock.stillOn(date);
+  undo = toasts.show(
+    `${name}: ${message}${still ? `, counted for ${still}` : ""}`,
+    {
+      action: {
+        label: "Undo",
+        run: () => {
+          const current = habits.all.find((h) => h.id === id);
+          if (current && sameDay(progress(current, date), after))
+            void habits.save(current, date, before);
+        },
       },
     },
-  });
+  );
 }
 
 function activate() {

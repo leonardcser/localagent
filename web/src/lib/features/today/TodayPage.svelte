@@ -6,8 +6,7 @@ import Minimize2 from "@lucide/svelte/icons/minimize-2";
 import Plus from "@lucide/svelte/icons/plus";
 import { onMount } from "svelte";
 import { flip } from "svelte/animate";
-import { atMinutes } from "#lib/domain/calendar.ts";
-import { addDays, parseDay } from "#lib/domain/dates.ts";
+import { parseDay } from "#lib/domain/dates.ts";
 import { focusDone, focusOn, maxFocus } from "#lib/domain/day.ts";
 import { noRules } from "#lib/domain/ordering.ts";
 import { flatten, scopeGroups } from "#lib/domain/taskQuery.ts";
@@ -43,6 +42,7 @@ import { dayStanding } from "./day.svelte.ts";
 import DayProgress from "./DayProgress.svelte";
 import DayStrip from "./DayStrip.svelte";
 import FocusRow from "./FocusRow.svelte";
+import LateNight from "./LateNight.svelte";
 import NowCard from "./NowCard.svelte";
 import PlanDay from "./PlanDay.svelte";
 
@@ -81,7 +81,8 @@ let more = $state(false);
 
 onMount(() => {
   void habits.load();
-  void entries.cover(atMinutes(day, 0), atMinutes(addDays(day, 1), 0));
+  const { from, to } = clock.span(day);
+  void entries.cover(from, to);
   return offerFocusMode();
 });
 </script>
@@ -90,6 +91,7 @@ onMount(() => {
 
 <Page title="Today" subtitle={parseDay(day).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })} class="px-gutter max-md:pb-24">
   {#snippet actions()}
+    <LateNight />
     {#if won.days >= 7}
       <Tooltip label="Days won of the last 30 with something to win{won.previous.days ? ` · ${won.previous.won} the 30 before` : ''}">
         {#snippet trigger({ props })}

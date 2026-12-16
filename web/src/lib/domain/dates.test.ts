@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
   addDays,
+  countedDay,
+  DEFAULT_DAY_END,
+  setDayEnd,
   roughDuration,
   dateShortcuts,
   addMonths,
@@ -114,4 +117,17 @@ test("roughDuration shows minutes under an hour, else whole hours", () => {
   expect(roughDuration(60 * min)).toBe("1h");
   expect(roughDuration(185 * min)).toBe("3h");
   expect(roughDuration(210 * min)).toBe("4h");
+});
+
+describe("countedDay", () => {
+  test("a late night counts for the day before until the day ends", () => {
+    setDayEnd(4 * 60);
+    expect(countedDay(new Date(2024, 2, 10, 1, 30))).toBe("2024-03-09");
+    expect(countedDay(new Date(2024, 2, 10, 3, 59))).toBe("2024-03-09");
+    expect(countedDay(new Date(2024, 2, 10, 4, 0))).toBe("2024-03-10");
+    expect(countedDay(new Date(2024, 2, 9, 23, 30))).toBe("2024-03-09");
+    setDayEnd(0);
+    expect(countedDay(new Date(2024, 2, 10, 0, 0))).toBe("2024-03-10");
+    setDayEnd(DEFAULT_DAY_END);
+  });
 });

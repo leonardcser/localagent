@@ -2,6 +2,7 @@ import { reportActive } from "#lib/api/chat.ts";
 import { connectEvents, type LiveEvent } from "#lib/api/events.ts";
 import { calendars } from "./calendars.svelte.ts";
 import { chat } from "./chat.svelte.ts";
+import { clock } from "./clock.svelte.ts";
 import { entries } from "./entries.svelte.ts";
 import { goals } from "./goals.svelte.ts";
 import { habits } from "./habits.svelte.ts";
@@ -73,6 +74,9 @@ class Live {
       case "focusTarget":
         tasks.focusTarget = event.focusTarget;
         break;
+      case "dayEnd":
+        clock.apply(event.dayEnd);
+        break;
       case "calendar":
         calendars.applyEvent(event.action, event.calendar);
         void entries.refresh();
@@ -100,6 +104,7 @@ class Live {
 
   // Load shell data and catch up any pages used before a disconnect.
   private sync() {
+    void clock.load();
     if (tags.loaded) tags.refresh();
     else tags.load();
     if (calendars.loaded) calendars.refresh();

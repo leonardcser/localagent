@@ -21,16 +21,17 @@ use axum::{
     routing::{get, post, put},
 };
 
-/// The `X-Timezone` of the browser making a change; server time without one.
-impl<S: Sync> FromRequestParts<S> for Clock {
+/// The `X-Timezone` of the browser making a change, server time without
+/// one, with the user's day end.
+impl FromRequestParts<Shared> for Clock {
     type Rejection = Error;
-    async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Error> {
+    async fn from_request_parts(parts: &mut Parts, app: &Shared) -> Result<Self, Error> {
         let zone = parts
             .headers
             .get("x-timezone")
             .map(|v| v.to_str())
             .transpose()?;
-        Ok(Clock::new(zone)?)
+        Ok(app.db.transaction(|db, _| Clock::load(db, zone))?)
     }
 }
 
@@ -42,6 +43,7 @@ pub fn routes() -> Router<Shared> {
             get(one::<Task>).put(update::<Task>).delete(remove::<Task>),
         )
         .route("/tasks/focus-target", put(focus_target))
+        .route("/day-end", get(day_end).put(set_day_end))
         .route("/tasks/batch/update", post(update_many))
         .route("/tasks/batch/delete", post(delete_many))
         .route("/tags", get(tag_list).post(create::<Tag>))
@@ -162,6 +164,19 @@ struct FocusTarget {
 }
 async fn focus_target(State(a): State<Shared>, Json(p): Json<FocusTarget>) -> Api {
     Ok(Json(tasks::set_focus_target(&a.db, p.target)?))
+}
+async fn day_end(State(a): State<Shared>) -> Api {
+    Ok(Json(time::day_end_view(
+        a.db.transaction(|db, _| time::day_end(db))?,
+    )))
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DayEnd {
+    day_end: String,
+}
+async fn set_day_end(State(a): State<Shared>, Json(p): Json<DayEnd>) -> Api {
+    Ok(Json(time::set_day_end(&a.db, &p.day_end)?))
 }
 #[derive(Deserialize)]
 struct Ids {

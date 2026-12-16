@@ -33,6 +33,9 @@ import { clock } from "#lib/stores/clock.svelte.ts";
 import Button from "#lib/ui/Button.svelte";
 import IconButton from "#lib/ui/IconButton.svelte";
 import Page from "#lib/ui/Page.svelte";
+import Select from "#lib/ui/Select.svelte";
+import { formatMinutes } from "#lib/domain/calendar.ts";
+import { reportError } from "#lib/api/client.ts";
 
 const preference =
   "flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-2 text-left transition-colors duration-100 hover:bg-hover";
@@ -63,6 +66,16 @@ const nudgeDefaults: Evening = { atStake: "20:00", review: "21:30" };
 function nudge(key: keyof Evening, at: string) {
   if (at === habits.evening[key]) return;
   void habits.change(() => setEvening({ ...habits.evening, [key]: at }));
+}
+/** Times the day can end, on the hour from midnight to 06:00. */
+const dayEnds = Array.from({ length: 7 }, (_, h) => `0${h}:00`);
+let dayEnd = $derived(formatMinutes(clock.dayEnd));
+async function changeDayEnd(at: string) {
+  try {
+    await clock.setDayEnd(at);
+  } catch (err) {
+    reportError(err, "Couldn't change when the day ends");
+  }
 }
 onMount(() => {
   void habits.load();
@@ -133,6 +146,12 @@ onMount(() => {
           <span class="flex-1">Daily targets</span>
           <span class="text-fg-muted tabular-nums">{habits.target}% of habits · {tasks.focusTarget} focus</span><ChevronRight class="size-icon text-fg-subtle" />
         </button>
+        <div class="{preference} hover:bg-transparent">
+          <label for="day-end" class="min-w-0 flex-1">Day ends at<span class="block text-sm text-fg-muted">Until then, late-night check-ins and done tasks count for the day before</span></label>
+          <Select id="day-end" size="sm" class="w-32 shrink-0" bind:value={() => dayEnd, (v) => void changeDayEnd(v)}>
+            {#each dayEnds as at (at)}<option value={at}>{at === '00:00' ? 'Midnight' : at}</option>{/each}
+          </Select>
+        </div>
       </div>
     </ListSection>
     <ListSection title="Evening">

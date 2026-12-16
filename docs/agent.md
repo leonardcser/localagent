@@ -57,7 +57,10 @@ For a single change or a batch, use `items`. For example, with `tasks`:
 Each item runs independently, in order, up to 100. Results are indexed from
 zero. Retry only failures. Use returned IDs in later calls to link records.
 Local dates default to server time. Pass `timezone`, such as `Europe/Zurich`,
-when needed.
+when needed. "Today" is the day that counts: until the day ends (04:00 by
+default, see [Today](guide/today.md#when-the-day-ends)), it is still the day
+before, and the time note tells the agent so. Calendar and session ranges use
+clock dates.
 
 ## Check-ins
 

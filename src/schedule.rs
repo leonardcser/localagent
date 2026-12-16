@@ -94,8 +94,8 @@ fn reminders(app: &Shared, now: i64) -> Result<()> {
 /// Sends each evening nudge once a day, from its time until two hours later
 /// (a server down at the time skips a stale one).
 fn evening(app: &Shared, now: DateTime<Local>) -> Result<()> {
-    let today = now.date_naive();
     let sent = app.db.transaction(|db, events| {
+        let today = Clock::load(db, None)?.counted_day(now.timestamp_millis())?;
         let mut last = store::get(db, "settings", "eveningSent")?.unwrap_or(json!({}));
         let mut sent = vec![];
         for (nudge, at) in crate::planning::Evening::load(db)?.nudges() {

@@ -2,7 +2,7 @@
 import Plus from "@lucide/svelte/icons/plus";
 import { goto } from "$app/navigation";
 import { atMinutes } from "#lib/domain/calendar.ts";
-import { addDays, clockTime, duration } from "#lib/domain/dates.ts";
+import { clockTime, duration } from "#lib/domain/dates.ts";
 import { blocked, spent } from "#lib/domain/sessions.ts";
 import { calendar } from "#lib/features/calendar/calendar.svelte.ts";
 import { sessionLabel } from "#lib/features/sessions/label.ts";
@@ -13,8 +13,7 @@ import { sessions } from "#lib/stores/sessions.svelte.ts";
 import Button from "#lib/ui/Button.svelte";
 
 let { day }: { day: string } = $props();
-let from = $derived(atMinutes(day, 0));
-let to = $derived(atMinutes(addDays(day, 1), 0));
+let { from, to } = $derived(clock.span(day));
 let now = $derived(sessions.time);
 
 let blocks = $derived(
@@ -28,8 +27,8 @@ let worked = $derived(
 // The hours shown: the waking day, stretched to whatever is on it.
 let span = $derived.by(() => {
   const hour = 3_600_000;
-  let start = from + 7 * hour;
-  let end = from + 22 * hour;
+  let start = atMinutes(day, 7 * 60);
+  let end = atMinutes(day, 22 * 60);
   for (const x of [
     ...blocks.map((o) => [o.start, o.end]),
     ...worked.map((s) => [s.startAt, s.endAt ?? now]),

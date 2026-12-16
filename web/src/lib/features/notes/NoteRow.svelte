@@ -9,7 +9,7 @@ import Trash from "@lucide/svelte/icons/trash-2";
 import X from "@lucide/svelte/icons/x";
 import { tick } from "svelte";
 import type { Note } from "#lib/api/types.ts";
-import { dueLabel, localDay } from "#lib/domain/dates.ts";
+import { countedDay, dueLabel } from "#lib/domain/dates.ts";
 import { projectHref } from "#lib/domain/projects.ts";
 import { clock } from "#lib/stores/clock.svelte.ts";
 import { notes } from "#lib/stores/notes.svelte.ts";
@@ -32,7 +32,7 @@ let project = $derived(
   note.projectId ? projects.byId.get(note.projectId) : undefined,
 );
 let written = $derived(
-  dueLabel(localDay(new Date(note.createdAt)), clock.today),
+  dueLabel(countedDay(new Date(note.createdAt)), clock.today),
 );
 let menuOpen = $state(false);
 let editing = $state(false);

@@ -1,6 +1,22 @@
 // Calendar-day math in the user's local time zone. Task due dates are plain
 // "YYYY-MM-DD" (optionally "YYYY-MM-DDTHH:MM") strings without a zone, so they
 // are compared as local days, never through UTC (`toISOString`).
+//
+// Two kinds of day: the calendar date of a moment (`localDay`) and the day it
+// counts for (`countedDay`). The day ends a set time after midnight, so a late
+// night still counts for the evening before: habits, focus and done tasks
+// follow it, while the calendar and time tracking keep to dates.
+
+/** Minutes after midnight the day ends unless the user sets it: 04:00. */
+export const DEFAULT_DAY_END = 240;
+
+/** Minutes after midnight the day ends, as the user set it. */
+let dayEnd = DEFAULT_DAY_END;
+
+/** Sets when the day ends, in minutes after midnight. */
+export function setDayEnd(minutes: number) {
+  dayEnd = minutes;
+}
 
 /** "YYYY-MM-DD" of `d` in local time. */
 export function localDay(d: Date = new Date()): string {
@@ -8,6 +24,13 @@ export function localDay(d: Date = new Date()): string {
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
+}
+
+/** The day a moment counts for: before the day ends, the day before. */
+export function countedDay(d: Date | number = new Date()): string {
+  const t = new Date(d);
+  const day = localDay(t);
+  return t.getHours() * 60 + t.getMinutes() < dayEnd ? addDays(day, -1) : day;
 }
 
 /** Local midnight of a "YYYY-MM-DD" day. */

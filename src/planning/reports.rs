@@ -226,7 +226,7 @@ impl Snapshot<'_> {
                 continue;
             }
             let done_on = match (task.status, task.closed_at) {
-                (Status::Done, Some(ms)) => Some(self.clock.day_of(ms)?),
+                (Status::Done, Some(ms)) => Some(self.clock.counted_day(ms)?),
                 _ => None,
             };
             for day in &task.focus {
@@ -245,8 +245,7 @@ impl Snapshot<'_> {
                 }
                 continue;
             };
-            let at = self.clock.at(ms)?;
-            let done = at.date_naive();
+            let done = self.clock.counted_day(ms)?;
             if let Some(day) = planned
                 && let Some(i) = index(day)
             {
@@ -256,11 +255,11 @@ impl Snapshot<'_> {
                     bars[i].broken += 1;
                 }
             }
-            if !(from..to).contains(&ms) {
+            let Some(i) = index(done) else {
                 continue;
-            }
-            bars[(done - start).num_days() as usize].completed += 1;
-            heat.entry(key(at)).or_default().tasks += 1;
+            };
+            bars[i].completed += 1;
+            heat.entry(key(self.clock.at(ms)?)).or_default().tasks += 1;
             if let Some(deadline) = task.deadline(self.clock) {
                 deadlines += 1;
                 if done <= deadline {

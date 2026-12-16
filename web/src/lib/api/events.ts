@@ -31,6 +31,7 @@ export type LiveEvent =
   | { type: "note"; action: Change; note: Note }
   | { type: "session"; action: Change; session: Session }
   | { type: "focusTarget"; focusTarget: number }
+  | { type: "dayEnd"; dayEnd: string }
   | { type: "calendar"; action: Change; calendar: Calendar }
   | { type: "account"; action: Change; account: Account }
   /** Entries changed in bulk (a sync, an import, a deleted tag or calendar). */

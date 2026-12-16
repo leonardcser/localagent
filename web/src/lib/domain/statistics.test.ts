@@ -1,6 +1,12 @@
-import { expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Entry, Occurrence, Task } from "../api/types.ts";
-import { addDays, duration, parseDay } from "./dates.ts";
+import {
+  addDays,
+  DEFAULT_DAY_END,
+  duration,
+  parseDay,
+  setDayEnd,
+} from "./dates.ts";
 import type { TrackedHabit } from "./habits.ts";
 import {
   habitRate,
@@ -11,6 +17,10 @@ import {
   weekdayRates,
 } from "./statistics.ts";
 import { fromLocal } from "./taskDates.ts";
+
+// Days end at midnight here, so a moment's day is its date.
+beforeAll(() => setDayEnd(0));
+afterAll(() => setDayEnd(DEFAULT_DAY_END));
 
 const first = "2024-03-09";
 const last = addDays(first, 6);

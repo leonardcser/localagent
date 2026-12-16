@@ -5,9 +5,9 @@ import type { Task, TaskStatus } from "#lib/api/types.ts";
 import {
   addDays,
   dayHeading,
+  countedDay,
   daysBetween,
   dueDay,
-  localDay,
   parseDay,
 } from "./dates.ts";
 import { byRank, byRules, type RuleCompare } from "./ordering.ts";
@@ -138,7 +138,7 @@ export function scopeGroups(
 
   if ("list" in scope && scope.list === "logbook") {
     return groupBy(list.sort(byClosedDesc), (t) => {
-      const day = t.closedAt ? localDay(new Date(t.closedAt)) : "";
+      const day = t.closedAt ? countedDay(new Date(t.closedAt)) : "";
       return {
         key: day || "-",
         title: day ? dayHeading(day, today) : "Earlier",
