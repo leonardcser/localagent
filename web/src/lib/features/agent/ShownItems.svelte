@@ -1,6 +1,4 @@
 <script lang="ts">
-import { atMinutes } from "#lib/domain/calendar.ts";
-import { addDays } from "#lib/domain/dates.ts";
 import type { Shown } from "#lib/domain/shown.ts";
 import GoalRow from "#lib/features/goals/GoalRow.svelte";
 import HabitRow from "#lib/features/habits/HabitRow.svelte";
@@ -45,13 +43,16 @@ $effect(() => {
   if (view.kind === "goals") void goals.load();
   if (view.kind === "habits") {
     void habits.load();
-    void entries.cover(atMinutes(day, 0), atMinutes(addDays(day, 1), 0));
+    const { from, to } = clock.span(day);
+    void entries.cover(from, to);
   }
 });
 </script>
 
 {#if count}
-  <ListSection title={view.title ?? headings[view.kind]} {count} class="my-1 rounded-lg border border-border pb-1">
+  <!-- A card with one inset: rows' hover fill sits as far from the bottom edge
+       as from the sides, under a header aligned with the rows' text. -->
+  <ListSection title={view.title ?? headings[view.kind]} {count} class="my-1 rounded-lg border border-border pt-1 pb-2 [--spacing-gutter:1rem]">
     {#if view.kind === "tasks"}
       <TaskContextMenu>
         <List label={view.title ?? headings.tasks}>
