@@ -93,6 +93,8 @@ function onpaste(e: ClipboardEvent) {
     {#if dictation.state === "recording"}
       <IconButton icon={Square} label="Stop and edit" onclick={() => dictation.stop()} />
       <IconButton icon={ArrowUp} variant="primary" label="Send" class="rounded-full" onclick={() => dictation.stop(true)} />
+    {:else if chat.processing && !canSend}
+      <IconButton icon={Square} variant="primary" label="Stop" class="rounded-full [&_svg]:size-3.5 [&_svg]:fill-current" onclick={() => chat.stop()} />
     {:else if canSend}
       <IconButton icon={ArrowUp} variant="primary" label="Send" shortcut="enter" class="rounded-full" onclick={() => chat.send()} />
     {:else}

@@ -22,6 +22,11 @@ export function sendMessage(
   return request<ChatMessage>("POST", "/api/messages", { content, media });
 }
 
+/** Stops the agent's turn in progress. */
+export function stopTurn(): Promise<{ stopped: boolean }> {
+  return request("POST", "/api/stop");
+}
+
 /** Hides a proactive message (reminder, check-in) on every device. */
 export function dismissMessage(id: number): Promise<void> {
   return request("POST", `/api/messages/${id}/dismiss`);

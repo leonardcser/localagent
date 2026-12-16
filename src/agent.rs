@@ -3,8 +3,8 @@ use anyhow::Result;
 use chrono::Local;
 use serde_json::{Value as V, json};
 use smelt_sdk::{
-    Agent, BoxFuture, Budget, Compaction, CompactionContext, CompactionPrompt, Content,
-    HistoryItem, Hooks, ModelError, Threshold, Tools, TurnEvent,
+    Agent, BoxFuture, Budget, CancellationToken, Compaction, CompactionContext, CompactionPrompt,
+    Content, HistoryItem, Hooks, ModelError, Threshold, Tools, TurnError, TurnEvent,
 };
 use std::{
     sync::{Arc, Weak},
@@ -17,11 +17,25 @@ pub struct Sessions {
     assistant: OnceCell<Assistant>,
     voice_assistant: OnceCell<Assistant>,
     pub chat: tokio::sync::Mutex<()>,
+    /// Stops the chat turn in progress.
+    chat_turn: std::sync::Mutex<Option<CancellationToken>>,
     voice: tokio::sync::Mutex<()>,
     cli: tokio::sync::Mutex<()>,
     pub events: tokio::sync::Mutex<()>,
     pub checkin: tokio::sync::Mutex<()>,
 }
+/// The user stopped the turn. With `acted`, its tool calls stay in the history.
+#[derive(Debug)]
+pub struct Stopped {
+    pub acted: bool,
+}
+impl std::fmt::Display for Stopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("turn stopped")
+    }
+}
+impl std::error::Error for Stopped {}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Role {
     Chat,
@@ -189,7 +203,13 @@ async fn assistant(app: &Shared, role: Role) -> Result<&Assistant> {
     .await
 }
 
-async fn run(app: &Shared, role: Role, key: &str, input: Content) -> Result<String> {
+async fn run(
+    app: &Shared,
+    role: Role,
+    key: &str,
+    input: Content,
+    cancel: CancellationToken,
+) -> Result<String> {
     let mut activity = Vec::new();
     let mut system = prompt(app);
     if role == Role::Voice {
@@ -202,6 +222,7 @@ async fn run(app: &Shared, role: Role, key: &str, input: Content) -> Result<Stri
         .system_prompt(system)
         .session_id(key)
         .history(history(app, key)?)
+        .cancel(cancel)
         .on_event(|event| {
             if role == Role::Cli {
                 return;
@@ -228,16 +249,37 @@ async fn run(app: &Shared, role: Role, key: &str, input: Content) -> Result<Stri
     let reply = match outcome.final_text() {
         Ok(text) => text.into_owned(),
         Err(err) => {
+            let acted = outcome.stats.tool_calls > 0;
+            let stopped = matches!(outcome.result, Err(TurnError::Interrupted));
             // Tool side effects survive a failed turn. Keep the paired results, not a partial reply.
-            if outcome.stats.tool_calls > 0 {
+            if acted {
                 let mut history = outcome.history;
                 if matches!(history.last(), Some(HistoryItem::Assistant(step)) if step.invocations.is_empty())
                 {
                     history.pop();
                 }
-                app.db.put("sessions", key, &json!(history))?;
+                let history = json!(history);
+                let activity = V::Array(activity);
+                app.db.transaction(|db, events| {
+                    crate::store::put(db, "sessions", key, &history)?;
+                    if stopped && role != Role::Cli {
+                        crate::store::Store::insert_message(
+                            db,
+                            events,
+                            "stopped",
+                            "",
+                            json!([]),
+                            activity,
+                        )?;
+                    }
+                    Ok(())
+                })?;
             }
-            return Err(err.into());
+            return Err(if stopped {
+                Stopped { acted }.into()
+            } else {
+                err.into()
+            });
         }
     };
     let history = json!(outcome.history);
@@ -257,20 +299,33 @@ async fn run(app: &Shared, role: Role, key: &str, input: Content) -> Result<Stri
 pub async fn cli(app: &Shared, input: String) -> Result<String> {
     deliver(app, Role::Cli, Content::text(input)).await
 }
-struct Processing<'a>(&'a crate::store::Store);
+struct Processing<'a>(&'a App);
 impl Drop for Processing<'_> {
     fn drop(&mut self) {
-        self.0.emit(json!({"type":"status","processing":false}));
+        *self.0.turns.chat_turn.lock().unwrap() = None;
+        self.0.db.emit(json!({"type":"status","processing":false}));
     }
 }
 pub async fn deliver(app: &Shared, role: Role, input: Content) -> Result<String> {
     let (key, session) = role.session(&app.turns);
     let _lock = session.lock().await;
+    let cancel = CancellationToken::new();
     let _processing = (role == Role::Chat).then(|| {
+        *app.turns.chat_turn.lock().unwrap() = Some(cancel.clone());
         app.db.emit(json!({"type":"status","processing":true}));
-        Processing(&app.db)
+        Processing(app)
     });
-    run(app, role, key, input).await
+    run(app, role, key, input, cancel).await
+}
+/// Stops the chat turn in progress. False when none is running.
+pub fn stop(app: &App) -> bool {
+    app.turns
+        .chat_turn
+        .lock()
+        .unwrap()
+        .as_ref()
+        .map(CancellationToken::cancel)
+        .is_some()
 }
 fn no_thinking(m: &mut smelt_sdk::ModelTarget) {
     m.config.chat_template_kwargs = Some(serde_json::Map::from_iter([(

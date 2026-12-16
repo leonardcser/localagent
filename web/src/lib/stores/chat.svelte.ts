@@ -2,6 +2,7 @@ import {
   dismissMessage,
   getHistory,
   sendMessage,
+  stopTurn,
   uploadFile,
 } from "#lib/api/chat.ts";
 import { reportError } from "#lib/api/client.ts";
@@ -32,6 +33,8 @@ class Chat {
   viewing = false;
   /** Bumped to ask the composer to take focus (palette, "c" shortcut). */
   focusRequest = $state(0);
+  /** This device stopped the turn: a message taken back returns to the draft. */
+  private stopping = false;
 
   entries = $derived(buildTimeline(this.items));
 
@@ -103,6 +106,8 @@ class Chat {
         return;
       }
     }
+    // The turn ended another way: nothing will be taken back.
+    if (message.role === "assistant") this.stopping = false;
     this.items.push(...fromMessage({ ...message, activity: [] }));
     if (message.role === "assistant" && !this.viewing) this.unread++;
   }
@@ -162,6 +167,30 @@ class Chat {
 
   detach(index: number) {
     this.attachments.splice(index, 1);
+  }
+
+  /** Stops the agent's turn. If it hadn't acted yet, the message comes back. */
+  async stop() {
+    this.stopping = true;
+    try {
+      if (!(await stopTurn()).stopped) this.stopping = false;
+    } catch (err) {
+      this.stopping = false;
+      reportError(err, "Couldn't stop the agent");
+    }
+  }
+
+  /** A message the agent never saw, removed on every device. */
+  retract(id: number) {
+    const item = this.items.find((i) => i.type === "message" && i.id === id);
+    if (item?.type !== "message") return;
+    this.items = this.items.filter((i) => i !== item);
+    if (!this.stopping) return;
+    this.stopping = false;
+    if (this.draft.trim() || this.attachments.length) return;
+    this.draft = item.content;
+    this.attachments = [...item.media];
+    this.focusRequest++;
   }
 
   /** Marks messages dismissed locally (also used for live "dismissed" events). */

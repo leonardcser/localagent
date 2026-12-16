@@ -352,7 +352,9 @@ export type MessageSource =
   | "reminder"
   | "heartbeat"
   | "cron"
-  | "system";
+  | "system"
+  /** A turn the user stopped after it acted; carries its activity. */
+  | "stopped";
 
 /** A message of the chat timeline, as history and live events carry it. */
 export interface ChatMessage {

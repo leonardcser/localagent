@@ -33,6 +33,9 @@ class Live {
       case "dismissed":
         chat.markDismissed([event.id]);
         break;
+      case "retracted":
+        chat.retract(event.id);
+        break;
       case "activity":
         chat.receiveActivity(event.event);
         break;

@@ -36,6 +36,9 @@ let { entries }: { entries: Entry[] } = $props();
         />
       {:else if entry.kind === "error"}
         <ErrorRow content={entry.content} />
+      {:else if entry.kind === "stopped"}
+        <ActivityTrace trace={entry.trace} />
+        <p class="text-sm text-fg-subtle">Stopped</p>
       {:else if entry.kind === "trace"}
         <ActivityTrace trace={entry.trace} live={chat.processing} />
       {/if}

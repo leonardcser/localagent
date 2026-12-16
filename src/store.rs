@@ -94,6 +94,15 @@ impl Store {
             Ok(())
         })
     }
+    /// Removes a message from the timeline on every device.
+    pub fn retract(&self, id: i64) -> Result<()> {
+        self.transaction(|db, events| {
+            let n = db.execute("DELETE FROM messages WHERE id=?", [id])?;
+            anyhow::ensure!(n == 1, "not found");
+            events.push(json!({"type":"retracted","id":id}));
+            Ok(())
+        })
+    }
     pub fn history(&self, before: i64, limit: usize, since: i64) -> Result<V> {
         let db = self.db.lock().unwrap();
         let mut stmt = db.prepare(

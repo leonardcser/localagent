@@ -5,6 +5,9 @@ around appointments, organize tags and bookmarks, or compare periods. The agent
 uses the same records as the app. Device preferences, such as the first
 weekday, stay in the browser.
 
+Press stop while the agent works to end its turn. If it hadn't acted yet, your
+message comes back to the box to fix and resend. Otherwise what it did stays.
+
 Run one turn from the command line with `localagent agent -m "hello"`, or start
 a REPL with `localagent agent`.
 

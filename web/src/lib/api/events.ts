@@ -18,6 +18,7 @@ export type LiveEvent =
   | { type: "status"; processing: boolean; client_id?: string }
   | ({ type: "message" } & ChatMessage)
   | { type: "dismissed"; id: number }
+  | { type: "retracted"; id: number }
   | { type: "activity"; event: ActivityEvent }
   | { type: "task"; action: Change; task: Task }
   | { type: "tag"; action: Change; tag: Tag }

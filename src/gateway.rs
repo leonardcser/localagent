@@ -77,6 +77,12 @@ pub(crate) fn router(app: Shared) -> Router {
                 Api::Ok(Json(json!({})))
             }),
         )
+        .route(
+            "/stop",
+            post(
+                |State(a): State<Shared>| async move { Json(json!({"stopped": agent::stop(&a)})) },
+            ),
+        )
         .route("/history", get(history))
         .route("/events", get(events))
         .route(
@@ -150,15 +156,29 @@ async fn message(State(app): State<Shared>, Json(body): Json<V>) -> Api {
     let files = body["media"].as_array().cloned().unwrap_or_default();
     let input = media::input(&app, content, &files).await?;
     let user = app.db.message("user", content, json!(files), json!([]))?;
+    let id = user["id"].as_i64().unwrap_or_default();
     tokio::spawn(async move {
-        if let Err(e) = agent::deliver(&app, Role::Chat, input).await {
+        let Err(e) = agent::deliver(&app, Role::Chat, input).await else {
+            return;
+        };
+        let result = match e.downcast_ref::<agent::Stopped>() {
+            // Stopped before acting: the agent never saw it, so take it back.
+            Some(agent::Stopped { acted: false }) => app.db.retract(id),
+            Some(agent::Stopped { acted: true }) => Ok(()),
+            None => {
+                eprintln!("chat: {e}");
+                app.db
+                    .message(
+                        "system",
+                        "Could not complete the request. Check the gateway logs.",
+                        json!([]),
+                        json!([]),
+                    )
+                    .map(drop)
+            }
+        };
+        if let Err(e) = result {
             eprintln!("chat: {e}");
-            let _ = app.db.message(
-                "system",
-                "Could not complete the request. Check the gateway logs.",
-                json!([]),
-                json!([]),
-            );
         }
     });
     Ok(Json(user))

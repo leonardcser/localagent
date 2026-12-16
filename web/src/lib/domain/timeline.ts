@@ -77,6 +77,8 @@ export type Entry =
       trace: ActivityEvent[];
     }
   | { kind: "error"; key: string; content: string; timestamp: string }
+  /** A turn the user stopped after it acted. */
+  | { kind: "stopped"; key: string; trace: ActivityEvent[] }
   /** Activity of a turn still in progress (no message yet). */
   | { kind: "trace"; key: string; trace: ActivityEvent[] };
 
@@ -123,6 +125,8 @@ export function buildTimeline(items: RawItem[]): Entry[] {
     dayFor(item.timestamp);
     if (item.source === "system") {
       out.push({ kind: "error", key, content, timestamp: item.timestamp });
+    } else if (item.source === "stopped") {
+      out.push({ kind: "stopped", key, trace });
     } else if (item.source === "reply") {
       out.push({
         kind: "reply",

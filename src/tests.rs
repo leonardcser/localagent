@@ -29,6 +29,10 @@ async fn fixture(replies: Vec<V>, limit: usize) -> (TempDir, Shared, Requests) {
                 .unwrap_or_else(|| json!({"content":"unexpected"}));
             calls.push(req);
             async move {
+                // A model that never answers, for a turn to be stopped mid-way.
+                if delta["hang"] == true {
+                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                }
                 let finish = if delta.get("tool_calls").is_some() {
                     "tool_calls"
                 } else {
@@ -248,6 +252,73 @@ async fn compaction_saves_only_retiring_history_before_replying() {
     assert!(!saved.contains("entry 0"));
 }
 
+#[tokio::test]
+async fn stopping_takes_back_an_untouched_message_and_keeps_actions() {
+    let hang = json!({"hang": true});
+    let (_dir, app, _) = fixture(
+        vec![
+            hang.clone(),
+            tool(
+                "tasks",
+                json!({"items":[{"action":"create","title":"Milk"}]}),
+            ),
+            hang,
+        ],
+        4,
+    )
+    .await;
+    let mut events = app.db.events.subscribe();
+    let base = serve(gateway::router(app.clone())).await;
+    let http = reqwest::Client::new();
+    let send = |content: &'static str| {
+        http.post(format!("{base}/api/messages"))
+            .json(&json!({"content": content}))
+            .send()
+    };
+    let stop = || async {
+        let res: V = http
+            .post(format!("{base}/api/stop"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(res["stopped"], true);
+    };
+    let mut until = async |kind: &str| loop {
+        let event = events.recv().await.unwrap();
+        if event["type"] == kind {
+            break event;
+        }
+    };
+
+    let first: V = send("hi").await.unwrap().json().await.unwrap();
+    until("status").await;
+    stop().await;
+    assert_eq!(until("retracted").await["id"], first["id"]);
+    assert_eq!(
+        app.db.history(i64::MAX, 10, 0).unwrap()["messages"],
+        json!([])
+    );
+    assert!(app.db.get("sessions", "chat").unwrap().is_none());
+
+    send("add milk").await.unwrap();
+    until("activity").await;
+    stop().await;
+    let stopped = until("message").await;
+    let messages = app.db.history(i64::MAX, 10, 0).unwrap()["messages"].clone();
+    assert_eq!(messages[0]["content"], "add milk");
+    assert_eq!(messages[1]["source"], "stopped");
+    assert_eq!(messages[1]["id"], stopped["id"]);
+    assert_eq!(messages[1]["activity"][0]["message"], "tasks: success");
+    let tasks = app
+        .db
+        .transaction(|db, _| planning::open_tasks(db))
+        .unwrap();
+    assert_eq!(tasks[0].title, "Milk");
+    assert!(app.db.get("sessions", "chat").unwrap().is_some());
+}
 #[tokio::test]
 async fn gateway_honors_client_ids_and_cross_origin_boundary() {
     let (_dir, app, _) = fixture(vec![], 2).await;
