@@ -26,6 +26,7 @@ import {
 import { moveTo } from "#lib/features/tasks/actions.ts";
 import AddButton from "#lib/features/tasks/AddButton.svelte";
 import QuickAdd from "#lib/features/tasks/QuickAdd.svelte";
+import TaskContextMenu from "#lib/features/tasks/TaskContextMenu.svelte";
 import TaskGroups from "#lib/features/tasks/TaskGroups.svelte";
 import { clock } from "#lib/stores/clock.svelte.ts";
 import { entries } from "#lib/stores/entries.svelte.ts";
@@ -109,13 +110,15 @@ onMount(() => {
       {#snippet actions()}
         {#if focus.length < maxFocus}<Button size="sm" variant="ghost" icon={Plus} onclick={() => (planning = true)}>Add</Button>{/if}
       {/snippet}
-      <div {@attach focusOrder}>
-        <List label="Focus" data-sort-list="focus">
-          {#each focus as t (t.id)}
-            <div role="listitem" data-sort-id={t.id} animate:flip={{ duration: 200 }}><FocusRow task={t} {day} next={t === nextFocus} /></div>
-          {/each}
-        </List>
-      </div>
+      <TaskContextMenu>
+        <div {@attach focusOrder}>
+          <List label="Focus" data-sort-list="focus">
+            {#each focus as t (t.id)}
+              <div role="listitem" data-sort-id={t.id} animate:flip={{ duration: 200 }}><FocusRow task={t} {day} next={t === nextFocus} /></div>
+            {/each}
+          </List>
+        </div>
+      </TaskContextMenu>
     </ListSection>
   {/if}
 

@@ -3,12 +3,11 @@ import type { Task } from "#lib/api/types.ts";
 import type { BoardColumn } from "#lib/domain/taskQuery.ts";
 import { byRules, clampSlot, type RuleCompare } from "#lib/domain/ordering.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
-import ContextMenu from "#lib/ui/ContextMenu.svelte";
 import { sortable } from "#lib/ui/sortable.ts";
 import { moveTo } from "./actions.ts";
 import BatchBar from "./BatchBar.svelte";
 import { listKeys } from "./keys.ts";
-import TaskMenu from "./TaskMenu.svelte";
+import TaskContextMenu from "./TaskContextMenu.svelte";
 import TaskRow from "./TaskRow.svelte";
 import { taskUi } from "./taskUi.svelte.ts";
 
@@ -23,18 +22,8 @@ let {
 
 let rows = $derived(columns.flatMap((c) => c.tasks));
 
-let menuOpen = $state(false);
-let menuTask = $state<Task | null>(null);
-
-function oncontextmenu(e: MouseEvent) {
-  const id = (e.target as HTMLElement).closest<HTMLElement>("[data-task-id]")
-    ?.dataset.taskId;
-  const task = id ? tasks.byId.get(id) : undefined;
-  if (!task) {
-    e.stopPropagation();
-    return;
-  }
-  menuTask = task;
+/** The card a menu opens on joins the selection unless it is already in it. */
+function onmenu(task: Task) {
   if (!taskUi.selected.has(task.id)) taskUi.selected = new Set([task.id]);
 }
 
@@ -81,14 +70,9 @@ function nudge(id: string, step: 1 | -1) {
 
 <svelte:window onkeydown={(e) => listKeys(e, rows, nudge)} />
 
-<ContextMenu bind:open={menuOpen}>
-  {#snippet menu()}
-    {#if menuTask}<TaskMenu task={menuTask} close={() => (menuOpen = false)} />{/if}
-  {/snippet}
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
+<TaskContextMenu onopen={onmenu}>
   <div
     class="flex min-h-0 flex-1 snap-x snap-mandatory gap-3 overflow-x-auto px-gutter pb-4"
-    {oncontextmenu}
     {@attach sortable({ place, drop })}
   >
     {#each columns as col (col.status)}
@@ -112,6 +96,6 @@ function nudge(id: string, step: 1 | -1) {
       </section>
     {/each}
   </div>
-</ContextMenu>
+</TaskContextMenu>
 
 <BatchBar />

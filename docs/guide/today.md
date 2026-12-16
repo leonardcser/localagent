@@ -12,6 +12,9 @@ yesterday went, offers yesterday's open focus tasks to carry over or let go,
 and books time for each task in the next free slot. By default 2 of them win
 the day. Change this under **Habits > Settings > Daily targets**.
 
+Drag focus tasks to reorder them. Right-click or long-press one to remove it
+from focus or change it.
+
 ## The page
 
 The **Now** card shows the running or paused session. If there is none, it

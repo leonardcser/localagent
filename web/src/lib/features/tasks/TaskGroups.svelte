@@ -8,14 +8,13 @@ import { flatten, type TaskGroup } from "#lib/domain/taskQuery.ts";
 import { cn } from "#lib/ui/cn.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import Button from "#lib/ui/Button.svelte";
-import ContextMenu from "#lib/ui/ContextMenu.svelte";
 import List from "#lib/ui/List.svelte";
 import ListSection from "#lib/ui/ListSection.svelte";
 import { sortable } from "#lib/ui/sortable.ts";
 import BatchBar from "./BatchBar.svelte";
 import { moveTo, patched, setDue } from "./actions.ts";
 import { listKeys } from "./keys.ts";
-import TaskMenu from "./TaskMenu.svelte";
+import TaskContextMenu from "./TaskContextMenu.svelte";
 import TaskRow from "./TaskRow.svelte";
 import { taskUi } from "./taskUi.svelte.ts";
 
@@ -115,20 +114,8 @@ function nudge(id: string, step: 1 | -1) {
   if (index !== null && index !== i) drop(id, group.key, index);
 }
 
-// One context menu for the whole list; the row under the pointer is the target.
-let menuOpen = $state(false);
-let menuTask = $state<Task | null>(null);
-
-function oncontextmenu(e: MouseEvent) {
-  const id = (e.target as HTMLElement).closest<HTMLElement>("[data-task-id]")
-    ?.dataset.taskId;
-  const task = id ? tasks.byId.get(id) : undefined;
-  if (!task) {
-    // Not on a row: let the browser show its own menu.
-    e.stopPropagation();
-    return;
-  }
-  menuTask = task;
+/** The row a menu opens on joins the selection unless it is already in it. */
+function onmenu(task: Task) {
   if (!taskUi.selected.has(task.id)) taskUi.selected = new Set([task.id]);
   taskUi.cursor = task.id;
 }
@@ -152,12 +139,8 @@ function oncontextmenu(e: MouseEvent) {
   </List>
 {/snippet}
 
-<ContextMenu bind:open={menuOpen}>
-  {#snippet menu()}
-    {#if menuTask}<TaskMenu task={menuTask} close={() => (menuOpen = false)} />{/if}
-  {/snippet}
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div {oncontextmenu} {@attach reorderable ? sortable({ place, drop }) : undefined}>
+<TaskContextMenu onopen={onmenu}>
+  <div {@attach reorderable ? sortable({ place, drop }) : undefined}>
     {#each windowed as group (group.key)}
       <div data-day={group.day} class={cn("scroll-mt-2", group.title && group.tasks.length === 0 ? "not-first:pt-3" : "not-first:pt-section")}>
       {#if group.title}
@@ -179,7 +162,7 @@ function oncontextmenu(e: MouseEvent) {
       </div>
     {/each}
   </div>
-</ContextMenu>
+</TaskContextMenu>
 
 {#if top.length > shown}
   <div class="flex justify-center pt-4">
