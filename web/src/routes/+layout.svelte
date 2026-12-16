@@ -4,9 +4,11 @@ import { Tooltip } from "bits-ui";
 import { ModeWatcher } from "mode-watcher";
 import { onMount, tick, untrack } from "svelte";
 import { beforeNavigate, goto, preloadCode } from "$app/navigation";
-import { page, updated } from "$app/state";
+import { page } from "$app/state";
 import {
   applyNewVersion,
+  loadNewVersion,
+  updateReady,
   watchForUpdates,
 } from "#lib/features/shell/appUpdate.ts";
 import CommandPalette from "#lib/features/shell/CommandPalette.svelte";
@@ -107,7 +109,7 @@ $effect(() => {
 
 // After a deploy, the next navigation loads the new build.
 beforeNavigate(({ willUnload, to }) => {
-  if (updated.current && !willUnload && to?.url) location.href = to.url.href;
+  if (updateReady() && !willUnload && to?.url) loadNewVersion(to.url.href);
 });
 
 // Show "Reconnecting" only for drops that last, not for instant retries.

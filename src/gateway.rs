@@ -7,7 +7,7 @@ use anyhow::Result;
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, Query, Request, State},
-    http::{Method, StatusCode},
+    http::{HeaderValue, Method, StatusCode, header::CACHE_CONTROL},
     middleware::{self, Next},
     response::{
         IntoResponse, Redirect, Response, Sse,
@@ -37,6 +37,21 @@ impl IntoResponse for Error {
     }
 }
 pub type Api<T = Json<V>> = Result<T, Error>;
+/// Hashed build files never change; everything else (the app shell, its
+/// version, the service worker) is revalidated on each load, so a deploy is
+/// seen at once and an open page never boots an old shell.
+async fn cache_policy(req: Request, next: Next) -> Response {
+    let immutable = req.uri().path().starts_with("/_app/immutable/");
+    let mut res = next.run(req).await;
+    let policy = if immutable {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+    res.headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static(policy));
+    res
+}
 /// Refuses writes from other sites. Browsers say where a request comes from in
 /// `Sec-Fetch-Site`, which proxies and tunnels leave intact even when they
 /// rewrite `Host`; older browsers only send `Origin`, compared with `Host`.
@@ -107,12 +122,15 @@ pub(crate) fn router(app: Shared) -> Router {
         .merge(crate::planning::routes())
         .fallback(|| async { (StatusCode::NOT_FOUND, Json(json!({"error":"not found"}))) })
         .layer(middleware::from_fn(same_origin));
-    Router::new()
-        .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
-        .nest("/api", api)
+    let web = Router::new()
         .fallback_service(
             ServeDir::new("build/web").fallback(ServeFile::new("build/web/index.html")),
         )
+        .layer(middleware::from_fn(cache_policy));
+    Router::new()
+        .route("/health", get(|| async { Json(json!({"status":"ok"})) }))
+        .nest("/api", api)
+        .merge(web)
         .layer(DefaultBodyLimit::max(32 * 1024 * 1024))
         .with_state(app)
 }

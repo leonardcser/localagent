@@ -3,10 +3,17 @@ import { sveltekit } from "@sveltejs/kit/vite";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 
+// One version per build: SvelteKit writes it to /_app/version.json and the app
+// compares itself against that (SvelteKit's own `version` is unset in a split
+// build, so its `updated` reports a new version on every check).
+const version = Date.now().toString();
+
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(version) },
   plugins: [
     tailwindcss(),
     sveltekit({
+      version: { name: version, pollInterval: 0 },
       adapter: adapter({
         pages: "../build/web",
         assets: "../build/web",

@@ -99,7 +99,8 @@ self.addEventListener("activate", (event) => {
 async function navigate(event: FetchEvent): Promise<Response> {
   let res: Response | undefined;
   try {
-    res = await fetch(event.request);
+    // Always revalidate the shell: a cached one boots the previous build.
+    res = await fetch(event.request, { cache: "no-cache" });
   } catch {
     res = undefined;
   }
