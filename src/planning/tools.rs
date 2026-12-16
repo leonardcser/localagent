@@ -4,8 +4,9 @@
 
 use super::calendars::{Account, Calendar, CalendarPatch, Source};
 use super::entries::{Entry, EntryPatch, Filter, Override};
+use super::evening::{self, Evening};
 use super::goals::{self, Goal, GoalPatch, Horizon, Measure};
-use super::habits::{self, Check, DayOff, Habit, HabitPatch};
+use super::habits::{self, Check, DayOff, DayOffPatch, Habit, HabitPatch};
 use super::links::{Link, LinkPatch};
 use super::notes::{self, Note, NotePatch};
 use super::projects::{self, Project, ProjectPatch};
@@ -34,25 +35,25 @@ struct Batch {
     timezone: Option<String>,
 }
 
-const TASKS: &str = "action: list, create, update, complete, cancel, reopen, focus, unfocus, move, delete. Use id except on create and list. \
-list filters: id, status (todo/doing/done/cancelled), priority (minimum), tag, parentId (none for top level), goalId, projectId, focus (a day: that day's focus tasks), search, dueAfter, dueBefore (inclusive planned days), deadlineBefore (inclusive), limit; it returns open and closed tasks, postponed lists the days a task was pushed back from, focus the days it was a focus task. \
+const TASKS: &str = "action: list, create, update, complete, cancel, reopen, focus, unfocus, focusTarget, move, delete. Use id except on create and list. \
+list filters: id, status (todo/doing/done/cancelled), priority (minimum), tag, parentId (none for top level), goalId, projectId, focus (a day: that day's focus tasks), search, dueAfter, dueBefore (inclusive planned days), deadlineBefore (inclusive), limit; it returns open and closed tasks, postponed lists the days a task was pushed back from, focus the days it was a focus task, minutes the time spent in sessions on it. \
 Fields: title, notes, url, priority (none, low, medium, high), progress (0-100, sets doing), status, \
 due (when the user plans to do it: YYYY-MM-DD or a local time), deadline (when it must be done: a day or time, only for real deadlines like a submission or exam), eventId (the deadline is the start of this calendar event, e.g. an exam), \
 estimateMinutes, goalId (the goal it works toward; a subtask without one works toward its parent's), projectId (the project it belongs to; a subtask without one belongs to its parent's), recurrence (RRULE such as FREQ=WEEKLY;BYDAY=MO, needs due), repeatFrom (due: the next date follows the schedule; done: it counts from completion), reminders (minutes before due), tags (paths), parentId. null clears a field. \
 complete and cancel close a task; a repeating one then gets its next copy. move takes before or after (a sibling's id) or parentId (null for top level). Moving due later once its day has come counts as a postpone. \
-focus (id, day: default today) makes a task one of the day's focus tasks, at most 3 a day: the few that matter most, which win the day along with the habit target; unfocus takes it out. Priority stays separate: how important a task is in general.";
+focus (id, day: default today) makes a task one of the day's focus tasks, at most 3 a day: the few that matter most, which win the day along with the habit target; unfocus takes it out. focusTarget (target 1-3) sets how many of them win the day. Priority stays separate: how important a task is in general.";
 
-const CALENDAR: &str = "action: list (start, end, taskId, habitId, projectId, calendarId), create, update, delete, occurrence, restore, calendars, addCalendar, updateCalendar, deleteCalendar, remote, sync, import. \
+const CALENDAR: &str = "action: list (start, end, taskId, habitId, projectId, calendarId), create, update, delete, occurrence, restore, calendars, addCalendar, updateCalendar, deleteCalendar, remote, sync, import, disconnect. \
 An entry is an event (title) or a time block reserved for a task, habit or project (taskId, habitId or projectId). \
 start and end: a local YYYY-MM-DDTHH:MM or RFC 3339 for timed entries, or YYYY-MM-DD for all-day ones, where end is the day after the last (default start + 1 day). Time blocks are timed. \
 Fields: notes, location, recurrence (RRULE), status (confirmed, tentative, cancelled), busy (false: does not block time), reminders (minutes before), tags (paths), calendarId (default: the first local calendar). \
-list returns occurrences with their recurrenceId, free gaps between busy times, overlaps, and tasks planned or due in the range; it defaults to today. \
-occurrence changes one occurrence of a repeating entry: id, recurrenceId, and cancel:true or any of start, end, title, notes, location; restore undoes it. \
-calendars lists calendars and accounts. Remote calendars (iCloud, .ics feeds) are read-only copies. addCalendar: name and hue for a local calendar, url for an .ics feed, or accountId and url (from remote, which lists an account's calendars) for CalDAV. updateCalendar: id, name, hue, visible. sync refreshes a remote calendar (id). import copies iCalendar text (ics) into a local calendar (calendarId). Accounts are connected in the app.";
+list returns occurrences with their recurrenceId, free gaps between busy times, overlaps, and tasks planned or due in the range; it defaults to today. With taskId, habitId, projectId or calendarId and no start or end it returns all matching entries instead. \
+occurrence changes one occurrence of a repeating entry: id, recurrenceId, and cancel:true or any of start, end, title, notes, location (null clears), keeping its earlier changes; restore undoes them. \
+calendars lists calendars and accounts. Remote calendars (iCloud, .ics feeds) are read-only copies. addCalendar: name and hue for a local calendar, url for an .ics feed, or accountId and url (from remote, which lists an account's calendars) for CalDAV. updateCalendar: id, name, hue, visible. sync refreshes a remote calendar (id). import copies iCalendar text (ics) into a local calendar (calendarId). disconnect (accountId) removes a CalDAV account and its calendars; accounts are connected in the app.";
 
 const TAGS: &str = "Hierarchical tags shared by tasks, entries and links, named by path (Work::Design). action: list, create (name, hue), rename (name, to: a new path, which may move it), color (name, hue 0-359 or null), move (name, before or after: a sibling's path), delete (name: removes it and its children everywhere). A top-level tag is an area; its hue colors what it tags.";
 
-const LINKS: &str = "Bookmarks: action list (optional tag), create, update or delete. Use id for changes. Fields: url, title, notes, tags (paths).";
+const LINKS: &str = "Bookmarks: action list (optional tag; projectId: a project's links, none: those without one), create, update or delete. Use id for changes. Fields: url, title, notes, tags (paths), projectId (the project it is for, such as its repository or website).";
 
 const STATISTICS: &str = "Compare periods to preceding periods. days (1-366, default 7), end (inclusive YYYY-MM-DD), daily and hours booleans. Scheduled minutes count timed calendar time, not actual time worked (see sessions). Tasks kept were done by their planned day; broken were postponed, done late or left open. A day is won when there is something to win, the habit target is reached and at least focusTarget of the day's focus tasks (all of them when fewer) were done by that day; postponing other tasks doesn't lose it.";
 
@@ -62,28 +63,30 @@ Tasks and habits link with their goalId. log adds progress to a number goal: id,
 list returns progress (done, total, percent), pace (where an even pace would be by today, as a percent), daysLeft, minutes spent (sessions on it and its tasks and habits) and linked tasks and habits. A good goal is specific (doneWhen), measurable, achievable (check the pace), relevant (why, parent) and time-bound; suggest supporting habits or tasks for it and help phrase it as something to do rather than to stop.";
 
 const SESSIONS: &str = "Work sessions record time actually spent, apart from completion, and compare with planned time blocks. action: list (start, end: default today), start, stop, log, update, delete. \
-start begins a session now for one taskId, habitId, goalId or projectId, or a title for something unplanned, with an optional note; it stops the running one and links a block running now. stop ends the running session. log records a past one: start and end (local times) plus what it was for. update changes id's start, end, note or what it was for. Only one session runs at a time.";
+start begins a session now for one taskId, habitId, goalId or projectId, or a title for something unplanned, with an optional note; it stops the running one and links a block running now. stop ends the running session. log records a past one: start and end (local times) plus what it was for. update changes id's start, end (null: running again), note or what it was for (a title makes it unplanned). Only one session runs at a time.";
 
 const PROJECTS: &str = "Projects are ongoing work without a deadline, such as an app, a garden or a trip; goals are outcomes over a period. action: list (status: active by default, paused, done or all; id), create, update, delete. \
-Fields: title, description (what it is and why, a few lines), status (active; paused: on hold; done), area (a tag path), icon and hue (as for habits). null clears a field. \
-Tasks, time blocks and sessions join a project with projectId; a subtask belongs to its parent's project. Notes hold the user's thoughts on it. delete keeps its tasks and notes without a project. \
-list returns openTasks, doneTasks, notes and minutes spent (sessions on it and its tasks).";
+Fields: title, description (Markdown: what it is, why, how it works), status (active; paused: on hold; done), area (a tag path), icon and hue (as for habits). null clears a field. \
+picture (id, url) shows the icon of the site at url (a GitHub link: its owner's avatar) instead of the project's icon; url null removes it. \
+Tasks, links, time blocks and sessions join a project with projectId; a subtask belongs to its parent's project. Notes hold the user's thoughts on it. delete keeps its tasks, notes and links without a project. \
+list returns openTasks, doneTasks, notes, minutes spent (sessions on it and its tasks), its links and whether it has a picture.";
 
 const NOTES: &str = "Notes hold the user's thoughts and ideas, in a project or on their own, until they become a task or are deleted. action: list (projectId: a project's notes, none: those without one; search), create (text, projectId), update (id, text, projectId), delete (id), task (id: turns the note into a task in its project, first line as title and the rest as its notes, and deletes the note). \
 File an idea or thought about a project as a note there and a random one without a project. Make a task only when the user wants to act on it.";
 
 fn habits_help() -> String {
     format!(
-        "action: list (optional id, days, archived), create, update, check, dayOff, resume, archive, restore, target, move, stack, unstack, delete. day defaults to today. \
-Settings: title, negative on create, quit, a schedule, goalId (the goal it supports), amountGoal, amountStep, unit, icon, hue, rating, segmented, slots. \
+        "action: list (optional id, days, archived), create, update, check, dayOff, updateDayOff, deleteDayOff, resume, archive, restore, target, evening, move, stack, unstack, delete. day defaults to today. \
+Settings: title, negative (true: a habit to avoid), quit, start (the first day it counts, today or earlier; default day on create), a schedule, goalId (the goal it supports), amountGoal, amountStep, unit, icon, hue, rating, segmented, slots. \
 rating: true rates a habit 1-5 each day (check with amount; amountGoal is the good-day bar). segmented: true shows a count goal as a segmented ring. For avoid habits done:false records a slip. quit: true (the default for a new avoid habit, like smoking) means any slip ends the streak; false (cutting back, like procrastination) forgives one like any habit. \
 check takes id and exactly one of done, amount, delta or miss. miss:true lets a habit go for the day (not today): it counts as missed, settles the day and stops reminders; miss:false takes it back. \
 slots are the habit's places in the daily routine, [{{label}}]: one for most habits; a daily check-off habit done at several times of day (skincare morning and evening) has one per time, and the day is met when all are checked. With several, check takes slot (index; default all). \
 Schedule: weekdays (Mon-Sun) it is due; or weeklyGoal, days a week on any days, with weekdays as the planned days it shows in the daily list (missing a planned day is no miss, only the week counts); or every (2-365) days after it was last done, due until done. \
 move places a time of day in the routine: id and slot (default 0), then before or after another habit's id with otherSlot (default 0). \
 stack puts a time of day (id, slot) in a stack with another (onto, otherSlot), shown together as one card in the routine, like shower, skincare and brushing teeth; unstack takes it out. \
-dayOff excuses days so nothing counts and no streak breaks: day (first day), resumeDay (the day habits resume; omit to stay off until resume), note, and id for one habit (omit for all). resume ends days off on day. \
-list returns habits in routine order with streak (missing one period is forgiven, two in a row end it, any slip ends a quit habit; missedLast means one more miss ends it), per-time slotRates, and days whose checked and missed bits are per slot. \
+dayOff excuses days so nothing counts and no streak breaks: day (first day), resumeDay (the day habits resume; omit to stay off until resume), note, and id for one habit (omit for all). resume ends days off on day. updateDayOff changes a day off (id, start, resumeDay where null stays off until resume, note); deleteDayOff removes it as if it never was. \
+evening sets when the evening nudges come: atStake (what is still at stake today) and review (the day's review), as HH:MM or empty for none. \
+list returns habits in routine order with streak (missing one period is forgiven, two in a row end it, any slip ends a quit habit; missedLast means one more miss ends it), per-time slotRates, and days whose checked and missed bits are per slot, plus the daily target, focusTarget and evening times. \
 icon: {}. hue: 0-359 or -1 for automatic; palette red 24, orange 55, amber 80, yellow 105, lime 125, green 145, mint 170, teal 195, blue 225, indigo 258, violet 280, purple 300, magenta 325, pink 345.",
         ICONS.join(", ")
     )
@@ -181,6 +184,13 @@ impl Args {
             Field::Set(v) => Field::Set(v.unwrap_or_default()),
         })
     }
+    /// An id that null, "none" or "" clears.
+    fn ref_id(&mut self, key: &str) -> Result<Field<Option<String>>> {
+        Ok(match self.field::<String>(key)? {
+            Field::Set(Some(id)) if id.is_empty() || id == "none" => Field::Set(None),
+            other => other,
+        })
+    }
     fn text(&mut self, key: &str) -> Result<Option<String>> {
         self.value(key)
     }
@@ -216,7 +226,7 @@ async fn execute(app: &Shared, name: &str, item: V, clock: &Clock) -> Result<V> 
         "calendar" => calendar_tool(app, clock, &action, args).await,
         "habits" => habits_tool(&app.db, clock, &action, args),
         "goals" => goals_tool(&app.db, clock, &action, args),
-        "projects" => projects_tool(&app.db, clock, &action, args),
+        "projects" => projects_tool(app, clock, &action, args).await,
         "notes" => notes_tool(&app.db, clock, &action, args),
         "sessions" => sessions_tool(&app.db, clock, &action, args),
         "tags" => tags_tool(&app.db, clock, &action, args),
@@ -319,6 +329,14 @@ pub(super) fn task_view(db: &Connection, clock: &Clock, t: &Task) -> Result<V> {
         v["deadline"] = local(clock, &e.start_on, e.start_at)?;
         v["event"] = json!(e.title);
     }
+    let spent: Option<i64> = db.query_row(
+        "SELECT sum(coalesce(end_at,?2)-start_at) FROM sessions WHERE task_id=?1",
+        params![t.id, now()],
+        |r| r.get(0),
+    )?;
+    if let Some(ms) = spent.filter(|ms| *ms >= 60_000) {
+        v["minutes"] = json!((ms as f64 / 60_000.0).round());
+    }
     Ok(v)
 }
 
@@ -330,10 +348,7 @@ fn task_patch(
 ) -> Result<TaskPatch> {
     let (due_on, due_at) = dates(clock, args.field("due")?)?;
     let (deadline_on, deadline_at) = dates(clock, args.field("deadline")?)?;
-    let parent_id = match args.field::<String>("parentId")? {
-        Field::Set(Some(p)) if p.is_empty() || p == "none" => Field::Set(None),
-        other => other,
-    };
+    let parent_id = args.ref_id("parentId")?;
     Ok(TaskPatch {
         parent_id,
         title: args.set("title")?,
@@ -353,7 +368,7 @@ fn task_patch(
         reminders: args.set("reminders")?,
         tag_ids: tag_ids(db, events, clock, args.field("tags")?)?,
         goal_id: args.field("goalId")?,
-        project_id: args.field("projectId")?,
+        project_id: args.ref_id("projectId")?,
         ..Default::default()
     })
 }
@@ -441,6 +456,11 @@ fn tasks_tool(s: &Store, clock: &Clock, action: &str, mut args: Args) -> Result<
         return s.transaction(|db, _| {
             find_tasks(db, clock, serde_json::from_value(V::Object(args.0))?)
         });
+    }
+    if action == "focusTarget" {
+        let target = args.value("target")?.context("target required")?;
+        args.done(action)?;
+        return tasks::set_focus_target(s, target);
     }
     s.transaction(|db, events| {
         let task = match action {
@@ -535,7 +555,13 @@ fn habits_tool(s: &Store, clock: &Clock, action: &str, mut args: Args) -> Result
             let days = args.value("days")?.unwrap_or(7);
             let archived = args.value("archived")?.unwrap_or(false);
             args.done(action)?;
-            habits::report(s, id.as_deref(), day, days, archived)?
+            let mut out = habits::report(s, id.as_deref(), day, days, archived)?;
+            s.transaction(|db, _| {
+                out["focusTarget"] = json!(tasks::focus_target(db)?);
+                out["evening"] = json!(Evening::load(db)?);
+                Ok(())
+            })?;
+            out
         }
         "check" => {
             let id = args.id()?;
@@ -558,6 +584,40 @@ fn habits_tool(s: &Store, clock: &Clock, action: &str, mut args: Args) -> Result
                 habits::take_day_off(db, e, clock, habit.as_deref(), day, end, note)
             })?;
             json!(off)
+        }
+        "updateDayOff" => {
+            let id = args.id()?;
+            let patch = DayOffPatch {
+                start_on: match args.text("start")? {
+                    Some(d) => Field::Set(time::day(&d)?.to_string()),
+                    None => Field::Keep,
+                },
+                end_on: match args.field::<String>("resumeDay")? {
+                    Field::Set(Some(d)) => Field::Set(Some(time::day(&d)?.to_string())),
+                    Field::Set(None) => Field::Set(None),
+                    Field::Keep => Field::Keep,
+                },
+                note: args.field("note")?,
+                ..Default::default()
+            };
+            args.done(action)?;
+            json!(save::<DayOff>(s, clock, Some(&id), patch)?)
+        }
+        "deleteDayOff" => {
+            let id = args.id()?;
+            args.done(action)?;
+            json!(delete::<DayOff>(s, &id)?)
+        }
+        "evening" => {
+            let mut times = s.transaction(|db, _| Evening::load(db))?;
+            if let Some(at) = args.text("atStake")? {
+                times.at_stake = at;
+            }
+            if let Some(at) = args.text("review")? {
+                times.review = at;
+            }
+            args.done(action)?;
+            evening::set_evening(s, times)?
         }
         "resume" => {
             let habit = args.text("id")?;
@@ -615,8 +675,12 @@ fn habits_tool(s: &Store, clock: &Clock, action: &str, mut args: Args) -> Result
                 _ => None,
             };
             let mut patch = habit_patch(&mut args)?;
+            let start = args.text("start")?.map(|d| time::day(&d)).transpose()?;
             args.done(action)?;
-            if id.is_none() {
+            if let Some(start) = start {
+                ensure!(start <= today, "a habit starts today or earlier");
+                patch.start_on = Field::Set(start.to_string());
+            } else if id.is_none() {
                 patch.start_on = Field::Set(day.to_string());
             }
             json!(save::<Habit>(s, clock, id.as_deref(), patch)?)
@@ -759,7 +823,7 @@ fn entry_patch(
         calendar_id: args.field("calendarId")?,
         task_id: args.field("taskId")?,
         habit_id: args.field("habitId")?,
-        project_id: args.field("projectId")?,
+        project_id: args.ref_id("projectId")?,
         title: args.field("title")?,
         notes: args.field("notes")?,
         location: args.field("location")?,
@@ -789,17 +853,7 @@ async fn calendar_tool(app: &Shared, clock: &Clock, action: &str, mut args: Args
     let s = &app.db;
     match action {
         "list" => {
-            let today = clock.midnight(clock.today()?)?;
-            let from = args.text("start")?.map(|v| match when(clock, &v)? {
-                When::Day(d) => clock.midnight(d),
-                When::At(ms) => Ok(ms),
-            });
-            let from = from.transpose()?.unwrap_or(today);
-            let to = match args.text("end")?.map(|v| when(clock, &v)).transpose()? {
-                Some(When::Day(d)) => clock.midnight(d)?,
-                Some(When::At(ms)) => ms,
-                None => clock.midnight(clock.day_of(from)? + Duration::days(1))?,
-            };
+            let (start, end) = (args.text("start")?, args.text("end")?);
             let filter = Filter {
                 task_id: args.text("taskId")?,
                 habit_id: args.text("habitId")?,
@@ -808,6 +862,26 @@ async fn calendar_tool(app: &Shared, clock: &Clock, action: &str, mut args: Args
                 ..Default::default()
             };
             args.done(action)?;
+            // All of one owner's or calendar's entries, as the app lists them.
+            if start.is_none() && end.is_none() && (filter.owned() || filter.calendar_id.is_some())
+            {
+                return s.transaction(|db, _| {
+                    let (list, _) = entries::range(db, &filter)?;
+                    let list = list.iter().map(|e| entry_view(db, clock, e));
+                    Ok(json!({"entries":list.collect::<Result<Vec<_>>>()?}))
+                });
+            }
+            let today = clock.midnight(clock.today()?)?;
+            let from = start.map(|v| match when(clock, &v)? {
+                When::Day(d) => clock.midnight(d),
+                When::At(ms) => Ok(ms),
+            });
+            let from = from.transpose()?.unwrap_or(today);
+            let to = match end.map(|v| when(clock, &v)).transpose()? {
+                Some(When::Day(d)) => clock.midnight(d)?,
+                Some(When::At(ms)) => ms,
+                None => clock.midnight(clock.day_of(from)? + Duration::days(1))?,
+            };
             s.transaction(|db, _| reports::agenda(db, clock, from, to, filter))
         }
         "create" | "update" => s.transaction(|db, events| {
@@ -834,29 +908,42 @@ async fn calendar_tool(app: &Shared, clock: &Clock, action: &str, mut args: Args
             let rid = args
                 .text("recurrenceId")?
                 .context("recurrenceId required")?;
-            let change = if action == "occurrence" {
-                let mut change = Override {
-                    cancelled: args.value::<bool>("cancel")?.unwrap_or(false),
-                    title: args.text("title")?,
-                    notes: args.text("notes")?,
-                    location: args.text("location")?,
-                    ..Default::default()
-                };
-                let mut moved = EntryPatch::default();
+            // What is given changes; the occurrence keeps its other changes.
+            let mut given = (Field::Keep, Field::Keep, Field::Keep, None);
+            let mut moved = EntryPatch::default();
+            if action == "occurrence" {
+                given = (
+                    args.field::<String>("title")?,
+                    args.field::<String>("notes")?,
+                    args.field::<String>("location")?,
+                    args.value::<bool>("cancel")?,
+                );
                 span(clock, args.text("start")?, args.text("end")?, &mut moved)?;
-                if let (Field::Set(a), Field::Set(b)) = (moved.start_on, moved.end_on) {
-                    (change.start_on, change.end_on) = (a, b);
-                }
-                if let (Field::Set(a), Field::Set(b)) = (moved.start_at, moved.end_at) {
-                    (change.start_at, change.end_at) = (a, b);
-                }
-                Some(change)
-            } else {
-                None
-            };
+            }
             args.done(action)?;
             s.transaction(|db, events| {
-                let e = entries::set_override(db, events, &id, change, &rid)?;
+                let change = (action == "occurrence").then(|| -> Result<Override> {
+                    let mut change = find::<Entry>(db, &id)?
+                        .overrides
+                        .into_iter()
+                        .find(|o| o.recurrence_id == rid)
+                        .unwrap_or_default();
+                    let (title, notes, location, cancel) = given.clone();
+                    title.apply(&mut change.title);
+                    notes.apply(&mut change.notes);
+                    location.apply(&mut change.location);
+                    if let Some(cancel) = cancel {
+                        change.cancelled = cancel;
+                    }
+                    if let (Field::Set(a), Field::Set(b)) = (&moved.start_on, &moved.end_on) {
+                        (change.start_on, change.end_on) = (a.clone(), b.clone());
+                    }
+                    if let (Field::Set(a), Field::Set(b)) = (moved.start_at, moved.end_at) {
+                        (change.start_at, change.end_at) = (a, b);
+                    }
+                    Ok(change)
+                });
+                let e = entries::set_override(db, events, &id, change.transpose()?, &rid)?;
                 entry_view(db, clock, &e)
             })
         }
@@ -903,6 +990,12 @@ async fn calendar_tool(app: &Shared, clock: &Clock, action: &str, mut args: Args
             let id = args.id()?;
             args.done(action)?;
             calendar_view(clock, &delete::<Calendar>(s, &id)?)
+        }
+        "disconnect" => {
+            let id = args.text("accountId")?.context("accountId required")?;
+            args.done(action)?;
+            delete::<Account>(s, &id)?;
+            Ok(json!({"disconnected":id}))
         }
         "remote" => {
             let id = args.text("accountId")?.context("accountId required")?;
@@ -1013,9 +1106,10 @@ fn links_tool(s: &Store, clock: &Clock, action: &str, mut args: Args) -> Result<
                     .text("tag")?
                     .map(|t| tags::lookup(db, &t))
                     .transpose()?;
+                let project = args.text("projectId")?;
                 args.done(action)?;
                 Ok(json!(
-                    links::list(db, tag.as_deref())?
+                    links::list(db, tag.as_deref(), project.as_deref())?
                         .iter()
                         .map(view)
                         .collect::<Result<Vec<_>>>()?
@@ -1031,6 +1125,7 @@ fn links_tool(s: &Store, clock: &Clock, action: &str, mut args: Args) -> Result<
                     url: args.set("url")?,
                     title: args.field("title")?,
                     notes: args.field("notes")?,
+                    project_id: args.ref_id("projectId")?,
                     tag_ids: tag_ids(db, events, clock, args.field("tags")?)?,
                     ..Default::default()
                 };
@@ -1082,11 +1177,36 @@ fn project_view(db: &Connection, clock: &Clock, p: &Project) -> Result<V> {
     o.insert("doneTasks".into(), json!(s.done));
     o.insert("notes".into(), json!(s.notes));
     o.insert("minutes".into(), json!((s.spent as f64 / 60_000.0).round()));
+    o.remove("image");
+    o.insert("picture".into(), json!(p.image.is_some()));
+    let links: Vec<V> = links::list(db, None, Some(&p.id))?
+        .iter()
+        .map(|l| json!({"id":l.id,"url":l.url,"title":l.title}))
+        .collect();
+    o.insert("links".into(), json!(links));
     Ok(v)
 }
 
-fn projects_tool(s: &Store, clock: &Clock, action: &str, mut args: Args) -> Result<V> {
-    s.transaction(|db, events| {
+async fn projects_tool(app: &Shared, clock: &Clock, action: &str, mut args: Args) -> Result<V> {
+    if action == "picture" {
+        let id = args.id()?;
+        let url = match args.field::<String>("url")? {
+            Field::Keep => bail!("url required; null removes the picture"),
+            Field::Set(url) => url,
+        };
+        args.done(action)?;
+        let image = match url {
+            Some(url) => Some(
+                favicons::icon(&app.db, &app.http, &url)
+                    .await?
+                    .context("that site has no icon")?,
+            ),
+            None => None,
+        };
+        let p = projects::set_image(&app.db, &id, image)?;
+        return app.db.transaction(|db, _| project_view(db, clock, &p));
+    }
+    app.db.transaction(|db, events| {
         let project = match action {
             "list" => {
                 let id = args.text("id")?;
@@ -1164,7 +1284,7 @@ fn notes_tool(s: &Store, clock: &Clock, action: &str, mut args: Args) -> Result<
             let id = (action == "update").then(|| args.id()).transpose()?;
             let patch = NotePatch {
                 text: args.set("text")?,
-                project_id: args.field("projectId")?,
+                project_id: args.ref_id("projectId")?,
                 ..Default::default()
             };
             args.done(action)?;
@@ -1440,11 +1560,14 @@ fn session_patch(clock: &Clock, args: &mut Args) -> Result<SessionPatch> {
         task_id: args.field("taskId")?,
         habit_id: args.field("habitId")?,
         goal_id: args.field("goalId")?,
-        project_id: args.field("projectId")?,
+        project_id: args.ref_id("projectId")?,
         title: args.field("title")?,
         note: args.field("note")?,
         start_at: moment(args.text("start")?)?.map_or(Field::Keep, Field::Set),
-        end_at: moment(args.text("end")?)?.map_or(Field::Keep, |e| Field::Set(Some(e))),
+        end_at: match args.field::<String>("end")? {
+            Field::Set(end) => Field::Set(moment(end)?),
+            Field::Keep => Field::Keep,
+        },
         ..Default::default()
     })
 }

@@ -144,8 +144,9 @@ impl Resource for Session {
                 ..Default::default()
             },
         };
-        // Naming what it was for replaces what it was for before.
-        if [&p.task_id, &p.habit_id, &p.goal_id, &p.project_id]
+        // Naming what it was for (a title: something unplanned) replaces
+        // what it was for before.
+        if [&p.task_id, &p.habit_id, &p.goal_id, &p.project_id, &p.title]
             .iter()
             .any(|f| matches!(f, Field::Set(Some(_))))
         {

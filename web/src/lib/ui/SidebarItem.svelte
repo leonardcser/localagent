@@ -8,6 +8,7 @@ let {
   href,
   label,
   icon: Icon,
+  mark,
   iconColor,
   count,
   active = false,
@@ -20,6 +21,8 @@ let {
   href: string;
   label: string;
   icon?: IconComponent;
+  /** Drawn instead of the icon (a project's picture). */
+  mark?: Snippet;
   /** Icon color (an area's color); the default follows the active state. */
   iconColor?: string;
   /** Right-aligned number (open tasks); hidden when 0. */
@@ -51,7 +54,9 @@ let {
     )}
     style:padding-left={compact ? undefined : `${8 + depth * 16}px`}
   >
-    {#if Icon}
+    {#if mark}
+      {@render mark()}
+    {:else if Icon}
       <Icon
         class={cn("size-icon shrink-0", !iconColor && (active ? "text-accent" : "text-fg-subtle"))}
         style={iconColor ? `color: ${iconColor}` : undefined}

@@ -150,12 +150,13 @@ async fn calendar_changes_single_occurrences_and_imports_ics() {
         json!([
             {"action":"occurrence","id":gym,"recurrenceId":"20240311T170000Z","start":"2024-03-12T07:00","end":"2024-03-12T08:00"},
             {"action":"occurrence","id":gym,"recurrenceId":"20240318T170000Z","cancel":true},
+            {"action":"occurrence","id":gym,"recurrenceId":"20240311T170000Z","title":"Swim"},
             {"action":"list","start":"2024-03-04","end":"2024-03-25"},
             {"action":"calendars"},
         ]),
     )
     .await;
-    let agenda = &rows[2]["result"]["entries"];
+    let agenda = &rows[3]["result"]["entries"];
     let titles: Vec<_> = agenda
         .as_array()
         .unwrap()
@@ -168,10 +169,18 @@ async fn calendar_changes_single_occurrences_and_imports_ics() {
             (json!("Gym"), json!("2024-03-04T18:00:00+01:00")),
             (json!("Lunch, team"), json!("2024-03-05T13:00:00+01:00")),
             (json!("Holiday"), V::Null),
-            (json!("Gym"), json!("2024-03-12T07:00:00+01:00")),
+            (json!("Swim"), json!("2024-03-12T07:00:00+01:00")),
         ]
     );
-    assert_eq!(rows[3]["result"]["calendars"].as_array().unwrap().len(), 2);
+    let calendars = &rows[4]["result"]["calendars"];
+    assert_eq!(calendars.as_array().unwrap().len(), 2);
+    let rows = run(
+        &app,
+        "calendar",
+        json!([{"action":"list","calendarId":calendars[0]["id"]}]),
+    )
+    .await;
+    assert_eq!(rows[0]["result"]["entries"].as_array().unwrap().len(), 3);
 }
 
 #[tokio::test]
@@ -242,6 +251,29 @@ async fn habit_checks_respect_days_off_and_historical_goals() {
             (json!("2024-03-08"), json!("2024-03-12"), false),
             (json!("2024-03-14"), json!("2024-03-20"), true),
         ]
+    );
+    let rows = run(
+        &app,
+        "habits",
+        json!([
+        {"action":"updateDayOff","id":rows[5]["result"]["id"],"resumeDay":"2024-03-10"},
+        {"action":"deleteDayOff","id":rows[3]["result"]["id"]},
+        {"action":"evening","review":"22:00"},
+        {"action":"list","id":id,"day":"2024-03-18"}]),
+    )
+    .await;
+    assert_eq!(rows[0]["result"]["endOn"], "2024-03-10");
+    let list = &rows[3]["result"];
+    let off: Vec<_> = list["daysOff"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["startOn"].clone())
+        .collect();
+    assert_eq!(off, ["2024-03-08", "2024-03-14"]);
+    assert_eq!(
+        (&list["evening"], &list["focusTarget"]),
+        (&json!({"atStake":"20:00","review":"22:00"}), &json!(2))
     );
 }
 
@@ -963,6 +995,28 @@ async fn sessions_run_one_at_a_time_and_stop_when_their_task_closes() {
             .all(|s| s.get("running").is_none())
     );
     assert_eq!(rows[1]["result"], json!({"running":false}));
+    let logged = rows[0]["result"]["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["minutes"] == 30.0)
+        .unwrap()["id"]
+        .clone();
+    let rows = run(
+        &app,
+        "sessions",
+        json!([{"action":"update","id":logged,"title":"Reading"},{"action":"update","id":logged,"end":null}]),
+    )
+    .await;
+    let s = &rows[0]["result"];
+    assert_eq!((s.get("task"), &s["title"]), (None, &json!("Reading")));
+    assert_eq!(rows[1]["result"]["running"], true);
+    run(
+        &app,
+        "sessions",
+        json!([{"action":"update","id":logged,"taskId":draft,"end":stamp(20)}]),
+    )
+    .await;
     let listed = run(&app, "goals", json!([{"action":"list","id":goal}])).await;
     assert_eq!(listed[0]["result"][0]["minutes"], 30.0);
     // Totals count finished sessions: the logged half hour and the brief start.
@@ -1114,6 +1168,26 @@ async fn projects_gather_tasks_notes_blocks_and_time() {
         .unwrap();
     assert!(context.contains("LocalAgent") && context.contains("3 open tasks"));
 
+    let rows = run(
+        &app,
+        "links",
+        json!([{"action":"create","url":"https://github.com/acme/localagent","projectId":project}]),
+    )
+    .await;
+    let link = rows[0]["result"]["id"].clone();
+    let png = ("image/png".to_string(), b"\x89PNG\r\n\x1a\n".to_vec());
+    projects::set_image(&app.db, project.as_str().unwrap(), Some(png)).unwrap();
+    let rows = run(&app, "projects", json!([{"action":"list","id":project}])).await;
+    let p = &rows[0]["result"][0];
+    assert_eq!((&p["picture"], &p["links"][0]["id"]), (&json!(true), &link));
+    let rows = run(
+        &app,
+        "projects",
+        json!([{"action":"picture","id":project,"url":null}]),
+    )
+    .await;
+    assert_eq!(rows[0]["result"]["picture"], false);
+
     // Deleting it keeps its tasks and notes and takes its blocks.
     run(
         &app,
@@ -1126,6 +1200,8 @@ async fn projects_gather_tasks_notes_blocks_and_time() {
     assert_eq!(rows[0]["result"][0].get("projectId"), None);
     let rows = run(&app, "notes", json!([{"action":"list","projectId":"none"}])).await;
     assert_eq!(rows[0]["result"].as_array().unwrap().len(), 2);
+    let rows = run(&app, "links", json!([{"action":"list","projectId":"none"}])).await;
+    assert_eq!(rows[0]["result"][0]["id"], link);
     let rows = run(
         &app,
         "calendar",

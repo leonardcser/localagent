@@ -1,6 +1,7 @@
 <script lang="ts">
-import { untrack } from "svelte";
+import { onMount, untrack } from "svelte";
 import { goto } from "$app/navigation";
+import type { Picture } from "#lib/api/projects.ts";
 import type { Project, ProjectPatch, ProjectStatus } from "#lib/api/types.ts";
 import {
   projectHref,
@@ -8,6 +9,7 @@ import {
   statusLabels,
 } from "#lib/domain/projects.ts";
 import LookPicker from "#lib/features/icons/LookPicker.svelte";
+import { links } from "#lib/stores/links.svelte.ts";
 import { projects } from "#lib/stores/projects.svelte.ts";
 import { tags } from "#lib/stores/tags.svelte.ts";
 import Button from "#lib/ui/Button.svelte";
@@ -16,7 +18,8 @@ import Field from "#lib/ui/Field.svelte";
 import Input from "#lib/ui/Input.svelte";
 import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
 import Select from "#lib/ui/Select.svelte";
-import Textarea from "#lib/ui/Textarea.svelte";
+import AboutField from "./AboutField.svelte";
+import PicturePicker from "./PicturePicker.svelte";
 
 let { project, open = $bindable() }: { project?: Project; open: boolean } =
   $props();
@@ -29,6 +32,12 @@ let icon = $state(initial?.icon ?? "work");
 let hue = $state(initial?.hue);
 let tagId = $state(initial?.tagId ?? "");
 let status = $state<ProjectStatus>(initial?.status ?? "active");
+/** A new picture, or null to remove it; undefined keeps it. */
+let picture = $state<Picture>();
+onMount(() => void links.load());
+let projectLinks = $derived(
+  initial ? links.list.filter((l) => l.projectId === initial.id) : [],
+);
 
 let areas = $derived(
   tags.all
@@ -49,8 +58,10 @@ function save(e?: Event) {
   e?.preventDefault();
   if (!patch.title) return;
   open = false;
-  if (initial) void projects.update(initial.id, patch);
-  else void goto(projectHref(projects.add(patch).id));
+  const id = initial?.id ?? projects.add(patch).id;
+  if (initial) void projects.update(id, patch);
+  if (picture !== undefined) void projects.setPicture(id, picture);
+  if (!initial) void goto(projectHref(id));
 }
 
 function remove() {
@@ -70,10 +81,11 @@ function onkeydown(e: KeyboardEvent) {
     <Field label="Project">
       <Input bind:value={title} placeholder="Garden" required maxlength={200} autofocus />
     </Field>
-    <LookPicker bind:icon bind:hue />
-    <Field label="About">
-      <Textarea bind:value={description} maxHeight={160} placeholder="What it is and why it matters" class="control-well min-h-ctl-md px-2.5 py-1.5" />
-    </Field>
+    <div class="flex flex-col gap-1">
+      <PicturePicker project={initial} links={projectLinks} bind:picture />
+      <LookPicker bind:icon bind:hue />
+    </div>
+    <AboutField bind:value={description} />
     {#if areas.length}
       <Field label="Area">
         <Select bind:value={tagId}>

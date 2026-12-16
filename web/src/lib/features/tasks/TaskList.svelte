@@ -43,12 +43,15 @@ import { loadView, saveView } from "./viewStore.ts";
 let {
   title,
   scope,
+  leading,
   intro,
   menu,
   children,
 }: {
   title: string;
   scope: TaskScope;
+  /** Before the title (a project's picture). */
+  leading?: Snippet;
   /** Above the add field (what the project is about). */
   intro?: Snippet;
   /** More toolbar actions, after the list's own. */
@@ -197,7 +200,7 @@ let empty = $derived(
 
 <svelte:window {onkeydown} />
 
-<Page {title} subtitle={tasks.loaded && count ? String(count) : undefined} width={view === "board" ? "full" : "column"} empty={tasks.loaded && !visible.length && !intro && !children} class="max-md:pb-24">
+<Page {title} {leading} subtitle={tasks.loaded && count ? String(count) : undefined} width={view === "board" ? "full" : "column"} empty={tasks.loaded && !visible.length && !intro && !children} class="max-md:pb-24">
   {#snippet actions()}
     <Toolbar label="List actions">
       {#if searching || search}

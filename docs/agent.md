@@ -17,27 +17,30 @@ a REPL with `localagent agent`.
   tasks. `due` is when you plan to do a task. `deadline` is when it must be
   done, or `eventId` ties it to the start of a calendar event such as an exam.
   Repeating tasks take an RFC 5545 rule and repeat from their schedule or from
-  completion. `focus` and `unfocus` make a task one of a day's focus tasks.
-  `goalId` links it to a goal and `projectId` to a project.
+  completion. `focus` and `unfocus` make a task one of a day's focus tasks,
+  and `focusTarget` sets how many of them win the day. `goalId` links it to a
+  goal and `projectId` to a project.
 - `calendar` reads the agenda with free gaps and overlaps. It manages events,
   time blocks for tasks, habits and projects, single occurrences of repeating events,
-  calendars, `.ics` feeds and imports. A task deadline does not reserve time.
+  calendars, `.ics` feeds, imports and CalDAV accounts. A task deadline does
+  not reserve time.
 - `habits` manages schedules, appearance, quantities, check-ins, days off,
-  archives and the daily target. Use `delta` to add to an amount or `amount` to
+  archives, the daily target and the evening nudge times. Use `delta` to add to an amount or `amount` to
   replace it. Avoid habits record slips with `done: false`.
 - `goals` lists, creates and updates goals, logs progress on number goals, and
   closes a period: `achieve`, `next` (on to the next period) or `drop`.
 - `projects` lists, creates, edits, pauses, finishes and deletes projects,
-  with their open tasks, notes and time spent. Active projects are in the
-  system prompt.
+  with their open tasks, notes, links and time spent. It can set a project's
+  picture to a link's site icon. Active projects are in the system prompt.
 - `notes` lists, writes, edits and deletes notes, on a project or on their
   own, and turns a note into a task.
 - `sessions` starts, stops, logs and lists work sessions, with time spent.
 - `tags` manages hierarchical tags. A top-level tag is an area with a color.
-- `links` manages bookmarks.
+- `links` manages bookmarks, on a project or on their own.
 - `statistics` compares periods with the preceding periods.
 
-Connecting a CalDAV account needs a password, so it happens in the app only.
+Connecting a CalDAV account needs a password, and uploading a project picture
+needs a file, so both happen in the app only.
 
 ## Batches
 

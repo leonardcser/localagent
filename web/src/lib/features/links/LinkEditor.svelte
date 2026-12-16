@@ -3,11 +3,13 @@ import type { Link } from "#lib/api/types.ts";
 import { extractUrl } from "#lib/domain/links.ts";
 import { parseTags } from "#lib/domain/tags.ts";
 import { links } from "#lib/stores/links.svelte.ts";
+import { projects } from "#lib/stores/projects.svelte.ts";
 import { tags as tagStore } from "#lib/stores/tags.svelte.ts";
 import Button from "#lib/ui/Button.svelte";
 import Dialog from "#lib/ui/Dialog.svelte";
 import Field from "#lib/ui/Field.svelte";
 import Input from "#lib/ui/Input.svelte";
+import Select from "#lib/ui/Select.svelte";
 import Textarea from "#lib/ui/Textarea.svelte";
 
 /** Edits one link; `link` is null while closed. */
@@ -18,9 +20,16 @@ let url = $state("");
 let title = $state("");
 let note = $state("");
 let tags = $state("");
+let projectId = $state("");
 let invalid = $state(false);
 
 let open = $derived(link !== null);
+/** Active projects, and the link's own even when it is not. */
+let choices = $derived(
+  projects.list.filter(
+    (p) => p.status === "active" || p.id === link?.projectId,
+  ),
+);
 
 // Load the fields each time a link is opened.
 $effect.pre(() => {
@@ -29,6 +38,7 @@ $effect.pre(() => {
   title = link.title ?? "";
   note = link.notes ?? "";
   tags = link.tagIds.map((id) => tagStore.path(id)).join(", ");
+  projectId = link.projectId ?? "";
   invalid = false;
 });
 
@@ -51,6 +61,7 @@ async function save(e?: Event) {
     title: title.trim() || null,
     notes: note.trim() || null,
     tagIds: tagStore.ensure(parseTags(tags)),
+    projectId: projectId || null,
   });
 }
 
@@ -97,6 +108,14 @@ function onkeydown(e: KeyboardEvent) {
     <Field label="Tags">
       <Input bind:value={tags} placeholder="Comma separated" autocomplete="off" />
     </Field>
+    {#if choices.length}
+      <Field label="Project">
+        <Select bind:value={projectId}>
+          <option value="">No project</option>
+          {#each choices as p (p.id)}<option value={p.id}>{p.title}</option>{/each}
+        </Select>
+      </Field>
+    {/if}
   </form>
   {#snippet footer()}
     <Button variant="danger" class="mr-auto" onclick={remove}>Delete</Button>

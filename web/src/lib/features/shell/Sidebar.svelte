@@ -10,7 +10,7 @@ import { areaHref, SEPARATOR, type TagNode } from "#lib/domain/tags.ts";
 import AreaMenu from "#lib/features/areas/AreaMenu.svelte";
 import { areaHue, markColor } from "#lib/features/areas/areaColor.ts";
 import { projectHref } from "#lib/domain/projects.ts";
-import { lookColor, lookIcon } from "#lib/features/icons/icons.ts";
+import ProjectMark from "#lib/features/projects/ProjectMark.svelte";
 import { chat } from "#lib/stores/chat.svelte.ts";
 import { projects } from "#lib/stores/projects.svelte.ts";
 import { tags } from "#lib/stores/tags.svelte.ts";
@@ -274,13 +274,13 @@ function rename(node: TagNode, name: string) {
           <h2 class="px-2 pb-1 text-sm font-medium text-fg-subtle">Projects</h2>
         {/if}
         {#each projects.active as p (p.id)}
+          {#snippet mark()}<ProjectMark project={p} />{/snippet}
           <SidebarItem
             href={projectHref(p.id)}
             label={p.title}
             count={tasks.counts.byProject[p.id]}
             active={pathname === projectHref(p.id)}
-            icon={lookIcon(p.icon)}
-            iconColor={lookColor(p)}
+            {mark}
             {compact}
           />
         {/each}

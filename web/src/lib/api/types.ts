@@ -300,6 +300,8 @@ export interface DayOff {
 /** A saved link of the link library. */
 export interface Link {
   id: string;
+  /** The project it is for (its repository, its website). */
+  projectId?: string;
   url: string;
   title?: string;
   notes?: string;
@@ -308,7 +310,10 @@ export interface Link {
   updatedAt: number;
 }
 
-export type LinkPatch = Patch<Link, "url" | "title" | "notes" | "tagIds">;
+export type LinkPatch = Patch<
+  Link,
+  "projectId" | "url" | "title" | "notes" | "tagIds"
+>;
 
 export type ImageJobType = "generate" | "edit" | "upscale";
 
@@ -485,9 +490,11 @@ export type ProjectStatus = "active" | "paused" | "done";
 export interface Project {
   id: string;
   title: string;
-  /** What it is and why, in a few lines. */
+  /** What it is and why, in Markdown. */
   description?: string;
   icon: string;
+  /** Its picture's version; it shows instead of the icon. */
+  image?: number;
   /** Its color; without one it takes its icon's. */
   hue?: number;
   /** The area it belongs to. */

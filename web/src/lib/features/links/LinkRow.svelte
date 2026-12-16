@@ -14,8 +14,12 @@ import ListRow from "#lib/ui/ListRow.svelte";
 import Menu from "#lib/ui/Menu.svelte";
 import MenuItem from "#lib/ui/MenuItem.svelte";
 import MenuSeparator from "#lib/ui/MenuSeparator.svelte";
+import { projectHref } from "#lib/domain/projects.ts";
+import ProjectMark from "#lib/features/projects/ProjectMark.svelte";
+import { projects } from "#lib/stores/projects.svelte.ts";
 import { tags } from "#lib/stores/tags.svelte.ts";
 import Tag from "#lib/ui/Tag.svelte";
+import SiteIcon from "./SiteIcon.svelte";
 import { toasts } from "#lib/ui/toast.svelte.ts";
 
 let {
@@ -39,6 +43,9 @@ let {
 } = $props();
 
 let host = $derived(hostname(link.url));
+let project = $derived(
+  link.projectId ? projects.byId.get(link.projectId) : undefined,
+);
 let saved = $derived(dueLabel(localDay(new Date(link.createdAt)), today));
 let menuOpen = $state(false);
 
@@ -62,16 +69,15 @@ async function copy() {
 
 <ContextMenu menu={items}>
   <ListRow href={link.url} external {selected} onclick={onselect}>
-    {#snippet leading()}
-      <span
-        aria-hidden="true"
-        class="flex size-5 items-center justify-center rounded-xs bg-fill text-xs font-semibold text-fg-muted uppercase touch:size-6"
-        >{host.charAt(0)}</span
-      >
-    {/snippet}
+    {#snippet leading()}<SiteIcon url={link.url} />{/snippet}
     {linkTitle(link)}
     {#snippet meta()}
       <span class="shrink-0">{host}</span>
+      {#if project}
+        <a href={projectHref(project.id)} class="inline-flex min-w-0 shrink-0 items-center gap-1 hover:text-fg">
+          <ProjectMark {project} class="size-3.5" /><span class="truncate">{project.title}</span>
+        </a>
+      {/if}
       {#if link.notes}<span class="min-w-0 truncate max-md:hidden">{link.notes}</span>{/if}
       {#each link.tagIds as id (id)}<Tag tag={tags.path(id)} />{/each}
     {/snippet}

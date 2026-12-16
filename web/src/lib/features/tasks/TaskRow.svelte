@@ -1,4 +1,5 @@
 <script lang="ts">
+import ProjectMark from "#lib/features/projects/ProjectMark.svelte";
 import AlignLeft from "@lucide/svelte/icons/align-left";
 import Bell from "@lucide/svelte/icons/bell";
 import ChevronDown from "@lucide/svelte/icons/chevron-down";
@@ -16,7 +17,6 @@ import {
   SLIP_LIMIT,
   slips,
 } from "#lib/domain/priority.ts";
-import { lookColor, lookIcon } from "#lib/features/icons/icons.ts";
 import { projects } from "#lib/stores/projects.svelte.ts";
 import { sessions } from "#lib/stores/sessions.svelte.ts";
 import { tags as tagStore } from "#lib/stores/tags.svelte.ts";
@@ -121,9 +121,8 @@ let hasMeta = $derived(
     </span>
   {/if}
   {#if project}
-    {@const Icon = lookIcon(project.icon)}
     <span class="inline-flex min-w-0 items-center gap-1 truncate">
-      <Icon class="size-3.5 shrink-0" color={lookColor(project)} strokeWidth={1.75} />{project.title}
+      <ProjectMark {project} class="size-3.5" />{project.title}
     </span>
   {/if}
   {#if slipped && !done}

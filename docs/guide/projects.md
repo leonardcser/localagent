@@ -3,10 +3,22 @@
 ## Projects
 
 **Projects** (`g p`) hold ongoing work without a deadline, such as an app or a
-garden. Each has a title, an icon and color, an optional area and a short
+garden. Each has a title, an icon and color, an optional area and a
 description. A project is **Active**, **Paused** or **Done**. Active projects
 show in the sidebar with their open task count, and the agent sees them in
 every chat.
+
+The description is Markdown. In the editor, **Write** and **Preview** switch
+between the text and how it reads. The picture next to the title can be an
+uploaded image or the icon of one of the project's links. A GitHub link gives
+the owner's avatar.
+
+Links sit under the description, such as the repository, the website or docs.
+Add one with **+ Link**, or reuse a saved link by pasting its URL. Right-click
+or long-press a link to edit it, use its icon as the picture, or remove it from
+the project. A link can also be put in a project from the **Links** page,
+where each link shows its site's icon, or its first letter when the site has
+none.
 
 A project's page lists its open tasks, with the same views, filters and quick
 add as any task list, and its notes below. From the `⋯` menu you can start or
@@ -14,8 +26,9 @@ log a work session, add a time block, edit, pause, finish or delete it.
 
 Put a task in a project from its menu or detail. Subtasks follow their parent.
 Calendar blocks and work sessions can be for a project too, and its page
-shows the time spent, including time on its tasks. Pausing or finishing a project stops its running
-session. Deleting one keeps its tasks and notes, and removes its blocks.
+shows the time spent, including time on its tasks. Pausing or finishing a
+project stops its running session. Deleting one keeps its tasks, notes and
+links, and removes its blocks.
 
 ## Notes
 

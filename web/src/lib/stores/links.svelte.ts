@@ -3,6 +3,7 @@ import { ApiError, reportError } from "#lib/api/client.ts";
 import { linkApi, listLinks } from "#lib/api/links.ts";
 import type { Link, LinkPatch } from "#lib/api/types.ts";
 import { Creates, newId } from "./creates.ts";
+import { projects } from "./projects.svelte.ts";
 import { tags } from "./tags.svelte.ts";
 import { undoable } from "./undo.ts";
 
@@ -65,7 +66,11 @@ class Links {
         this.all = this.all.filter((l) => l.id !== draft.id);
         return false;
       };
-      if (!(await tags.creates.allReady(link.tagIds ?? []))) return drop();
+      if (
+        !(await tags.creates.allReady(link.tagIds ?? [])) ||
+        (link.projectId && !(await projects.creates.ready(link.projectId)))
+      )
+        return drop();
       try {
         const created = await linkApi.create({ ...link, id: draft.id });
         if (this.all.some((l) => l.id === created.id)) this.upsert(created);
@@ -85,7 +90,8 @@ class Links {
     this.upsert({ ...before, ...withoutNulls<Link>(patch) });
     if (
       !(await this.creates.ready(id)) ||
-      !(await tags.creates.allReady(patch.tagIds ?? []))
+      !(await tags.creates.allReady(patch.tagIds ?? [])) ||
+      (patch.projectId && !(await projects.creates.ready(patch.projectId)))
     )
       return null;
     try {

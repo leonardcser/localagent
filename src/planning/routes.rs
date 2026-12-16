@@ -15,8 +15,9 @@ use crate::{
 };
 use axum::{
     Json, Router,
-    extract::{FromRequestParts, Path, Query, State},
+    extract::{FromRequestParts, Multipart, Path, Query, State},
     http::request::Parts,
+    response::{IntoResponse, Response},
     routing::{get, post, put},
 };
 
@@ -107,6 +108,14 @@ pub fn routes() -> Router<Shared> {
                 .put(update::<Project>)
                 .delete(remove::<Project>),
         )
+        .route(
+            "/projects/{id}/image",
+            get(project_image)
+                .put(upload_project_image)
+                .delete(remove_project_image),
+        )
+        .route("/projects/{id}/image/site", post(project_site_image))
+        .route("/site-icon", get(site_icon))
         .route("/notes", get(note_list).post(create::<Note>))
         .route("/notes/{id}", put(update::<Note>).delete(remove::<Note>))
         .route("/notes/{id}/task", post(note_to_task))
@@ -362,6 +371,69 @@ async fn note_to_task(
     })?))
 }
 
+/// A picture, cached for `max_age` seconds.
+fn picture((kind, data): favicons::Image, max_age: u32) -> Response {
+    (
+        [
+            ("content-type", kind),
+            ("x-content-type-options", "nosniff".into()),
+            ("cache-control", format!("private, max-age={max_age}")),
+        ],
+        data,
+    )
+        .into_response()
+}
+/// The address carries the picture's version, so it never goes stale.
+async fn project_image(State(a): State<Shared>, Path(id): Path<String>) -> Api<Response> {
+    let image = a.db.transaction(|db, _| projects::image(db, &id))?;
+    Ok(picture(image.context("not found")?, 31_536_000))
+}
+async fn upload_project_image(
+    State(a): State<Shared>,
+    Path(id): Path<String>,
+    mut form: Multipart,
+) -> Api<Json<Project>> {
+    let data = form
+        .next_field()
+        .await?
+        .context("file required")?
+        .bytes()
+        .await?
+        .to_vec();
+    let kind = favicons::sniff(&data).context("use a PNG, JPEG, GIF, WebP or ICO picture")?;
+    Ok(Json(projects::set_image(
+        &a.db,
+        &id,
+        Some((kind.into(), data)),
+    )?))
+}
+async fn remove_project_image(
+    State(a): State<Shared>,
+    Path(id): Path<String>,
+) -> Api<Json<Project>> {
+    Ok(Json(projects::set_image(&a.db, &id, None)?))
+}
+#[derive(Deserialize)]
+struct SiteQuery {
+    url: String,
+}
+/// Shows the icon of the site at `url` instead of the project's icon.
+async fn project_site_image(
+    State(a): State<Shared>,
+    Path(id): Path<String>,
+    Json(q): Json<SiteQuery>,
+) -> Api<Json<Project>> {
+    let image = favicons::icon(&a.db, &a.http, &q.url)
+        .await?
+        .context("that site has no icon")?;
+    Ok(Json(projects::set_image(&a.db, &id, Some(image))?))
+}
+/// A website's icon, for showing next to links to it.
+async fn site_icon(State(a): State<Shared>, Query(q): Query<SiteQuery>) -> Api<Response> {
+    let image = favicons::icon(&a.db, &a.http, &q.url).await?;
+    Ok(picture(image.context("not found")?, 604_800))
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct LinkQuery {
@@ -369,6 +441,6 @@ struct LinkQuery {
 }
 async fn link_list(State(a): State<Shared>, Query(q): Query<LinkQuery>) -> Api {
     let list =
-        a.db.transaction(|db, _| links::list(db, q.tag_id.as_deref()))?;
+        a.db.transaction(|db, _| links::list(db, q.tag_id.as_deref(), None))?;
     Ok(Json(json!({"links":list})))
 }

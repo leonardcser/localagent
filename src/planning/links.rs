@@ -1,4 +1,4 @@
-//! The link library: bookmarks with notes and tags.
+//! The link library: bookmarks with notes and tags, some for a project.
 
 use super::*;
 
@@ -6,6 +6,8 @@ use super::*;
 #[serde(rename_all = "camelCase")]
 pub struct Link {
     pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
     pub url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
@@ -20,6 +22,7 @@ pub struct Link {
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct LinkPatch {
     pub id: Option<String>,
+    pub project_id: Field<Option<String>>,
     pub url: Field<String>,
     pub title: Field<Option<String>>,
     pub notes: Field<Option<String>>,
@@ -36,6 +39,7 @@ impl Resource for Link {
     fn read(r: &Row<'_>) -> Result<Self> {
         Ok(Self {
             id: r.get("id")?,
+            project_id: r.get("project_id")?,
             url: r.get("url")?,
             title: r.get("title")?,
             notes: r.get("notes")?,
@@ -54,11 +58,13 @@ impl Resource for Link {
             "invalid URL"
         );
         db.execute(
-            "INSERT INTO links VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-                url=excluded.url, title=excluded.title, notes=excluded.notes,
-                updated_at=excluded.updated_at",
+            "INSERT INTO links(id,project_id,url,title,notes,created_at,updated_at)
+             VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+                project_id=excluded.project_id, url=excluded.url, title=excluded.title,
+                notes=excluded.notes, updated_at=excluded.updated_at",
             params![
                 self.id,
+                self.project_id,
                 self.url,
                 self.title,
                 self.notes,
@@ -87,6 +93,7 @@ impl Resource for Link {
         if let Field::Set(url) = p.url {
             l.url = url.trim().to_owned();
         }
+        p.project_id.apply(&mut l.project_id);
         p.title.text(&mut l.title);
         p.notes.text(&mut l.notes);
         p.tag_ids.apply(&mut l.tag_ids);
@@ -95,14 +102,16 @@ impl Resource for Link {
     }
 }
 
-/// Links, newest first; with a tag, those under it.
-pub fn list(db: &Connection, tag: Option<&str>) -> Result<Vec<Link>> {
+/// Links, newest first; with a tag, those under it; with a project, its
+/// links ("none": those without one).
+pub fn list(db: &Connection, tag: Option<&str>, project: Option<&str>) -> Result<Vec<Link>> {
     select(
         db,
-        "WHERE ?1 IS NULL OR id IN (
+        "WHERE (?1 IS NULL OR id IN (
             WITH RECURSIVE sub(id) AS (SELECT ?1 UNION SELECT tags.id FROM tags JOIN sub ON tags.parent_id=sub.id)
-            SELECT link_id FROM link_tags WHERE tag_id IN sub)
+            SELECT link_id FROM link_tags WHERE tag_id IN sub))
+           AND (?2 IS NULL OR ifnull(project_id,'none')=?2)
          ORDER BY created_at DESC,rowid DESC",
-        [tag],
+        params![tag, project],
     )
 }

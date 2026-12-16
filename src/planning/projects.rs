@@ -1,7 +1,9 @@
 //! Projects: ongoing work without a deadline, such as an app or a garden.
-//! Tasks, notes, time blocks and sessions belong to one, a subtask through
-//! its parent.
+//! Tasks, notes, links, time blocks and sessions belong to one, a subtask
+//! through its parent. A project may show a picture instead of its icon.
 
+use super::favicons::{self, Image};
+use super::links::Link;
 use super::notes::Note;
 use super::*;
 
@@ -29,10 +31,13 @@ impl Status {
 pub struct Project {
     pub id: String,
     pub title: String,
-    /// What it is and why, in a few lines.
+    /// What it is and why, in Markdown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     pub icon: String,
+    /// When its picture was last set, which also names that version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image: Option<i64>,
     /// Its color; without one it takes its icon's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hue: Option<u16>,
@@ -77,7 +82,18 @@ impl Resource for Project {
             created_at: r.get("created_at")?,
             updated_at: r.get("updated_at")?,
             closed_at: r.get("closed_at")?,
+            image: None,
         })
+    }
+    fn hydrate(&mut self, db: &Connection) -> Result<()> {
+        self.image = db
+            .query_row(
+                "SELECT updated_at FROM project_images WHERE project_id=?",
+                [&self.id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(())
     }
     fn save(&self, db: &Connection) -> Result<()> {
         ensure!(!self.title.trim().is_empty(), "title required");
@@ -144,9 +160,15 @@ impl Resource for Project {
         project.updated_at = ms;
         Ok(project)
     }
-    /// Its tasks and notes stay without it, as does time spent on it; its
-    /// time blocks go with it.
+    /// Its tasks, notes and links stay without it, as does time spent on it;
+    /// its time blocks and picture go with it.
     fn deleting(&self, db: &Connection, events: &mut Vec<V>) -> Result<()> {
+        for mut l in select::<Link>(db, "WHERE project_id=?", [&self.id])? {
+            l.project_id = None;
+            l.updated_at = now();
+            l.save(db)?;
+            l.emit(events, "updated");
+        }
         for mut t in select::<Task>(db, "WHERE project_id=?", [&self.id])? {
             t.project_id = None;
             t.updated_at = now();
@@ -162,6 +184,47 @@ impl Resource for Project {
         sessions::owner_deleted(db, events, Owner::Project, &self.id)?;
         entries::owner_deleted(db, events, Owner::Project, &self.id)
     }
+}
+
+/// Sets (or with None removes) a project's picture: a PNG, JPEG, GIF, WebP
+/// or ICO image of at most 512 KB.
+pub fn set_image(s: &Store, id: &str, image: Option<Image>) -> Result<Project> {
+    if let Some((kind, data)) = &image {
+        ensure!(
+            data.len() <= favicons::MAX_BYTES,
+            "the picture is over 512 KB"
+        );
+        ensure!(
+            favicons::sniff(data) == Some(kind.as_str()),
+            "use a PNG, JPEG, GIF, WebP or ICO picture"
+        );
+    }
+    s.transaction(|db, events| {
+        let mut p = find::<Project>(db, id)?;
+        match &image {
+            Some((kind, data)) => db.execute(
+                "INSERT OR REPLACE INTO project_images(project_id,type,data,updated_at) VALUES(?,?,?,?)",
+                params![id, kind, data, now()],
+            )?,
+            None => db.execute("DELETE FROM project_images WHERE project_id=?", [id])?,
+        };
+        p.updated_at = now();
+        p.save(db)?;
+        p.hydrate(db)?;
+        p.emit(events, "updated");
+        Ok(p)
+    })
+}
+
+/// A project's picture.
+pub fn image(db: &Connection, id: &str) -> Result<Option<Image>> {
+    Ok(db
+        .query_row(
+            "SELECT type,data FROM project_images WHERE project_id=?",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
 }
 
 /// Projects by title.

@@ -1,4 +1,5 @@
 <script lang="ts">
+import ProjectMark from "#lib/features/projects/ProjectMark.svelte";
 import Ellipsis from "@lucide/svelte/icons/ellipsis";
 import FolderKanban from "@lucide/svelte/icons/folder-kanban";
 import Pencil from "@lucide/svelte/icons/pencil";
@@ -10,7 +11,6 @@ import { tick } from "svelte";
 import type { Note } from "#lib/api/types.ts";
 import { dueLabel, localDay } from "#lib/domain/dates.ts";
 import { projectHref } from "#lib/domain/projects.ts";
-import { lookColor, lookIcon } from "#lib/features/icons/icons.ts";
 import { clock } from "#lib/stores/clock.svelte.ts";
 import { notes } from "#lib/stores/notes.svelte.ts";
 import { projects } from "#lib/stores/projects.svelte.ts";
@@ -103,9 +103,8 @@ async function makeTask() {
       {/if}
       <p class="flex min-w-0 items-center gap-2 text-sm text-fg-subtle">
         {#if project && !hideProject}
-          {@const Icon = lookIcon(project.icon)}
           <a href={projectHref(project.id)} class="inline-flex min-w-0 items-center gap-1 hover:text-fg">
-            <Icon class="size-3.5 shrink-0" color={lookColor(project)} strokeWidth={1.75} /><span class="truncate">{project.title}</span>
+            <ProjectMark {project} class="size-3.5" /><span class="truncate">{project.title}</span>
           </a>
         {/if}
         <span class="shrink-0 tabular-nums">{written}</span>

@@ -4,6 +4,7 @@
 mod calendars;
 mod entries;
 mod evening;
+mod favicons;
 mod goals;
 mod habits;
 mod links;
@@ -388,6 +389,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/2.sql"),
     include_str!("migrations/3.sql"),
     include_str!("migrations/4.sql"),
+    include_str!("migrations/5.sql"),
 ];
 
 /// Creates the planning schema in a new database, or upgrades an existing one;

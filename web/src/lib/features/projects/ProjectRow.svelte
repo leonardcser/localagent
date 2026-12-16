@@ -2,13 +2,13 @@
 import type { Project } from "#lib/api/types.ts";
 import { roughDuration } from "#lib/domain/dates.ts";
 import { projectHref } from "#lib/domain/projects.ts";
-import IconBadge from "#lib/features/icons/IconBadge.svelte";
 import { notes } from "#lib/stores/notes.svelte.ts";
 import { sessions } from "#lib/stores/sessions.svelte.ts";
 import { tags } from "#lib/stores/tags.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import { cn } from "#lib/ui/cn.ts";
 import RowMenu from "#lib/ui/RowMenu.svelte";
+import ProjectMark from "./ProjectMark.svelte";
 import { projectActions } from "./actions.ts";
 
 let { project }: { project: Project } = $props();
@@ -32,12 +32,12 @@ let meta = $derived(
 );
 </script>
 
-{#snippet leading()}<IconBadge look={project} />{/snippet}
+{#snippet leading()}<ProjectMark {project} badge />{/snippet}
 
 <div class={cn("group/row grid rounded-lg pl-2 transition-colors duration-100 hover:bg-hover [@media(min-width:900px)_and_(pointer:fine)]:pr-3", project.status === "done" && "opacity-60")}>
   <RowMenu name={project.title} {leading} actions={projectActions(project)}>
     <a href={projectHref(project.id)} class="flex min-h-15 min-w-0 items-center gap-3 py-2" aria-describedby="meta-{uid}">
-      <IconBadge look={project} />
+      <ProjectMark {project} badge />
       <span class="min-w-0 flex-1">
         <span class="block font-medium [overflow-wrap:anywhere]">{project.title}</span>
         <span id="meta-{uid}" class="mt-0.5 block text-sm text-fg-muted tabular-nums">

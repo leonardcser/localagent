@@ -4,9 +4,11 @@ import { onMount } from "svelte";
 import type { Project } from "#lib/api/types.ts";
 import { roughDuration } from "#lib/domain/dates.ts";
 import { statusLabels } from "#lib/domain/projects.ts";
+import Prose from "#lib/features/agent/Prose.svelte";
 import NoteComposer from "#lib/features/notes/NoteComposer.svelte";
 import NoteList from "#lib/features/notes/NoteList.svelte";
 import TaskList from "#lib/features/tasks/TaskList.svelte";
+import { links } from "#lib/stores/links.svelte.ts";
 import { notes } from "#lib/stores/notes.svelte.ts";
 import { sessions } from "#lib/stores/sessions.svelte.ts";
 import { tags } from "#lib/stores/tags.svelte.ts";
@@ -16,6 +18,8 @@ import Menu from "#lib/ui/Menu.svelte";
 import MenuItem from "#lib/ui/MenuItem.svelte";
 import Tag from "#lib/ui/Tag.svelte";
 import { projectActions } from "./actions.ts";
+import ProjectLinks from "./ProjectLinks.svelte";
+import ProjectMark from "./ProjectMark.svelte";
 
 let { project }: { project: Project } = $props();
 
@@ -26,14 +30,16 @@ let details = $derived(
   running || project.status !== "active" || !!project.tagId || spent >= 60_000,
 );
 
-onMount(() => void notes.load());
+onMount(() => {
+  void notes.load();
+  void links.load();
+});
 </script>
 
 {#snippet intro()}
-  <div class="flex flex-col gap-1.5 px-gutter pb-1">
-    {#if project.description}
-      <p class="whitespace-pre-wrap text-fg-muted [overflow-wrap:anywhere]">{project.description}</p>
-    {/if}
+  <div class="flex flex-col gap-3 px-gutter pb-1">
+    {#if project.description}<Prose source={project.description} class="text-fg-muted" />{/if}
+    <ProjectLinks {project} />
     {#if details}
     <p class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-subtle tabular-nums">
       {#if running}<span class="font-medium text-focus">Working</span>{/if}
@@ -44,6 +50,8 @@ onMount(() => void notes.load());
     {/if}
   </div>
 {/snippet}
+
+{#snippet leading()}<ProjectMark {project} class="size-5" />{/snippet}
 
 {#snippet menu()}
   <Menu>
@@ -56,7 +64,7 @@ onMount(() => void notes.load());
   </Menu>
 {/snippet}
 
-<TaskList title={project.title} scope={{ project: project.id }} intro={project.description || details ? intro : undefined} {menu}>
+<TaskList title={project.title} scope={{ project: project.id }} {leading} {intro} {menu}>
   <ListSection title="Notes" count={list.length || undefined} class="mt-6">
     <NoteComposer projectId={project.id} placeholder="Write down a thought on {project.title}" />
     {#if list.length}<NoteList {list} label="Notes on {project.title}" hideProject />{/if}

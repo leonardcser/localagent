@@ -1,4 +1,5 @@
 <script lang="ts">
+import ProjectMark from "#lib/features/projects/ProjectMark.svelte";
 import Ban from "@lucide/svelte/icons/ban";
 import Bell from "@lucide/svelte/icons/bell";
 import CalendarIcon from "@lucide/svelte/icons/calendar";
@@ -54,7 +55,7 @@ import {
 import { goalOf } from "#lib/domain/goals.ts";
 import { addBlockFor } from "#lib/features/calendar/calendar.svelte.ts";
 import { projectOf } from "#lib/domain/projects.ts";
-import { lookColor, lookIcon } from "#lib/features/icons/icons.ts";
+import { lookIcon } from "#lib/features/icons/icons.ts";
 import { projects } from "#lib/stores/projects.svelte.ts";
 import { sessionUi } from "#lib/features/sessions/sessionUi.svelte.ts";
 import { clock } from "#lib/stores/clock.svelte.ts";
@@ -375,8 +376,7 @@ const estimates = [15, 30, 45, 60, 90, 120, 180, 240];
 {/snippet}
 {#snippet projectLabel()}
   {#if project}
-    {@const Icon = lookIcon(project.icon)}
-    <Icon class="size-icon shrink-0" color={lookColor(project)} strokeWidth={1.75} />
+    <ProjectMark {project} />
     <span class="truncate">{project.title}{task.projectId ? "" : " (from parent)"}</span>
   {/if}
 {/snippet}

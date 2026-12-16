@@ -29,6 +29,14 @@ CREATE TABLE projects (
     closed_at INTEGER,
     CHECK((status='done')=(closed_at IS NOT NULL))
 ) STRICT;
+-- A project's own picture (an upload or a site's icon), shown instead of its
+-- icon.
+CREATE TABLE project_images (
+    project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    type TEXT NOT NULL,
+    data BLOB NOT NULL,
+    updated_at INTEGER NOT NULL
+) STRICT;
 
 -- Thoughts and ideas, in a project or on their own, kept until they become a
 -- task or are deleted.
@@ -292,6 +300,7 @@ CREATE INDEX day_off_habit ON days_off(habit_id,start_on);
 
 CREATE TABLE links (
     id TEXT PRIMARY KEY,
+    project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
     url TEXT NOT NULL,
     title TEXT,
     notes TEXT,
@@ -304,6 +313,17 @@ CREATE TABLE link_tags (
     PRIMARY KEY(link_id,tag_id)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX link_tag ON link_tags(tag_id);
+CREATE INDEX link_project ON links(project_id) WHERE project_id IS NOT NULL;
+
+-- Websites' icons by site (an origin, or a GitHub owner), fetched once; a row
+-- without data remembers a site that has none.
+CREATE TABLE site_icons (
+    site TEXT PRIMARY KEY,
+    type TEXT,
+    data BLOB,
+    fetched_at INTEGER NOT NULL,
+    CHECK((type IS NULL)=(data IS NULL))
+) STRICT;
 
 -- Time actually spent, on a task, habit, goal or project or on something
 -- unplanned (title), optionally in the block it was planned in. end_at is NULL

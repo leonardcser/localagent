@@ -1,5 +1,10 @@
 import { ApiError, reportError } from "#lib/api/client.ts";
-import { listProjects, projectApi } from "#lib/api/projects.ts";
+import {
+  listProjects,
+  type Picture,
+  projectApi,
+  setPicture,
+} from "#lib/api/projects.ts";
 import { withoutNulls } from "#lib/api/resource.ts";
 import type { Project, ProjectPatch } from "#lib/api/types.ts";
 import { byTitle } from "#lib/domain/projects.ts";
@@ -97,6 +102,21 @@ class Projects {
         this.update(id, patch),
       );
       return null;
+    }
+  }
+
+  /** Shows a picture or a site's icon instead of the icon; null shows the
+   * icon again. */
+  async setPicture(id: string, picture: Picture): Promise<void> {
+    if (!(await this.creates.ready(id))) return;
+    try {
+      this.upsert(await setPicture(id, picture));
+    } catch (err) {
+      reportError(
+        err,
+        picture ? "Couldn't set the picture" : "Couldn't remove the picture",
+        () => this.setPicture(id, picture),
+      );
     }
   }
 
