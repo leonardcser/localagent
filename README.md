@@ -2,7 +2,7 @@
 
 A personal AI agent with a web app for chat, tasks, habits, goals, a calendar,
 links and images. One Rust process serves the SvelteKit app and runs agents
-using the [Smelt SDK](https://github.com/leonardcser/smelt). No external Smelt
+using the [smelt SDK](https://github.com/leonardcser/smelt). No external smelt
 process is required.
 
 ![The calendar week view](docs/screenshot.png)

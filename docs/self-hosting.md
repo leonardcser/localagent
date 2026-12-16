@@ -5,8 +5,8 @@
 Install stable Rust, Bun, a C/C++ compiler, CMake, pkg-config and the OpenSSL
 and libcurl development headers.
 
-If the pinned Smelt revision (`ae9ab7d27`) is not yet on GitHub, prefetch it
-from a sibling Smelt checkout that contains that commit:
+If the pinned smelt revision (`ae9ab7d27`) is not yet on GitHub, prefetch it
+from a sibling smelt checkout that contains that commit:
 
 ```bash
 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.file://$(realpath ../smelt).insteadOf" \
