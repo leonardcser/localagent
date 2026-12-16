@@ -24,7 +24,8 @@ let blocks = $derived(
 let worked = $derived(
   sessions.list.filter((s) => (s.endAt ?? now) > from && s.startAt < to),
 );
-// The hours shown: the waking day, stretched to whatever is on it.
+// The hours shown: the waking day, stretched to whatever is on it and, on
+// the day itself, to now, past midnight until the day ends.
 let span = $derived.by(() => {
   const hour = 3_600_000;
   let start = atMinutes(day, 7 * 60);
@@ -32,6 +33,7 @@ let span = $derived.by(() => {
   for (const x of [
     ...blocks.map((o) => [o.start, o.end]),
     ...worked.map((s) => [s.startAt, s.endAt ?? now]),
+    ...(day === clock.today ? [[now, now]] : []),
   ]) {
     start = Math.min(start, Math.floor(Math.max(from, x[0]) / hour) * hour);
     end = Math.max(end, Math.ceil(Math.min(to, x[1]) / hour) * hour);
