@@ -12,6 +12,7 @@ import Hourglass from "@lucide/svelte/icons/hourglass";
 import ListTree from "@lucide/svelte/icons/list-tree";
 import PanelRight from "@lucide/svelte/icons/panel-right";
 import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
+import Search from "@lucide/svelte/icons/search";
 import PencilLine from "@lucide/svelte/icons/pencil-line";
 import Play from "@lucide/svelte/icons/play";
 import Square from "@lucide/svelte/icons/square";
@@ -24,7 +25,7 @@ import type { Task, TaskStatus } from "#lib/api/types.ts";
 import { dateShortcuts, dueDay } from "#lib/domain/dates.ts";
 import { deadlineOf, dueOf } from "#lib/domain/taskDates.ts";
 import { SEPARATOR } from "#lib/domain/tags.ts";
-import { isOpen } from "#lib/domain/taskQuery.ts";
+import { isOpen, searchTasks } from "#lib/domain/taskQuery.ts";
 import { sessionUi } from "#lib/features/sessions/sessionUi.svelte.ts";
 import { clock } from "#lib/stores/clock.svelte.ts";
 import { goals } from "#lib/stores/goals.svelte.ts";
@@ -32,6 +33,7 @@ import { sessions } from "#lib/stores/sessions.svelte.ts";
 import { tags } from "#lib/stores/tags.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import Calendar from "#lib/ui/Calendar.svelte";
+import Input from "#lib/ui/Input.svelte";
 import MenuCheckItem from "#lib/ui/MenuCheckItem.svelte";
 import MenuItem from "#lib/ui/MenuItem.svelte";
 import MenuSeparator from "#lib/ui/MenuSeparator.svelte";
@@ -101,6 +103,14 @@ let parents = $derived(
         .filter((t) => isOpen(t) && !t.parentId && !ids.includes(t.id))
         .sort((a, b) => b.updatedAt - a.updatedAt),
 );
+let parentQuery = $state("");
+let parentRef = $state<HTMLInputElement>();
+let parentMatches = $derived(
+  parentQuery.trim()
+    ? searchTasks(parents, parentQuery, 50, (id) => tags.path(id))
+    : parents,
+);
+$effect(() => parentRef?.focus());
 let parent = $derived(
   task.parentId ? tasks.byId.get(task.parentId) : undefined,
 );
@@ -108,6 +118,16 @@ let parent = $derived(
 function moveInto(id: string) {
   void tasks.update(ids, { parentId: id });
   taskUi.setExpanded(id, true);
+}
+
+/** Typing stays in the search; Enter picks the first match. */
+function searchKeys(e: KeyboardEvent) {
+  if (e.key === "Enter" && parentMatches[0]) {
+    e.preventDefault();
+    moveInto(parentMatches[0].id);
+    close();
+  } else if (!["ArrowDown", "ArrowUp", "Escape", "Tab"].includes(e.key))
+    e.stopPropagation();
 }
 
 let tagCount = (id: string) => list.filter((t) => t.tagIds.includes(id)).length;
@@ -183,8 +203,15 @@ let tagCount = (id: string) => list.filter((t) => t.tagIds.includes(id)).length;
 </MenuSub>
 {#if parents.length || parent}
   <MenuSub icon={ListTree} label="Subtask of" hint={many ? undefined : parent?.title} class="max-h-80 overflow-y-auto">
-    {#each parents as p (p.id)}
+    {#if parents.length > 8}
+      <div class="sticky -top-1 z-10 -mx-1 -mt-1 bg-raised p-1">
+        <Input bind:value={parentQuery} bind:ref={parentRef} size="sm" icon={Search} placeholder="Find a task" aria-label="Find a parent task" autocomplete="off" onkeydown={searchKeys} />
+      </div>
+    {/if}
+    {#each parentMatches as p (p.id)}
       <MenuCheckItem label={p.title} checked={list.every((t) => t.parentId === p.id)} onSelect={() => moveInto(p.id)} />
+    {:else}
+      {#if parents.length}<p class="px-2 py-1.5 text-sm text-fg-subtle">No task matches</p>{/if}
     {/each}
     {#if list.some((t) => t.parentId)}
       {#if parents.length}<MenuSeparator />{/if}
