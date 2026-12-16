@@ -216,3 +216,46 @@ export function traceSummary(trace: ActivityEvent[]): string {
   if (failed) parts.push("with errors");
   return parts.join(" · ");
 }
+
+/**
+ * Tool input or output for reading: JSON laid out with nesting, but anything
+ * that fits on one line stays on one. Other text is shown as is.
+ */
+export function traceText(v: unknown): string {
+  if (typeof v === "string") {
+    try {
+      return layout(JSON.parse(v), "");
+    } catch {
+      return v;
+    }
+  }
+  return layout(v, "");
+}
+
+const WIDTH = 72;
+
+/** JSON on one line, spaced like prose. */
+function inline(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(inline).join(", ")}]`;
+  if (typeof v === "object" && v !== null)
+    return `{${Object.entries(v)
+      .map(([k, x]) => `${JSON.stringify(k)}: ${inline(x)}`)
+      .join(", ")}}`;
+  return JSON.stringify(v) ?? "null";
+}
+
+function layout(v: unknown, indent: string, prefix = 0): string {
+  const flat = inline(v);
+  if (typeof v !== "object" || v === null) return flat;
+  if (indent.length + prefix + flat.length <= WIDTH) return flat;
+  const inner = `${indent}  `;
+  const rows = Array.isArray(v)
+    ? v.map((x) => inner + layout(x, inner))
+    : Object.entries(v).map(([k, x]) => {
+        const key = `${JSON.stringify(k)}: `;
+        return inner + key + layout(x, inner, key.length);
+      });
+  if (!rows.length) return flat;
+  const [open, close] = Array.isArray(v) ? ["[", "]"] : ["{", "}"];
+  return `${open}\n${rows.join(",\n")}\n${indent}${close}`;
+}

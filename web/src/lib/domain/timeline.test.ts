@@ -6,6 +6,7 @@ import {
   type RawItem,
   traceSteps,
   traceSummary,
+  traceText,
 } from "./timeline.ts";
 
 let nextId = 1;
@@ -151,5 +152,28 @@ describe("traceSteps", () => {
       },
     ] as never);
     expect(steps).toEqual([]);
+  });
+});
+
+describe("traceText", () => {
+  test("keeps what fits on a line and nests the rest", () => {
+    const params = {
+      items: [
+        { action: "create", title: "Buy milk", due: "2026-12-17" },
+        { action: "create", title: "Buy eggs", due: "2026-12-17" },
+      ],
+    };
+    expect(traceText(params)).toBe(
+      [
+        "{",
+        '  "items": [',
+        '    {"action": "create", "title": "Buy milk", "due": "2026-12-17"},',
+        '    {"action": "create", "title": "Buy eggs", "due": "2026-12-17"}',
+        "  ]",
+        "}",
+      ].join("\n"),
+    );
+    expect(traceText('{"ok":true}')).toBe('{"ok": true}');
+    expect(traceText("items[0]: invalid day")).toBe("items[0]: invalid day");
   });
 });

@@ -4,9 +4,10 @@ use chrono::Local;
 use serde_json::{Value as V, json};
 use smelt_sdk::{
     Agent, BoxFuture, Budget, CancellationToken, Compaction, CompactionContext, CompactionPrompt,
-    Content, HistoryItem, Hooks, ModelError, Threshold, TurnError, TurnEvent,
+    Content, HistoryItem, Hooks, ModelError, Threshold, ToolOutcome, TurnError, TurnEvent,
 };
 use std::{
+    collections::HashMap,
     sync::{Arc, Weak},
     time::Duration,
 };
@@ -232,6 +233,30 @@ async fn assistant(app: &Shared) -> Result<&Agent> {
         .await
 }
 
+/// Longest tool output kept in the trace, in characters.
+const TRACE_OUTPUT: usize = 4000;
+
+/// A finished tool call as the chat trace shows it: what it was given and
+/// what it returned, with long output cut short.
+fn tool_activity(tool: &str, args: Option<V>, result: &ToolOutcome, elapsed_ms: Option<u64>) -> V {
+    let status = if result.is_error { "error" } else { "success" };
+    let mut output: String = result.content.chars().take(TRACE_OUTPUT).collect();
+    if output.len() < result.content.len() {
+        output.push_str("\n…");
+    }
+    let mut detail = json!({"tool": tool, "status": status, "result": output});
+    if let Some(args) = args {
+        detail["params"] = args;
+    }
+    if let Some(ms) = elapsed_ms {
+        detail["elapsed_ms"] = json!(ms);
+    }
+    json!({
+        "event_type": "tool_exec", "timestamp": chrono::Utc::now().to_rfc3339(),
+        "message": format!("{tool}: {status}"), "detail": detail
+    })
+}
+
 async fn run(
     app: &Shared,
     role: Role,
@@ -240,6 +265,7 @@ async fn run(
     cancel: CancellationToken,
 ) -> Result<String> {
     let mut activity = Vec::new();
+    let mut calls = HashMap::new();
     let mut system = prompt(app);
     if role == Role::Voice {
         system.push_str(include_str!("../prompts/voice-system.txt"));
@@ -255,20 +281,27 @@ async fn run(
             if role == Role::Cli {
                 return;
             }
-            let (tool_name, result) = match event {
-                TurnEvent::ToolFinished {
-                    tool_name, result, ..
+            let event = match event {
+                TurnEvent::ToolStarted { call_id, args, .. } => {
+                    calls.insert(call_id.clone(), json!(args));
+                    return;
                 }
-                | TurnEvent::ToolRejected {
-                    tool_name, result, ..
-                } => (tool_name, result),
+                TurnEvent::ToolFinished {
+                    tool_name,
+                    call_id,
+                    result,
+                    elapsed_ms,
+                    ..
+                } => tool_activity(tool_name, calls.remove(call_id), result, *elapsed_ms),
+                TurnEvent::ToolRejected {
+                    tool_name,
+                    args,
+                    result,
+                    elapsed_ms,
+                    ..
+                } => tool_activity(tool_name, Some(json!(args)), result, *elapsed_ms),
                 _ => return,
             };
-            let status = if result.is_error { "error" } else { "success" };
-            let event = json!({
-                "event_type": "tool_exec", "timestamp": chrono::Utc::now().to_rfc3339(),
-                "message": format!("{tool_name}: {status}"), "detail": {"tool": tool_name}
-            });
             app.db.emit(json!({"type":"activity","event":event}));
             activity.push(event);
         })

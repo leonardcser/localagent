@@ -131,6 +131,12 @@ async fn chat_reports_invalid_and_corrected_tool_calls_live_and_in_history() {
     assert_eq!(activity.len(), 2);
     assert_eq!(activity[0]["message"], "cron: error");
     assert_eq!(activity[1]["message"], "cron: success");
+    let detail = &activity[1]["detail"];
+    assert_eq!(
+        (&detail["status"], &detail["params"]["message"]),
+        (&json!("success"), &json!("Renew"))
+    );
+    assert!(detail["result"].as_str().is_some_and(|r| !r.is_empty()));
     assert_eq!(
         app.db.history(i64::MAX, 1, 0).unwrap()["messages"][0]["activity"],
         json!(activity)
