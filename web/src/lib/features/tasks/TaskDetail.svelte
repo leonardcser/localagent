@@ -565,7 +565,7 @@ const estimates = [15, 30, 45, 60, 90, 120, 180, 240];
     {/if}
     <Toolbar label="Task actions" class="ml-auto">
       {#if !closed}
-        <IconButton icon={Focus} label={focused ? "Take out of today's focus" : "Focus today"} pressed={focused}
+        <IconButton icon={Focus} label={focused ? "Remove from focus" : "Focus today"} pressed={focused}
           class={focused ? "text-focus" : ""} onclick={() => tasks.setFocus(task.id, clock.today, !focused)} />
         <IconButton icon={running ? Square : Play} label={running ? "Stop session" : "Start session"} pressed={running}
           class={running ? "text-focus [&_svg]:fill-current" : ""} onclick={() => sessions.toggle({ taskId: task.id })} />

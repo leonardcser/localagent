@@ -54,7 +54,7 @@ let time = $derived(running ? timer(ms) : ms >= 60_000 ? duration(ms) : "");
 
 {#snippet trailing()}
   <span class="flex items-center gap-0.5">
-    <IconButton icon={X} label="Take {task.title} out of focus" size="sm" class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 touch:hidden"
+    <IconButton icon={X} label="Remove {task.title} from focus" size="sm" class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 touch:hidden"
       onclick={() => tasks.setFocus(task.id, day, false)} />
     {#if next && !running}
       <Button size="sm" variant="focus" icon={Play} onclick={() => sessions.start({ taskId: task.id })}>Start</Button>

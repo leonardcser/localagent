@@ -1,10 +1,10 @@
 <script lang="ts">
-import Ban from "@lucide/svelte/icons/ban";
 import CalendarIcon from "@lucide/svelte/icons/calendar";
 import CalendarClock from "@lucide/svelte/icons/calendar-clock";
 import CalendarX from "@lucide/svelte/icons/calendar-x";
 import Check from "@lucide/svelte/icons/check";
 import CircleDot from "@lucide/svelte/icons/circle-dot";
+import ClockPlus from "@lucide/svelte/icons/clock-plus";
 import Flag from "@lucide/svelte/icons/flag";
 import Focus from "@lucide/svelte/icons/focus";
 import Goal from "@lucide/svelte/icons/goal";
@@ -22,7 +22,7 @@ import TagIcon from "@lucide/svelte/icons/tag";
 import Trash2 from "@lucide/svelte/icons/trash-2";
 import X from "@lucide/svelte/icons/x";
 import type { Task, TaskStatus } from "#lib/api/types.ts";
-import { dateShortcuts, dueDay } from "#lib/domain/dates.ts";
+import { dateShortcuts, dueDay, dueLabel } from "#lib/domain/dates.ts";
 import { deadlineOf, dueOf } from "#lib/domain/taskDates.ts";
 import { SEPARATOR } from "#lib/domain/tags.ts";
 import { isOpen, searchTasks } from "#lib/domain/taskQuery.ts";
@@ -76,9 +76,10 @@ let allDone = $derived(list.every((t) => t.status === "done"));
 let allClosed = $derived(
   list.every((t) => t.status === "done" || t.status === "cancelled"),
 );
-let shortcuts = $derived(dateShortcuts(clock.today).slice(1));
+let shortcuts = $derived(dateShortcuts(clock.today));
 let allAre = (status: TaskStatus) => list.every((t) => t.status === status);
 let due = $derived(dueOf(task));
+let deadline = $derived(deadlineOf(task));
 let tagOptions = $derived(
   tags.all
     .map((t) => ({ id: t.id, path: tags.path(t.id) }))
@@ -145,6 +146,10 @@ let tagCount = (id: string) => list.filter((t) => t.tagIds.includes(id)).length;
   shortcut="mod+enter"
   onSelect={() => toggleDone(ids)}
 />
+{#if !allClosed}
+  <MenuItem icon={Focus} label={focused ? "Remove from focus" : "Focus today"}
+    onSelect={() => { for (const id of ids) tasks.setFocus(id, clock.today, !focused); }} />
+{/if}
 <MenuSub icon={CircleDot} label="Status" hint={statusHint}>
   <MenuCheckItem label="To do" checked={allAre("todo")} onSelect={() => setStatus(ids, "todo")} />
   <MenuCheckItem label="In progress" shortcut="s" checked={allAre("doing")} onSelect={() => setStatus(ids, "doing")} />
@@ -174,6 +179,37 @@ let tagCount = (id: string) => list.filter((t) => t.tagIds.includes(id)).length;
     />
   {/each}
 </MenuSub>
+<MenuSeparator />
+<MenuSub icon={CalendarIcon} label="Plan for" hint={many || !due ? undefined : dueLabel(dueDay(due), clock.today)} class="p-2">
+  <div class="flex flex-col pb-2">
+    {#each shortcuts as s, i (s.label)}
+      <MenuItem icon={i === 0 ? Star : undefined} label={s.label} shortcut={i === 0 ? "t" : undefined} onSelect={() => setDue(ids, s.day)} />
+    {/each}
+  </div>
+  <Calendar
+    value={!many && due ? dueDay(due) : undefined}
+    onselect={(day) => {
+      void setDue(ids, day);
+      close();
+    }}
+  />
+  {#if list.some((t) => dueOf(t))}
+    <div class="pt-2"><MenuItem icon={CalendarX} label="Remove date" onSelect={() => setDue(ids, null)} /></div>
+  {/if}
+</MenuSub>
+<MenuSub icon={Hourglass} label="Deadline" hint={many || !deadline ? undefined : dueLabel(dueDay(deadline), clock.today)} class="p-2">
+  <Calendar
+    value={!many && deadline ? dueDay(deadline) : undefined}
+    onselect={(day) => {
+      void setDeadline(ids, day);
+      close();
+    }}
+  />
+  {#if list.some((t) => deadlineOf(t))}
+    <div class="pt-2"><MenuItem icon={X} label="Remove deadline" onSelect={() => setDeadline(ids, null)} /></div>
+  {/if}
+</MenuSub>
+<MenuSeparator />
 <MenuSub icon={TagIcon} label="Tags" class="max-h-80 overflow-y-auto">
   {#each tagOptions as tag (tag.id)}
     {@const n = tagCount(tag.id)}
@@ -219,50 +255,12 @@ let tagCount = (id: string) => list.filter((t) => t.tagIds.includes(id)).length;
     {/if}
   </MenuSub>
 {/if}
-<MenuSeparator />
-{#if !allClosed}
-  <MenuItem icon={Focus} label={focused ? "Take out of today's focus" : "Focus today"}
-    onSelect={() => { for (const id of ids) tasks.setFocus(id, clock.today, !focused); }} />
-{/if}
 {#if !many && !allClosed}
-  <MenuItem icon={running ? Square : Play} label={running ? "Stop session" : "Start session"} onSelect={() => sessions.toggle({ taskId: task.id })} />
-  <MenuItem icon={Timer} label="Log time…" onSelect={() => sessionUi.log({ taskId: task.id })} />
-{/if}
-<MenuItem icon={Star} label="Plan for today" shortcut="t" onSelect={() => setDue(ids, clock.today)} />
-<MenuSub icon={CalendarIcon} label="Plan for" class="p-2">
-  <div class="flex flex-col pb-2">
-    {#each shortcuts as s (s.label)}
-      <MenuItem label={s.label} onSelect={() => setDue(ids, s.day)} />
-    {/each}
-  </div>
-  <Calendar
-    value={!many && due ? dueDay(due) : undefined}
-    onselect={(day) => {
-      void setDue(ids, day);
-      close();
-    }}
-  />
-</MenuSub>
-{#if list.some((t) => dueOf(t))}
-  <MenuItem icon={CalendarX} label="Remove date" onSelect={() => setDue(ids, null)} />
-{/if}
-<MenuSub icon={Hourglass} label="Deadline" class="p-2">
-  <Calendar
-    value={!many ? dueDay(deadlineOf(task) ?? "") || undefined : undefined}
-    onselect={(day) => {
-      void setDeadline(ids, day);
-      close();
-    }}
-  />
-  {#if list.some((t) => deadlineOf(t))}
-    <div class="pt-2"><MenuItem icon={X} label="Remove deadline" onSelect={() => setDeadline(ids, null)} /></div>
-  {/if}
-</MenuSub>
-{#if !many && !allClosed}
-  <MenuItem icon={CalendarClock} label="Add time block" onSelect={() => addBlockFor(task)} />
-{/if}
-{#if !allClosed}
-  <MenuItem icon={Ban} label={many ? `Cancel ${ids.length} tasks` : "Cancel task"} onSelect={() => cancel(ids)} />
+  <MenuSub icon={Timer} label="Time">
+    <MenuItem icon={running ? Square : Play} label={running ? "Stop session" : "Start session"} onSelect={() => sessions.toggle({ taskId: task.id })} />
+    <MenuItem icon={ClockPlus} label="Log time…" onSelect={() => sessionUi.log({ taskId: task.id })} />
+    <MenuItem icon={CalendarClock} label="Add time block" onSelect={() => addBlockFor(task)} />
+  </MenuSub>
 {/if}
 <MenuSeparator />
 <MenuItem
