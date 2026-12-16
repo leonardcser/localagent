@@ -17,7 +17,7 @@ let query = $state("");
 let picked = $derived(focusOn(tasks.all, day));
 let full = $derived(picked.length >= maxFocus);
 // What was picked stays in place while picking, so rows don't jump.
-let suggested = $derived(focusCandidates(tasks.all, day).slice(0, 8));
+let suggested = $derived(focusCandidates(tasks.all, day));
 let list = $derived.by((): Task[] => {
   const q = query.trim();
   if (q)

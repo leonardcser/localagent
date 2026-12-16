@@ -56,21 +56,20 @@ export function leftOver(tasks: Task[], day: string): Task[] {
   );
 }
 
-/** Tasks worth focusing on for `day`, best first: yesterday's leftovers,
- * then what is due or important. */
-export function focusCandidates(tasks: Task[], day: string): Task[] {
+/** Tasks worth focusing on for `day`, best first: yesterday's leftovers and
+ * everything due, then important tasks from other days while there is room. */
+export function focusCandidates(tasks: Task[], day: string, room = 8): Task[] {
   const left = leftOver(tasks, day);
   const carried = new Set(left.map((t) => t.id));
-  const rest = tasks
-    .filter(
-      (t) =>
-        isOpen(t) &&
-        !carried.has(t.id) &&
-        !t.focus.includes(day) &&
-        (inToday(t, day) || t.priority === "high"),
-    )
+  const open = tasks.filter(
+    (t) => isOpen(t) && !carried.has(t.id) && !t.focus.includes(day),
+  );
+  const due = open.filter((t) => inToday(t, day)).sort(byPriority);
+  const important = open
+    .filter((t) => !inToday(t, day) && t.priority === "high")
     .sort(byPriority);
-  return [...left, ...rest];
+  const shown = [...left, ...due];
+  return [...shown, ...important.slice(0, Math.max(0, room - shown.length))];
 }
 
 /** The habit side of a day, as `dayScore` in habits.ts gives it. */

@@ -88,3 +88,17 @@ test("today counts once it is won, not while it is still going", () => {
   expect(consistency([true, false], 30)).toMatchObject({ won: 1, days: 1 });
   expect(consistency([true, true], 30)).toMatchObject({ won: 2, days: 2 });
 });
+
+test("tasks due for the day are all offered before important ones from other days", () => {
+  const important = Array.from({ length: 8 }, (_, i) =>
+    task(`later${i}`, { priority: "high", dueOn: "2026-12-20" }),
+  );
+  const tasks = [
+    ...important,
+    task("overdue", { dueOn: "2026-12-14" }),
+    task("today", { dueOn: day }),
+  ];
+  const ids = focusCandidates(tasks, day).map((t) => t.id);
+  expect(ids.slice(0, 2)).toEqual(["overdue", "today"]);
+  expect(ids).toHaveLength(8);
+});
