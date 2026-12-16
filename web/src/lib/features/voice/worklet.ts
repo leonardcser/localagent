@@ -1,7 +1,5 @@
-// Audio worklet for voice calls: "voice-capture" turns microphone audio into
-// 80 ms frames of 24 kHz s16le PCM, "voice-player" plays 24 kHz PCM from
-// the network through a small jitter buffer. Both resample linearly between
-// the context rate and 24 kHz.
+// AmphionLive uses 80 ms microphone frames at 16 kHz and 48 kHz playback.
+// Both worklets resample linearly to or from the browser's context rate.
 
 declare const sampleRate: number;
 declare function registerProcessor(
@@ -13,11 +11,12 @@ declare class AudioWorkletProcessor {
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
 }
 
-const RATE = 24000;
-const FRAME = 1920; // 80 ms at 24 kHz
+const INPUT = 16000;
+const OUTPUT = 48000;
+const FRAME = INPUT * 0.08;
 
 class Capture extends AudioWorkletProcessor {
-  private step = sampleRate / RATE;
+  private step = sampleRate / INPUT;
   private t = 0; // next output position, in input samples after prev
   private prev = 0;
   private frame = new Int16Array(FRAME);
@@ -55,11 +54,12 @@ class Capture extends AudioWorkletProcessor {
 
 // Playback starts once this much audio is buffered, and the buffer is
 // trimmed back to it when the network delivers a backlog.
-const PREBUFFER = RATE * 0.12;
-const MAX_BUFFER = RATE * 0.6;
+const PREBUFFER = OUTPUT * 0.1;
+// The Talker can deliver a second of speech ahead of real time.
+const MAX_BUFFER = OUTPUT * 2;
 
 class Player extends AudioWorkletProcessor {
-  private step = RATE / sampleRate;
+  private step = OUTPUT / sampleRate;
   private queue: Float32Array[] = [];
   private offset = 0; // read position in queue[0]
   private buffered = 0;
@@ -73,6 +73,7 @@ class Player extends AudioWorkletProcessor {
     this.port.onmessage = (e) => {
       if (e.data === "clear") {
         this.queue = [];
+        this.cur = this.next = this.frac = 0;
         this.offset = this.buffered = 0;
         this.playing = false;
         return;

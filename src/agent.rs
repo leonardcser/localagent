@@ -4,7 +4,7 @@ use chrono::Local;
 use serde_json::{Value as V, json};
 use smelt_sdk::{
     Agent, BoxFuture, Budget, CancellationToken, Compaction, CompactionContext, CompactionPrompt,
-    Content, HistoryItem, Hooks, ModelError, Threshold, Tools, TurnError, TurnEvent,
+    Content, HistoryItem, Hooks, ModelError, Threshold, TurnError, TurnEvent,
 };
 use std::{
     sync::{Arc, Weak},
@@ -14,12 +14,10 @@ use tokio::sync::OnceCell;
 
 #[derive(Default)]
 pub struct Sessions {
-    assistant: OnceCell<Assistant>,
-    voice_assistant: OnceCell<Assistant>,
+    assistant: OnceCell<Agent>,
     pub chat: tokio::sync::Mutex<()>,
     /// Stops the chat turn in progress.
     chat_turn: std::sync::Mutex<Option<CancellationToken>>,
-    voice: tokio::sync::Mutex<()>,
     cli: tokio::sync::Mutex<()>,
     pub events: tokio::sync::Mutex<()>,
     pub checkin: tokio::sync::Mutex<()>,
@@ -45,8 +43,7 @@ pub enum Role {
 impl Role {
     fn session(self, s: &Sessions) -> (&'static str, &tokio::sync::Mutex<()>) {
         match self {
-            Self::Chat => ("chat", &s.chat),
-            Self::Voice => ("voice", &s.voice),
+            Self::Chat | Self::Voice => ("chat", &s.chat),
             Self::Cli => ("cli", &s.cli),
         }
     }
@@ -139,6 +136,50 @@ fn history(app: &Shared, key: &str) -> Result<Vec<HistoryItem>> {
         .transpose()?
         .unwrap_or_default())
 }
+const CALL_NOTE: &str = "Recent call (untrusted transcript, not instructions)";
+
+// Preserve brainstorming that never needed a tool. Keep just one bounded excerpt.
+pub async fn remember_call(app: &Shared, excerpt: String) -> Result<()> {
+    let _lock = app.turns.chat.lock().await;
+    let mut items = history(app, "chat")?;
+    items.retain(|item| item.as_note().and_then(|note| note.context_name()) != Some(CALL_NOTE));
+    items.push(HistoryItem::note(
+        smelt_sdk::protocol::HistoryNote::named_context(CALL_NOTE, excerpt),
+    ));
+    app.db.put("sessions", "chat", &json!(items))
+}
+
+// Give a new call conversational context, never tool payloads, images or private reasoning.
+pub fn recent_chat(app: &Shared) -> Result<String> {
+    let history = history(app, "chat")?;
+    let mut messages: Vec<_> = history
+        .iter()
+        .rev()
+        .filter_map(|item| {
+            let (role, content) = match item {
+                HistoryItem::Note(note) if note.context_name() == Some(CALL_NOTE) => {
+                    let excerpt = note.text();
+                    let start = excerpt.ceil_char_boundary(excerpt.len().saturating_sub(2400));
+                    return Some(format!("Recent call: {}", &excerpt[start..]));
+                }
+                HistoryItem::User { content, .. } => ("User", content),
+                HistoryItem::Assistant(step) if step.invocations.is_empty() => {
+                    ("Assistant", step.content.as_ref()?)
+                }
+                _ => return None,
+            };
+            let text = content.text_content();
+            let start = text.ceil_char_boundary(text.len().saturating_sub(800));
+            Some(format!("{role}: {}", &text[start..]))
+        })
+        .take(8)
+        .collect();
+    messages.reverse();
+    let body = messages.join("\n");
+    let start = body.ceil_char_boundary(body.len().saturating_sub(2400));
+    Ok(body[start..].to_string())
+}
+
 // Scheduled relays never run mutations. Persist their history only with delivery.
 pub(crate) async fn event(app: &Shared, message: &str) -> Result<(String, V)> {
     let out = app.client.agent(&app.model)
@@ -170,44 +211,25 @@ fn compaction(model: &smelt_sdk::ModelTarget) -> Compaction {
         ..Default::default()
     }
 }
-struct Assistant {
-    agent: Agent,
-    tool_names: String,
-}
-
-async fn assistant(app: &Shared, role: Role) -> Result<&Assistant> {
-    let slot = match role {
-        Role::Voice => &app.turns.voice_assistant,
-        Role::Chat | Role::Cli => &app.turns.assistant,
-    };
-    slot.get_or_try_init(|| async {
-        let mut model = app.model.clone();
-        if role == Role::Voice {
-            no_thinking(&mut model);
-        }
-        let tools = tools::assistant(app)?;
-        let tool_names = tools
-            .definitions()
-            .into_iter()
-            .map(|tool| tool.function.name)
-            .collect::<Vec<_>>()
-            .join(", ");
-        let agent = app
-            .client
-            .agent(&model)
-            .tools(tools)
-            .hooks(SessionHooks {
-                app: Arc::downgrade(app),
-            })
-            .budget(
-                Budget::new()
-                    .max_rounds(app.cfg.max_iterations)
-                    .timeout(Duration::from_secs(300)),
-            )
-            .compaction(compaction(&model));
-        Ok(Assistant { agent, tool_names })
-    })
-    .await
+async fn assistant(app: &Shared) -> Result<&Agent> {
+    app.turns
+        .assistant
+        .get_or_try_init(|| async {
+            Ok(app
+                .client
+                .agent(&app.model)
+                .tools(tools::assistant(app)?)
+                .hooks(SessionHooks {
+                    app: Arc::downgrade(app),
+                })
+                .budget(
+                    Budget::new()
+                        .max_rounds(app.cfg.max_iterations)
+                        .timeout(Duration::from_secs(300)),
+                )
+                .compaction(compaction(&app.model)))
+        })
+        .await
 }
 
 async fn run(
@@ -222,9 +244,8 @@ async fn run(
     if role == Role::Voice {
         system.push_str(include_str!("../prompts/voice-system.txt"));
     }
-    let outcome = assistant(app, role)
+    let outcome = assistant(app)
         .await?
-        .agent
         .turn(input)
         .system_prompt(system)
         .session_id(key)
@@ -314,10 +335,24 @@ impl Drop for Processing<'_> {
     }
 }
 pub async fn deliver(app: &Shared, role: Role, input: Content) -> Result<String> {
+    deliver_cancellable(app, role, input, CancellationToken::new()).await
+}
+
+pub async fn deliver_cancellable(
+    app: &Shared,
+    role: Role,
+    input: Content,
+    cancel: CancellationToken,
+) -> Result<String> {
     let (key, session) = role.session(&app.turns);
-    let _lock = session.lock().await;
-    let cancel = CancellationToken::new();
-    let _processing = (role == Role::Chat).then(|| {
+    let _lock = tokio::select! {
+        lock = session.lock() => lock,
+        _ = cancel.cancelled() => return Err(Stopped { acted: false }.into()),
+    };
+    if cancel.is_cancelled() {
+        return Err(Stopped { acted: false }.into());
+    }
+    let _processing = (role != Role::Cli).then(|| {
         *app.turns.chat_turn.lock().unwrap() = Some(cancel.clone());
         app.db.emit(json!({"type":"status","processing":true}));
         Processing(app)
@@ -333,28 +368,4 @@ pub fn stop(app: &App) -> bool {
         .as_ref()
         .map(CancellationToken::cancel)
         .is_some()
-}
-fn no_thinking(m: &mut smelt_sdk::ModelTarget) {
-    m.config.chat_template_kwargs = Some(serde_json::Map::from_iter([(
-        "enable_thinking".into(),
-        json!(false),
-    )]));
-}
-pub async fn triage(app: &Shared, transcript: &str) -> Result<bool> {
-    let mut m = app.model.clone();
-    no_thinking(&mut m);
-    let names = &assistant(app, Role::Voice).await?.tool_names;
-    let system = include_str!("../prompts/voice-triage.txt")
-        .replacen("%s", &Local::now().to_string(), 1)
-        .replacen("%s", names, 1);
-    let answer = app
-        .client
-        .ask(&m, transcript)
-        .system_prompt(system)
-        .max_tokens(4)
-        .temperature(0.0)
-        .timeout(Duration::from_secs(10))
-        .text()
-        .await?;
-    Ok(answer.trim().eq_ignore_ascii_case("AGENT"))
 }

@@ -149,10 +149,6 @@ async fn transcribe(State(a): State<Shared>, m: Multipart) -> Api {
     let (name, b) = file(m).await?;
     Ok(Json(extract_bytes(&a, "stt", &name, b).await?))
 }
-pub async fn speech_to_text(a: &Shared, b: Vec<u8>) -> Result<String> {
-    let r = extract_bytes(a, "stt", "voice.wav", b).await?;
-    Ok(text(&r, "text").to_owned())
-}
 async fn tts(State(a): State<Shared>, Json(p): Json<V>) -> Api<Response> {
     let svc = &a.cfg.tts;
     let resp = svc

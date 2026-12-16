@@ -40,7 +40,7 @@ LocalAgent runs a single Rust process. `src/main.rs` dispatches `gateway`,
 - `src/gateway.rs`: Axum HTTP and SSE, serving the SPA from `build/web`.
   Keep the wire contract aligned with `web/src/lib/api`.
 - `src/agent.rs`: smelt turn budgets, owned history, activity, pre-compaction
-  memory flush and one-shot voice triage. `prompts/` is compiled into the binary.
+  memory flush and shared chat/voice context. `prompts/` is compiled into the binary.
 - `src/tools.rs`: schema-derived SDK tools. File operations use a capability
   rooted at `workspace`. Check-ins only get a terminal decision tool.
 - `src/store.rs`: SQLite transactions and change notifications. Keep SDK

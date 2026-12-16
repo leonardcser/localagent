@@ -53,8 +53,12 @@ These keys take objects with `url`, `key_env`, `model` and `user`:
 - `image`: image service base URL and default generation model.
 - `pdf`, `stt`: multipart upload endpoints.
 - `tts`: OpenAI speech endpoint. `user` is the voice.
-- `voice`: PersonaPlex WebSocket URL, with the voice in `model`. Needs `stt`
-  to route user requests.
+- `voice.url`: trusted AmphionLive 1.0 WebSocket endpoint, for example
+  `ws://ai:8203/ws`. Use the 9B server in delegation mode with `--user-asr`
+  for captions, `--continuation` for long calls and `--no-memory-tool`.
+  The gateway sends recent chat context and microphone audio to this endpoint.
+  PCM16 is 16 kHz up and 48 kHz down. The server selects the model and voice.
+  `stt` and `tts` are for dictation and read-aloud, not live calls.
 - `location`: Home Assistant base URL, with the entity ID in `user`.
 
 The gateway resumes queued image requests on restart. The image provider must

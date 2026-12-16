@@ -62,8 +62,22 @@ fetch Hacker News and Hugging Face stories and can suggest a nearby habit goal
 in the evening, within the normal notification budget. Run one by hand with
 `localagent checkin`.
 
+## Voice calls
+
+Use the phone button in chat for a hands-free call. The microphone button
+instead dictates a message you can edit before sending. You can talk over the
+voice assistant. Interrupting speech stops playback, not the task.
+
+AmphionLive handles conversation and delegates requests to the same agent as
+text chat. Calls start with recent chat context. Delegated requests and results
+appear in chat, including work that finishes after hang-up. A correction runs
+after earlier requests, so it can refer to the record they created. Ask to
+cancel pending work explicitly. Cancellation cannot undo completed changes.
+
 ## Memory
 
-Chat, CLI, scheduled events and voice keep independent histories. Before
-summarizing older exchanges, the agent tries to save important details to
-daily notes in `workspace/memory`.
+Text chat and voice share one history. A short transcript of the latest
+conversation that did not require an action is saved for follow-ups, not
+posted as chat messages. CLI and scheduled events keep independent histories.
+Before summarizing older exchanges, the agent tries to save important details
+to daily notes in `workspace/memory`.

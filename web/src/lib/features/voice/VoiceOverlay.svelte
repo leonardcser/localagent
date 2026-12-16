@@ -43,10 +43,10 @@ onMount(() => {
 
   <div class="captions" bind:this={captionsEl} aria-live="polite">
     {#each voice.captions as c (c.id)}
-      <p class={c.role} class:inject={c.inject}>{c.text}</p>
+      <p class={c.role}>{c.text}</p>
     {:else}
       {#if voice.state === "live"}<p class="hint">Say something</p>
-      {:else if voice.state === "starting"}<p class="hint">This takes a few seconds</p>{/if}
+      {:else if voice.state === "starting"}<p class="hint">Loading the voice model</p>{/if}
     {/each}
   </div>
 
@@ -128,10 +128,6 @@ onMount(() => {
   .user {
     color: var(--muted);
     text-align: right;
-  }
-  .inject {
-    border-left: 2px solid var(--color-accent);
-    padding-left: 10px;
   }
   .hint {
     color: var(--muted);

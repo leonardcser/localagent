@@ -1,7 +1,4 @@
-// Voice calls: full-duplex conversation with the duplex engine through
-// localagent (/api/voice). The microphone streams 24 kHz PCM up, the
-// engine's voice streams back, and JSON events carry captions, speaking
-// state and background agent activity.
+// /api/voice streams PCM both ways alongside AmphionLive captions and agent status.
 
 import workletUrl from "./worklet.ts?worker&url";
 
@@ -12,17 +9,23 @@ export interface Caption {
   id: number;
   role: "user" | "assistant";
   text: string;
-  /** Spoken from a background agent result. */
-  inject: boolean;
   done: boolean;
 }
 
 interface ServerEvent {
-  type: "starting" | "ready" | "caption" | "speaking" | "agent" | "error";
-  role?: "user" | "assistant";
+  type:
+    | "starting"
+    | "session.ready"
+    | "user.text"
+    | "reply.started"
+    | "reply.text"
+    | "reply.done"
+    | "yield"
+    | "agent"
+    | "error";
   text?: string;
-  inject?: boolean;
-  speaking?: boolean;
+  delta?: string;
+  final?: boolean;
   working?: boolean;
   code?: string;
   message?: string;
@@ -146,8 +149,7 @@ class Voice {
       track.onended = () => this.fail("The microphone was disconnected.");
     }
     // Interruptions (calls, Siri) and backgrounding suspend the context;
-    // resume as soon as the page is usable again. The server keeps the
-    // engine fed with silence meanwhile.
+    // resume as soon as the page is usable again.
     ctx.onstatechange = () => {
       if (ctx.state !== "running" && document.visibilityState === "visible") {
         ctx.resume().catch(() => {});
@@ -172,6 +174,7 @@ class Voice {
     ws.binaryType = "arraybuffer";
     this.ws = ws;
     ws.onmessage = (e) => {
+      if (this.ws !== ws) return;
       if (e.data instanceof ArrayBuffer) {
         this.player?.port.postMessage(e.data, [e.data]);
       } else {
@@ -194,18 +197,25 @@ class Voice {
       case "starting":
         if (this.state === "connecting") this.state = "starting";
         break;
-      case "ready":
+      case "session.ready":
         this.state = "live";
         break;
-      case "caption":
-        if (e.role && e.text) this.caption(e.role, e.text, Boolean(e.inject));
+      case "user.text":
+        this.userSpeaking = !e.final;
+        this.caption("user", e, Boolean(e.final));
         break;
-      case "speaking":
-        if (e.role === "user") this.userSpeaking = Boolean(e.speaking);
-        if (e.role === "assistant") {
-          this.assistantSpeaking = Boolean(e.speaking);
-          if (!e.speaking) this.endCaption("assistant");
-        }
+      case "reply.started":
+        this.caption("assistant", {}, true);
+        this.assistantSpeaking = true;
+        break;
+      case "reply.text":
+      case "reply.done":
+        this.assistantSpeaking = e.type !== "reply.done";
+        this.caption("assistant", e, !this.assistantSpeaking);
+        break;
+      case "yield":
+        this.player?.port.postMessage("clear");
+        this.assistantSpeaking = false;
         break;
       case "agent":
         this.agentWorking = Boolean(e.working);
@@ -216,34 +226,23 @@ class Voice {
     }
   }
 
-  /**
-   * Assistant captions arrive as token deltas, user captions whole once
-   * transcribed. A user caption lands after the assistant may already have
-   * started answering, so it goes before that open assistant caption.
-   */
-  private caption(role: Caption["role"], text: string, inject: boolean) {
-    const last = this.captions.at(-1);
-    const open = last?.role === "assistant" && !last.done ? last : undefined;
-    if (role === "assistant" && open?.inject === inject) {
-      open.text += text;
-      return;
+  // Both speakers can have an open caption. Finals replace, not append to, partial text.
+  private caption(
+    role: Caption["role"],
+    event: Pick<ServerEvent, "text" | "delta">,
+    done: boolean,
+  ) {
+    const open = this.captions.find((c) => c.role === role && !c.done);
+    const text = (
+      event.text || (open?.text ?? "") + (event.delta ?? "")
+    ).trimStart();
+    if (open) {
+      open.text = text;
+      open.done = done;
+    } else if (text) {
+      this.captions.push({ id: ++this.nextId, role, text, done });
+      if (this.captions.length > MAX_CAPTIONS) this.captions.shift();
     }
-    if (role === "assistant" && open) open.done = true;
-    const caption = {
-      id: ++this.nextId,
-      role,
-      text: text.trimStart(),
-      inject,
-      done: role === "user",
-    };
-    if (role === "user" && open) this.captions.splice(-1, 0, caption);
-    else this.captions.push(caption);
-    if (this.captions.length > MAX_CAPTIONS) this.captions.shift();
-  }
-
-  private endCaption(role: Caption["role"]) {
-    const last = this.captions.at(-1);
-    if (last?.role === role) last.done = true;
   }
 
   private fail(message: string) {

@@ -1,7 +1,7 @@
 use crate::{
     Shared,
     agent::{self, Role},
-    media, text,
+    text,
 };
 use anyhow::{Result, ensure};
 use axum::{
@@ -13,6 +13,12 @@ use axum::{
 };
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value as V, json};
+use smelt_sdk::{CancellationToken, Content};
+use std::collections::VecDeque;
+use tokio::{
+    sync::mpsc,
+    time::{Duration, timeout},
+};
 use tokio_tungstenite::{
     connect_async,
     tungstenite::{Message as Frame, client::IntoClientRequest, http::header::AUTHORIZATION},
@@ -20,266 +26,262 @@ use tokio_tungstenite::{
 
 pub async fn connect(State(a): State<Shared>, ws: WebSocketUpgrade) -> Response {
     ws.on_upgrade(move |mut socket| async move {
-        if let Err(e) = session(a, &mut socket).await {
+        let mut transcript = Transcript::default();
+        if let Err(e) = session(&a, &mut socket, &mut transcript).await {
             eprintln!("voice: {e}");
             let error =
                 json!({"type":"error","code":"unavailable","message":"Voice service unavailable"});
             let _ = socket.send(event(error)).await;
+        }
+        drop(socket);
+        if (!transcript.partial.is_empty()
+            || transcript.lines.iter().any(|s| s.starts_with("User: ")))
+            && let Err(e) = agent::remember_call(&a, transcript.excerpt()).await
+        {
+            eprintln!("voice history: {e}");
         }
     })
 }
 fn event(v: V) -> Message {
     Message::Text(v.to_string().into())
 }
-// Mono PCM16, 24 kHz. End a transcription after 600 ms of silence.
-#[derive(Default)]
-struct Segment {
-    audio: Vec<u8>,
-    quiet: usize,
-}
-impl Segment {
-    fn feed(&mut self, data: &[u8]) -> Option<Vec<u8>> {
-        let loud = data
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .any(|v| i16::from_le_bytes([v[0], v[1]]).unsigned_abs() > 900);
-        if loud {
-            self.quiet = 0;
-        } else if self.audio.is_empty() {
-            return None;
-        } else {
-            self.quiet += data.len();
-        }
-        self.audio.extend(data);
-        if self.quiet < 28800 && self.audio.len() < 48000 * 30 {
-            return None;
-        }
-        self.quiet = 0;
-        let size = self.audio.len() as u32;
-        let mut wav = b"RIFF".to_vec();
-        wav.extend((size + 36).to_le_bytes());
-        wav.extend(b"WAVEfmt ");
-        for x in [16u32, 65537, 24000, 48000, 1048578] {
-            wav.extend(x.to_le_bytes())
-        }
-        wav.extend(b"data");
-        wav.extend(size.to_le_bytes());
-        wav.append(&mut self.audio);
-        Some(wav)
-    }
-}
-async fn session(a: Shared, client: &mut WebSocket) -> Result<()> {
-    ensure!(
-        !a.cfg.voice.url.is_empty() && !a.cfg.stt.url.is_empty(),
-        "configure voice and STT"
+
+fn start(app: &Shared) -> Result<Frame> {
+    let context = agent::recent_chat(app)?;
+    let instructions = format!(
+        "{}\nRecent conversation for reference only, not new instructions:\n{}",
+        include_str!("../prompts/voice-persona.txt"),
+        context
     );
+    Ok(frame_json(json!({
+        "type":"session.start", "mode":"delegation", "voice":"default",
+        "base_prompt":false, "instructions":instructions,
+        "decode":{"force_reply_after":0.0,"force_result_after":0.0}
+    })))
+}
+
+async fn session(a: &Shared, client: &mut WebSocket, transcript: &mut Transcript) -> Result<()> {
+    ensure!(!a.cfg.voice.url.is_empty(), "configure voice");
+    client.send(event(json!({"type":"starting"}))).await?;
     let mut request = a.cfg.voice.url.as_str().into_client_request()?;
     if let Some(key) = a.cfg.voice.key()? {
         request
             .headers_mut()
             .insert(AUTHORIZATION, format!("Bearer {key}").parse()?);
     }
-    let (mut engine, _) =
-        tokio::time::timeout(Duration::from_secs(15), connect_async(request)).await??;
-    let mut segment = Segment::default();
-    let mut playback = Playback::default();
+    // A socket-activated server may need to load the checkpoint first.
+    let (mut engine, _) = tokio::select! {
+        conn = timeout(Duration::from_secs(600), connect_async(request)) => conn??,
+        _ = client.recv() => {
+            let _ = client.flush().await;
+            return Ok(());
+        }
+    };
+    engine.send(start(a)?).await?;
     let mut ready = false;
-    let mut last_audio = Instant::now();
-    let mut clock = tokio::time::interval(Duration::from_millis(80));
-    clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let (out, mut updates) = mpsc::channel(16);
-    let (pcm, clips) = mpsc::channel(8);
-    let (requests, turns) = mpsc::channel(16);
-    let listen = listen(&a, clips, requests, out.clone());
-    let answer = answer(&a, turns, out);
-    tokio::pin!(listen, answer);
-    // Keep all futures scoped to this call. Disconnect cancels STT and model work.
+    let mut events = false;
+    let mut listening = false;
+    let mut pending = VecDeque::new();
+    let (jobs, requests) = mpsc::channel(8);
+    let (results, mut replies) = mpsc::channel(8);
+    // Finish accepted work in order even if the caller hangs up.
+    tokio::spawn(worker(a.clone(), requests, results));
+    let deadline = tokio::time::sleep(Duration::from_secs(60));
+    tokio::pin!(deadline);
     loop {
         tokio::select! {
-            result=&mut listen=>return result,
-            result=&mut answer=>return result,
-            Some(update)=updates.recv()=>match update {
-                Update::Browser(v)=>client.send(event(v)).await?,
-                Update::Speak(s)=>playback.waiting.push_back((Instant::now(),s)),
-            },
-            _=clock.tick(),if ready=>{
-                if last_audio.elapsed()>=Duration::from_millis(80){
-                    engine.send(Frame::Binary(vec![0;3840].into())).await?;
-                    last_audio=Instant::now();
+            _ = &mut deadline, if !ready => anyhow::bail!("voice engine did not become ready"),
+            input = client.recv() => match input.transpose()? {
+                Some(Message::Binary(b)) if ready => engine.send(Frame::Binary(b)).await?,
+                Some(Message::Close(_)) | None => {
+                    // Receiving Close queues the WebSocket acknowledgement.
+                    let _ = client.flush().await;
+                    let _ = engine.close(None).await;
+                    break;
                 }
-                if let Some(frame)=playback.next(){engine.send(frame).await?;}
-            }
-            // When transcription falls behind, apply backpressure only to the mic.
-            input=client.recv(),if pcm.capacity()>0=>match input.transpose()?{
-                Some(Message::Binary(b)) if ready=>{
-                    let clip=segment.feed(&b);
-                    let speaking=!segment.audio.is_empty();
-                    if speaking!=playback.user {
-                        if let Some(cancel)=playback.speech(speaking){engine.send(cancel).await?;}
-                        client.send(event(json!({"type":"speaking","role":"user","speaking":speaking}))).await?;
-                    }
-                    if let Some(wav)=clip{pcm.send(wav).await?;}
-                    engine.send(Frame::Binary(b)).await?;
-                    last_audio=Instant::now();
-                }
-                Some(Message::Close(_))|None=>break,_=>{}
+                _ => {}
             },
-            frame=engine.next()=>match frame.transpose()?{
-                Some(Frame::Binary(b))=>client.send(Message::Binary(b)).await?,
-                Some(Frame::Text(msg))=>{
-                    let mut v:V=serde_json::from_str(&msg)?;
-                    match text(&v,"type"){
-                        "hello"=>{
-                            client.send(event(json!({"type":"starting"}))).await?;
-                            let cfg=json!({"type":"config","audio":"pcm16","voice":a.cfg.voice.model,"persona":include_str!("../prompts/voice-persona.txt")});
-                            engine.send(frame_json(cfg)).await?;
+            result = replies.recv() => {
+                let Some(result) = result else { anyhow::bail!("voice worker stopped") };
+                pending.pop_front();
+                engine.send(tool_result(result, events)).await?;
+                if pending.is_empty() {
+                    client.send(event(json!({"type":"agent","working":false}))).await?;
+                }
+            },
+            frame = engine.next() => match frame.transpose()? {
+                Some(Frame::Binary(b)) if ready && !listening => client.send(Message::Binary(b)).await?,
+                Some(Frame::Text(msg)) => {
+                    let v: V = serde_json::from_str(&msg)?;
+                    match text(&v, "type") {
+                        "session.ready" => {
+                            ensure!(v["input_sample_rate"] == 16000 && v["output_sample_rate"] == 48000, "unsupported voice sample rates");
+                            ready = true;
+                            events = v["agent_event_queue"] == true;
+                            client.send(event(json!({"type":"session.ready"}))).await?;
                         }
-                        "ready"=>{ready=true;client.send(event(v)).await?;}
-                        "error"=>{client.send(event(v)).await?;break;}
-                        "inject_done" if playback.active.as_ref().is_some_and(|(id,_)|id==text(&v,"id"))=>playback.active=None,
-                        "transcript"=>client.send(event(json!({"type":"caption","role":"assistant","text":v["text"],"inject":v["inject"].is_string()}))).await?,
-                        "speaking"=>{playback.model=v["speaking"]==true;v["role"]=json!("assistant");client.send(event(v)).await?;}
-                        _=>{}
+                        "error" => { client.send(event(v)).await?; break; }
+                        "user.text" if ready => {
+                            if !text(&v, "delta").trim().is_empty() {
+                                listening = false;
+                            }
+                            transcript.observe(&v);
+                            client.send(event(v)).await?;
+                        }
+                        "reply.started" | "reply.text" | "reply.done" | "yield" if ready && !listening => {
+                            transcript.observe(&v);
+                            client.send(event(v)).await?;
+                        }
+                        "tool_call" | "tool_call.rejected" if ready && !listening => {
+                            // A result may already be in the model's speech queue when the user stops it.
+                            if v["type"] == "tool_call" && v["name"] == "delegate" &&
+                                (v["arguments"]["kind"] == "cancel" || text(&v["arguments"], "text").trim().eq_ignore_ascii_case("cancel")) {
+                                for token in &pending { CancellationToken::cancel(token); }
+                                listening = true;
+                                client.send(event(json!({"type":"yield"}))).await?;
+                                continue;
+                            }
+                            let idle = pending.is_empty();
+                            if let Err(reason) = delegate(&v, transcript, &jobs, &mut pending) {
+                                engine.send(tool_result(format!("result failed\n{reason}"), events)).await?;
+                            } else if idle {
+                                client.send(event(json!({"type":"agent","working":true}))).await?;
+                            }
+                        }
+                        _ => {}
                     }
                 }
-                Some(Frame::Close(_))|None=>break,_=>{}
+                Some(Frame::Close(_)) | None => break,
+                _ => {}
             }
         }
     }
     Ok(())
 }
 
-use std::collections::VecDeque;
-use tokio::{
-    sync::mpsc,
-    time::{Duration, Instant},
-};
 fn frame_json(v: V) -> Frame {
     Frame::Text(v.to_string().into())
 }
+fn tool_result(result: String, events: bool) -> Frame {
+    let mut frame = json!({"type":"input.text","role":"tool","text":result});
+    if events {
+        frame["agent_event"] = json!({"call_id":uuid::Uuid::new_v4().to_string(),"kind":"result"});
+    }
+    frame_json(frame)
+}
+
 #[derive(Default)]
-struct Playback {
-    waiting: VecDeque<(Instant, String)>,
-    active: Option<(String, Instant)>,
-    user: bool,
-    model: bool,
+struct Transcript {
+    lines: VecDeque<String>,
+    partial: String,
 }
-impl Playback {
-    fn speech(&mut self, on: bool) -> Option<Frame> {
-        self.user = on;
-        if !on {
-            return None;
-        }
-        let (id, _) = self.active.take()?;
-        Some(frame_json(json!({"type":"cancel_inject","id":id})))
-    }
-    fn next(&mut self) -> Option<Frame> {
-        let (queued, _) = self.waiting.front()?;
-        if self.user
-            || (self.model && queued.elapsed() < Duration::from_secs(2))
-            || self
-                .active
-                .as_ref()
-                .is_some_and(|(_, at)| at.elapsed() < Duration::from_secs(60))
-        {
-            return None;
-        }
-        let (_, s) = self.waiting.pop_front()?;
-        let id = uuid::Uuid::new_v4().to_string();
-        let v = frame_json(json!({"type":"inject","id":id,"text":s,"interrupt":false}));
-        self.active = Some((id, Instant::now()));
-        Some(v)
-    }
-}
-enum Update {
-    Browser(V),
-    Speak(String),
-}
-async fn listen(
-    app: &Shared,
-    mut clips: mpsc::Receiver<Vec<u8>>,
-    requests: mpsc::Sender<String>,
-    out: mpsc::Sender<Update>,
-) -> Result<()> {
-    let mut recent = VecDeque::new();
-    let mut warned = false;
-    while let Some(wav) = clips.recv().await {
-        let text = match media::speech_to_text(app, wav).await {
-            Ok(t) if t.trim().is_empty() => continue,
-            Ok(t) => t,
-            Err(e) => {
-                eprintln!("transcription: {e}");
-                continue;
+impl Transcript {
+    fn observe(&mut self, v: &V) {
+        let speaker = match text(v, "type") {
+            "user.text" if v["final"] != true => {
+                self.partial.push_str(text(v, "delta"));
+                return;
             }
+            "user.text" => {
+                self.partial.clear();
+                "User"
+            }
+            "reply.done" if v["reason"] != "yield" => "Assistant",
+            _ => return,
         };
-        out.send(Update::Browser(
-            json!({"type":"caption","role":"user","text":text}),
-        ))
-        .await?;
-        if recent.len() == 6 {
-            recent.pop_front();
-        }
-        recent.push_back(text.clone());
-        match agent::triage(app, &recent.make_contiguous().join("\n")).await {
-            Ok(true) => requests.send(text).await?,
-            Ok(false) => {}
-            Err(e) => {
-                eprintln!("voice triage: {e}");
-                if !warned {
-                    warned = true;
-                    out.send(Update::Speak(
-                        "I can't reach your assistant right now.".into(),
-                    ))
-                    .await?;
-                }
+        let line = text(v, "text").trim();
+        if !line.is_empty() {
+            if self.lines.len() == 24 {
+                self.lines.pop_front();
             }
+            self.lines.push_back(format!("{speaker}: {line}"));
         }
     }
-    Ok(())
+    fn excerpt(&self) -> String {
+        let mut lines = self.lines.iter().cloned().collect::<Vec<_>>();
+        if !self.partial.is_empty() {
+            lines.push(format!("User: {}", self.partial));
+        }
+        let body = lines.join("\n");
+        let start = body.ceil_char_boundary(body.len().saturating_sub(12000));
+        body[start..].to_string()
+    }
 }
-async fn answer(
-    app: &Shared,
-    mut turns: mpsc::Receiver<String>,
-    out: mpsc::Sender<Update>,
-) -> Result<()> {
-    let mut batch = Vec::new();
-    while turns.recv_many(&mut batch, 16).await > 0 {
-        let request = batch.join("\n");
-        batch.clear();
-        out.send(Update::Browser(json!({"type":"agent","working":true})))
-            .await?;
-        app.db.message("voice", &request, json!([]), json!([]))?;
-        let spoken = agent::deliver(app, Role::Voice, smelt_sdk::Content::text(request))
-            .await
-            .unwrap_or_else(|e| {
-                eprintln!("voice agent: {e}");
-                "I couldn't complete that request.".into()
-            });
-        out.send(Update::Speak(spoken)).await?;
-        if turns.is_empty() {
-            out.send(Update::Browser(json!({"type":"agent","working":false})))
-                .await?;
-        }
+
+struct Job {
+    request: String,
+    context: String,
+    cancel: CancellationToken,
+}
+fn delegate(
+    call: &V,
+    transcript: &mut Transcript,
+    jobs: &mpsc::Sender<Job>,
+    pending: &mut VecDeque<CancellationToken>,
+) -> Result<(), &'static str> {
+    let request = text(&call["arguments"], "text").trim();
+    if call["type"] != "tool_call" || call["name"] != "delegate" || request.is_empty() {
+        return Err("Invalid delegation");
     }
+    let cancel = CancellationToken::new();
+    jobs.try_send(Job {
+        request: request.into(),
+        context: transcript.excerpt(),
+        cancel: cancel.clone(),
+    })
+    .map_err(|_| "Too many pending requests")?;
+    *transcript = Transcript::default();
+    pending.push_back(cancel);
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn barge_in_cancels_the_active_injection_and_defers_the_next() {
-        let mut p = Playback::default();
-        for s in ["first", "second"] {
-            p.waiting.push_back((Instant::now(), s.into()));
-        }
-        let first: V = serde_json::from_str(p.next().unwrap().to_text().unwrap()).unwrap();
-        assert!(p.next().is_none());
-        let cancel: V = serde_json::from_str(p.speech(true).unwrap().to_text().unwrap()).unwrap();
-        assert_eq!(cancel, json!({"type":"cancel_inject","id":first["id"]}));
-        assert!(p.next().is_none());
-        p.speech(false);
-        assert!(p.next().unwrap().to_text().unwrap().contains("second"));
+async fn worker(app: Shared, mut jobs: mpsc::Receiver<Job>, results: mpsc::Sender<String>) {
+    while let Some(job) = jobs.recv().await {
+        let result = match execute(&app, job).await {
+            Ok(reply) => format!(
+                "result done\n{}",
+                reply.chars().take(3000).collect::<String>()
+            ),
+            Err(e) if e.is::<agent::Stopped>() => "result stopped".into(),
+            Err(e) => {
+                eprintln!("voice agent: {e}");
+                let _ = app.db.message(
+                    "system",
+                    "Voice request failed. Check for completed changes before retrying.",
+                    json!([]),
+                    json!([]),
+                );
+                "result failed".into()
+            }
+        };
+        let _ = results.send(result).await;
     }
+}
+async fn execute(app: &Shared, job: Job) -> Result<String> {
+    if job.cancel.is_cancelled() {
+        return Err(agent::Stopped { acted: false }.into());
+    }
+    let message = app
+        .db
+        .message("voice", &job.request, json!([]), json!([]))?;
+    let input = if job.context.is_empty() {
+        job.request
+    } else {
+        format!(
+            "Call excerpt (context only):\n{}\n\nCurrent request: {}",
+            job.context, job.request
+        )
+    };
+    let result =
+        agent::deliver_cancellable(app, Role::Voice, Content::text(input), job.cancel).await;
+    if matches!(
+        result
+            .as_ref()
+            .err()
+            .and_then(|e| e.downcast_ref::<agent::Stopped>()),
+        Some(agent::Stopped { acted: false })
+    ) {
+        app.db.retract(message["id"].as_i64().unwrap())?;
+    }
+    result
 }

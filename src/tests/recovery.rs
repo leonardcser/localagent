@@ -3,36 +3,18 @@ use crate::{agent::Role, media, schedule};
 use smelt_sdk::Content;
 
 #[tokio::test]
-async fn independent_turns_can_run_while_chat_is_busy() {
-    let (_dir, app, log) = fixture(
-        vec![
-            json!({"content":"Voice answer"}),
-            json!({"content":"CLI answer"}),
-        ],
-        2,
-    )
-    .await;
+async fn cli_runs_independently_while_chat_is_busy() {
+    let (_dir, app, _) = fixture(vec![json!({"content":"CLI answer"})], 2).await;
     let _chat = app.turns.chat.lock().await;
-    tokio::time::timeout(std::time::Duration::from_secs(3), async {
-        assert_eq!(
-            agent::deliver(&app, Role::Voice, Content::text("voice request"))
-                .await
-                .unwrap(),
-            "Voice answer"
-        );
-        assert_eq!(
-            agent::cli(&app, "cli request".into()).await.unwrap(),
-            "CLI answer"
-        );
-    })
+    let reply = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        agent::cli(&app, "cli request".into()),
+    )
     .await
+    .unwrap()
     .unwrap();
-    assert!(
-        !log.lock().unwrap()[1]["messages"]
-            .to_string()
-            .contains("voice request")
-    );
-    assert_eq!(app.db.list("sessions").unwrap().len(), 2);
+    assert_eq!(reply, "CLI answer");
+    assert!(app.db.get("sessions", "chat").unwrap().is_none());
 }
 #[tokio::test]
 async fn completed_tool_survives_round_limit_and_restart_without_a_reply() {

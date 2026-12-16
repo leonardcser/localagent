@@ -366,23 +366,6 @@ async fn gateway_honors_client_ids_and_cross_origin_boundary() {
     assert_eq!(list["tasks"][0]["status"], "done");
 }
 #[tokio::test]
-async fn triage_uses_one_small_stateless_request() {
-    let (_dir, app, log) = fixture(vec![json!({"role":"assistant", "content":"AGENT"})], 4).await;
-    assert!(
-        agent::triage(&app, "What is on my calendar?")
-            .await
-            .unwrap()
-    );
-    let calls = log.lock().unwrap();
-    assert_eq!(calls.len(), 1);
-    let request = &calls[0];
-    assert_eq!(request["messages"].as_array().unwrap().len(), 2);
-    assert_eq!(request["chat_template_kwargs"]["enable_thinking"], false);
-    assert!(request["max_tokens"] == 4 || request["max_completion_tokens"] == 4);
-    assert!(app.db.list("sessions").unwrap().is_empty());
-}
-
-#[tokio::test]
 async fn scheduler_delivers_reminders_and_one_time_events_once() {
     let (_dir, app, requests) = fixture(vec![json!({"content":"Take a break"})], 2).await;
     let past = chrono::Local::now() - chrono::Duration::seconds(5);
