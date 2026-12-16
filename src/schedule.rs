@@ -120,12 +120,13 @@ fn evening(app: &Shared, now: DateTime<Local>) -> Result<()> {
     }
     Ok(())
 }
+/// One pass of the delivery loops. Evening nudges are left out: they follow
+/// the wall clock and have their own tests.
 #[cfg(test)]
 pub(crate) async fn tick(app: &Shared) -> Result<()> {
     let now = Local::now();
     let ms = now.timestamp_millis();
     reminders(app, ms)?;
-    evening(app, now)?;
     events_due(app, ms).await?;
     checkin_due(app, now).await
 }
