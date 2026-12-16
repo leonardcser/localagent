@@ -2,7 +2,7 @@
 import "../app.css";
 import { Tooltip } from "bits-ui";
 import { ModeWatcher } from "mode-watcher";
-import { onMount, untrack } from "svelte";
+import { onMount, tick, untrack } from "svelte";
 import { goto, preloadCode } from "$app/navigation";
 import { page } from "$app/state";
 import CommandPalette from "#lib/features/shell/CommandPalette.svelte";
@@ -19,6 +19,7 @@ import {
 import { focusMode } from "#lib/features/shell/focusMode.svelte.ts";
 import VoiceOverlay from "#lib/features/voice/VoiceOverlay.svelte";
 import { voice } from "#lib/features/voice/voice.svelte.ts";
+import { readsSettled } from "#lib/api/client.ts";
 import { registerServiceWorker } from "#lib/serviceWorker.ts";
 import {
   agentItem,
@@ -42,17 +43,39 @@ let { children } = $props();
 
 let ready = $derived(session.status === "ok");
 
+/** Fades out the loader from app.html. */
+function reveal() {
+  const loader = document.getElementById("app-loader");
+  if (!loader) return;
+  loader.classList.add("done");
+  setTimeout(() => loader.remove(), 200);
+}
+
 $effect(() => {
-  if (session.status !== "checking")
-    document.getElementById("app-loader")?.remove();
+  if (session.status === "signed-out" || session.status === "unreachable")
+    reveal();
 });
 
 // Data and the live connection start once the session is known to be valid,
-// and stay up across page changes.
+// and stay up across page changes. The loader covers the shell until the
+// first data has arrived, so a reload paints once instead of shifting as each
+// part loads; a slow connection shows the page's skeletons after a moment.
 $effect(() => {
   if (!ready) return;
   // Store reads during startup must not restart the live connection.
-  return untrack(() => live.start());
+  return untrack(() => {
+    const stop = live.start();
+    void tick()
+      .then(() =>
+        Promise.race([
+          readsSettled(),
+          new Promise((done) => setTimeout(done, 3000)),
+        ]),
+      )
+      .then(() => tick())
+      .then(reveal);
+    return stop;
+  });
 });
 
 $effect(() => {
@@ -90,6 +113,9 @@ $effect(() => {
 });
 
 onMount(() => {
+  // The app started: the loader now only waits for data.
+  const loader = document.getElementById("app-loader");
+  if (loader) loader.dataset.started = "true";
   const stopSession = session.start();
   const stopShortcuts = installShortcuts();
   const stopKeyboard = trackKeyboard();

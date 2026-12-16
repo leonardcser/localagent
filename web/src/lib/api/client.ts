@@ -20,15 +20,37 @@ export function setUnauthorizedHandler(fn: () => void) {
 
 type Body = FormData | object | undefined;
 
+const reads = new Set<Promise<unknown>>();
+
+/** Resolves once no read is in flight, including reads started meanwhile. */
+export async function readsSettled(): Promise<void> {
+  while (reads.size) await Promise.allSettled(reads);
+}
+
 /**
  * Calls the gateway API and returns the parsed JSON body (undefined for 204).
  * Throws ApiError with the server's `{error}` message on any failure.
  */
-export async function request<T = void>(
+export function request<T = void>(
   method: "GET" | "POST" | "PUT" | "DELETE",
   path: string,
   body?: Body,
   init: RequestInit = {},
+): Promise<T> {
+  const call = send<T>(method, path, body, init);
+  if (method === "GET") {
+    reads.add(call);
+    const done = () => reads.delete(call);
+    call.then(done, done);
+  }
+  return call;
+}
+
+async function send<T>(
+  method: "GET" | "POST" | "PUT" | "DELETE",
+  path: string,
+  body: Body,
+  init: RequestInit,
 ): Promise<T> {
   // Changes take the browser's zone, so a timed entry keeps its wall time.
   const headers: Record<string, string> = {

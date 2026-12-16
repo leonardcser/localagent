@@ -40,7 +40,11 @@
         z-index: 9999;
         font: 13px/1.45 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
         text-align: center;
+        background-color: var(--color-bg, #131416);
+        transition: opacity 150ms ease-out;
       }
+      html.light #app-loader { background-color: var(--color-bg, #fdfdfd); }
+      #app-loader.done { opacity: 0; pointer-events: none; }
       #app-loader .spinner {
         box-sizing: border-box;
         width: 24px;
@@ -48,7 +52,8 @@
         border: 2px solid rgba(255,255,255,0.15);
         border-top-color: rgba(255,255,255,0.6);
         border-radius: 50%;
-        animation: spin 0.7s linear infinite;
+        /* Quick loads end before the spinner shows. */
+        animation: spin 0.7s linear infinite, appear 200ms 400ms both;
       }
       html.light #app-loader .spinner {
         border-color: rgba(0,0,0,0.1);
@@ -70,6 +75,9 @@
       @keyframes spin {
         to { transform: rotate(360deg); }
       }
+      @keyframes appear {
+        from { opacity: 0; }
+      }
     </style>
     %sveltekit.head%
   </head>
@@ -86,12 +94,12 @@
       </div>
     </div>
     <script>
-      // The layout removes #app-loader once the app is usable. Until then, a
-      // boot failure or a stalled start turns the loader into an error screen.
+      // The layout removes #app-loader once the app is usable. Until the app
+      // has started, a boot failure or a stall turns it into an error screen.
       (function () {
         var loader = document.getElementById("app-loader");
         function fail(reason) {
-          if (!loader.isConnected) return;
+          if (!loader.isConnected || loader.dataset.started) return;
           loader.classList.add("failed");
           if (reason) document.getElementById("app-loader-reason").textContent = reason;
         }
