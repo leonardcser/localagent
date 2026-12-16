@@ -12,6 +12,10 @@ import Sidebar from "#lib/features/shell/Sidebar.svelte";
 import TabBar from "#lib/features/shell/TabBar.svelte";
 import DetailHost from "#lib/features/shell/DetailHost.svelte";
 import { installShortcuts } from "#lib/features/shell/shortcuts.svelte.ts";
+import {
+  keyboard,
+  trackKeyboard,
+} from "#lib/features/shell/keyboard.svelte.ts";
 import { focusMode } from "#lib/features/shell/focusMode.svelte.ts";
 import VoiceOverlay from "#lib/features/voice/VoiceOverlay.svelte";
 import { voice } from "#lib/features/voice/voice.svelte.ts";
@@ -86,6 +90,7 @@ $effect(() => {
 onMount(() => {
   const stopSession = session.start();
   const stopShortcuts = installShortcuts();
+  const stopKeyboard = trackKeyboard();
   registerServiceWorker();
   // Keep the clock right across midnight and after the phone wakes up.
   const tick = () => clock.tick();
@@ -101,6 +106,7 @@ onMount(() => {
   return () => {
     stopSession();
     stopShortcuts();
+    stopKeyboard();
     clearInterval(timer);
     document.removeEventListener("visibilitychange", tick);
     document.removeEventListener("visibilitychange", flush);
@@ -114,7 +120,11 @@ onMount(() => {
   {#if session.status === "signed-out" || session.status === "unreachable"}
     <SessionNotice />
   {:else if ready}
-    <div class="fixed inset-0 flex pl-safe pr-safe">
+    <div
+      class="fixed inset-0 flex pl-safe pr-safe"
+      style:bottom={keyboard.visible === null ? undefined : "auto"}
+      style:height={keyboard.visible === null ? undefined : `${keyboard.visible}px`}
+    >
       {#if !focusMode.on}
         <div class="max-md:hidden">
           <Sidebar />
@@ -124,7 +134,7 @@ onMount(() => {
         <main class="relative min-h-0 flex-1 max-md:pt-safe">
           {@render children()}
         </main>
-        {#if !focusMode.on}
+        {#if !focusMode.on && keyboard.visible === null}
           <div class="md:hidden">
             <SessionPill class="mx-3 mb-2 shadow-float" />
             <TabBar />
