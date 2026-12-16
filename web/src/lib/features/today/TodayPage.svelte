@@ -9,6 +9,7 @@ import { flip } from "svelte/animate";
 import { atMinutes } from "#lib/domain/calendar.ts";
 import { addDays, parseDay } from "#lib/domain/dates.ts";
 import { focusDone, focusOn, maxFocus } from "#lib/domain/day.ts";
+import { noRules } from "#lib/domain/ordering.ts";
 import { flatten, scopeGroups } from "#lib/domain/taskQuery.ts";
 import { dueFields } from "#lib/domain/taskDates.ts";
 import HabitRow from "#lib/features/habits/HabitRow.svelte";
@@ -22,6 +23,7 @@ import {
   focusMode,
   offerFocusMode,
 } from "#lib/features/shell/focusMode.svelte.ts";
+import { moveTo } from "#lib/features/tasks/actions.ts";
 import AddButton from "#lib/features/tasks/AddButton.svelte";
 import QuickAdd from "#lib/features/tasks/QuickAdd.svelte";
 import TaskGroups from "#lib/features/tasks/TaskGroups.svelte";
@@ -34,6 +36,7 @@ import IconButton from "#lib/ui/IconButton.svelte";
 import List from "#lib/ui/List.svelte";
 import ListSection from "#lib/ui/ListSection.svelte";
 import Page from "#lib/ui/Page.svelte";
+import { sortable } from "#lib/ui/sortable.ts";
 import Tooltip from "#lib/ui/Tooltip.svelte";
 import { dayStanding } from "./day.svelte.ts";
 import DayProgress from "./DayProgress.svelte";
@@ -59,6 +62,18 @@ let rest = $derived(
 );
 let restCount = $derived(flatten(rest).length);
 let won = $derived(dayStanding.consistency);
+
+/** Focus tasks go in any order; the first open one is up next. */
+const focusOrder = sortable({
+  place: (_id, _list, index) => index,
+  drop: (id, _list, index) =>
+    moveTo(
+      focus.filter((t) => t.id !== id),
+      id,
+      index,
+      noRules,
+    ),
+});
 
 let planning = $state(false);
 let more = $state(false);
@@ -94,11 +109,13 @@ onMount(() => {
       {#snippet actions()}
         {#if focus.length < maxFocus}<Button size="sm" variant="ghost" icon={Plus} onclick={() => (planning = true)}>Add</Button>{/if}
       {/snippet}
-      <List label="Focus">
-        {#each focus as t (t.id)}
-          <div role="listitem" animate:flip={{ duration: 200 }}><FocusRow task={t} {day} next={t === nextFocus} /></div>
-        {/each}
-      </List>
+      <div {@attach focusOrder}>
+        <List label="Focus" data-sort-list="focus">
+          {#each focus as t (t.id)}
+            <div role="listitem" data-sort-id={t.id} animate:flip={{ duration: 200 }}><FocusRow task={t} {day} next={t === nextFocus} /></div>
+          {/each}
+        </List>
+      </div>
     </ListSection>
   {/if}
 
