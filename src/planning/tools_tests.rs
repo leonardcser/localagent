@@ -984,7 +984,7 @@ async fn sessions_run_one_at_a_time_and_stop_when_their_task_closes() {
     let rows = run(
         &app,
         "sessions",
-        json!([{"action":"list"},{"action":"stop"}]),
+        json!([{"action":"list","start":stamp(60)},{"action":"stop"}]),
     )
     .await;
     assert!(
