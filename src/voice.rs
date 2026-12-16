@@ -1,3 +1,5 @@
+mod refine;
+
 use crate::{
     Shared,
     agent::{self, Role},
@@ -27,15 +29,24 @@ use tokio_tungstenite::{
 pub async fn connect(State(a): State<Shared>, ws: WebSocketUpgrade) -> Response {
     ws.on_upgrade(move |mut socket| async move {
         let mut transcript = Transcript::default();
-        if let Err(e) = session(&a, &mut socket, &mut transcript).await {
+        let mut refiner = refine::Refiner::default();
+        if let Err(e) = session(&a, &mut socket, &mut transcript, &mut refiner).await {
             eprintln!("voice: {e}");
             let error =
                 json!({"type":"error","code":"unavailable","message":"Voice service unavailable"});
             let _ = socket.send(event(error)).await;
         }
         drop(socket);
-        if (!transcript.partial.is_empty()
-            || transcript.lines.iter().any(|s| s.starts_with("User: ")))
+        // The socket is closed. Give an in-flight correction a moment to reach the call note.
+        let _ = timeout(Duration::from_secs(1), async {
+            while let Some(result) = refiner.jobs.join_next().await {
+                if let Ok(Some((id, line))) = result {
+                    transcript.revise(id, &line);
+                }
+            }
+        })
+        .await;
+        if (!transcript.partial.is_empty() || transcript.lines.iter().any(|(id, _)| id.is_some()))
             && let Err(e) = agent::remember_call(&a, transcript.excerpt()).await
         {
             eprintln!("voice history: {e}");
@@ -60,7 +71,12 @@ fn start(app: &Shared) -> Result<Frame> {
     })))
 }
 
-async fn session(a: &Shared, client: &mut WebSocket, transcript: &mut Transcript) -> Result<()> {
+async fn session(
+    a: &Shared,
+    client: &mut WebSocket,
+    transcript: &mut Transcript,
+    refiner: &mut refine::Refiner,
+) -> Result<()> {
     ensure!(!a.cfg.voice.url.is_empty(), "configure voice");
     client.send(event(json!({"type":"starting"}))).await?;
     let mut request = a.cfg.voice.url.as_str().into_client_request()?;
@@ -78,6 +94,8 @@ async fn session(a: &Shared, client: &mut WebSocket, transcript: &mut Transcript
         }
     };
     engine.send(start(a)?).await?;
+    let refine = !a.cfg.stt.url.is_empty();
+    let mut line_id = 0u64;
     let mut ready = false;
     let mut events = false;
     let mut listening = false;
@@ -92,7 +110,10 @@ async fn session(a: &Shared, client: &mut WebSocket, transcript: &mut Transcript
         tokio::select! {
             _ = &mut deadline, if !ready => anyhow::bail!("voice engine did not become ready"),
             input = client.recv() => match input.transpose()? {
-                Some(Message::Binary(b)) if ready => engine.send(Frame::Binary(b)).await?,
+                Some(Message::Binary(b)) if ready => {
+                    if refine { refiner.push(&b); }
+                    engine.send(Frame::Binary(b)).await?;
+                }
                 Some(Message::Close(_)) | None => {
                     // Receiving Close queues the WebSocket acknowledgement.
                     let _ = client.flush().await;
@@ -101,6 +122,12 @@ async fn session(a: &Shared, client: &mut WebSocket, transcript: &mut Transcript
                 }
                 _ => {}
             },
+            Some(result) = refiner.jobs.join_next(), if !refiner.jobs.is_empty() => {
+                if let Ok(Some((id, line))) = result {
+                    transcript.revise(id, &line);
+                    client.send(event(json!({"type":"user.revised","line":id,"text":line}))).await?;
+                }
+            }
             result = replies.recv() => {
                 let Some(result) = result else { anyhow::bail!("voice worker stopped") };
                 pending.pop_front();
@@ -112,7 +139,7 @@ async fn session(a: &Shared, client: &mut WebSocket, transcript: &mut Transcript
             frame = engine.next() => match frame.transpose()? {
                 Some(Frame::Binary(b)) if ready && !listening => client.send(Message::Binary(b)).await?,
                 Some(Frame::Text(msg)) => {
-                    let v: V = serde_json::from_str(&msg)?;
+                    let mut v: V = serde_json::from_str(&msg)?;
                     match text(&v, "type") {
                         "session.ready" => {
                             ensure!(v["input_sample_rate"] == 16000 && v["output_sample_rate"] == 48000, "unsupported voice sample rates");
@@ -124,6 +151,13 @@ async fn session(a: &Shared, client: &mut WebSocket, transcript: &mut Transcript
                         "user.text" if ready => {
                             if !text(&v, "delta").trim().is_empty() {
                                 listening = false;
+                            }
+                            if v["final"] == true {
+                                line_id += 1;
+                                v["line"] = json!(line_id);
+                                if refine { refiner.finish(a, line_id, text(&v, "text")); }
+                            } else if refine {
+                                refiner.start();
                             }
                             transcript.observe(&v);
                             client.send(event(v)).await?;
@@ -172,7 +206,7 @@ fn tool_result(result: String, events: bool) -> Frame {
 
 #[derive(Default)]
 struct Transcript {
-    lines: VecDeque<String>,
+    lines: VecDeque<(Option<u64>, String)>,
     partial: String,
 }
 impl Transcript {
@@ -194,11 +228,21 @@ impl Transcript {
             if self.lines.len() == 24 {
                 self.lines.pop_front();
             }
-            self.lines.push_back(format!("{speaker}: {line}"));
+            self.lines
+                .push_back((v["line"].as_u64(), format!("{speaker}: {line}")));
+        }
+    }
+    fn revise(&mut self, id: u64, line: &str) {
+        if let Some((_, current)) = self.lines.iter_mut().find(|(key, _)| *key == Some(id)) {
+            *current = format!("User: {line}");
         }
     }
     fn excerpt(&self) -> String {
-        let mut lines = self.lines.iter().cloned().collect::<Vec<_>>();
+        let mut lines = self
+            .lines
+            .iter()
+            .map(|(_, s)| s.clone())
+            .collect::<Vec<_>>();
         if !self.partial.is_empty() {
             lines.push(format!("User: {}", self.partial));
         }

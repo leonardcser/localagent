@@ -11,6 +11,7 @@ export type CallState = "idle" | "connecting" | "starting" | "live" | "ended";
 export interface Caption {
   id: number;
   role: "user" | "assistant";
+  line?: number;
   text: string;
   done: boolean;
 }
@@ -20,6 +21,7 @@ interface ServerEvent {
     | "starting"
     | "session.ready"
     | "user.text"
+    | "user.revised"
     | "reply.started"
     | "reply.text"
     | "reply.done"
@@ -29,6 +31,7 @@ interface ServerEvent {
   text?: string;
   delta?: string;
   final?: boolean;
+  line?: number;
   working?: boolean;
   code?: string;
   message?: string;
@@ -229,6 +232,13 @@ class Voice {
         this.userSpeaking = !e.final;
         this.caption("user", e, Boolean(e.final));
         break;
+      case "user.revised": {
+        const caption = this.captions.find(
+          (c) => c.role === "user" && c.done && c.line === e.line,
+        );
+        if (caption && e.line !== undefined && e.text) caption.text = e.text;
+        break;
+      }
       case "reply.started":
         this.caption("assistant", {}, true);
         this.assistantSpeaking = true;
@@ -265,7 +275,7 @@ class Voice {
   // Both speakers can have an open caption. Finals replace, not append to, partial text.
   private caption(
     role: Caption["role"],
-    event: Pick<ServerEvent, "text" | "delta">,
+    event: Pick<ServerEvent, "text" | "delta" | "line">,
     done: boolean,
   ) {
     const open = this.captions.find((c) => c.role === role && !c.done);
@@ -275,8 +285,15 @@ class Voice {
     if (open) {
       open.text = text;
       open.done = done;
+      open.line = event.line;
     } else if (text) {
-      this.captions.push({ id: ++this.nextId, role, text, done });
+      this.captions.push({
+        id: ++this.nextId,
+        role,
+        text,
+        done,
+        line: event.line,
+      });
       if (this.captions.length > MAX_CAPTIONS) this.captions.shift();
     }
   }

@@ -58,7 +58,12 @@ These keys take objects with `url`, `key_env`, `model` and `user`:
   for captions, `--continuation` for long calls and `--no-memory-tool`.
   The gateway sends recent chat context and microphone audio to this endpoint.
   PCM16 is 16 kHz up and 48 kHz down. The server selects the model and voice.
-  `stt` and `tts` are for dictation and read-aloud, not live calls.
+  When `stt.url` is configured, the gateway also sends completed speech
+  segments to that endpoint to refine live captions. Use a trusted server
+  supporting OpenAI multipart WAV uploads and `stream=true` transcription
+  deltas, such as vLLM with Whisper Large V3. Set `stt.model` to select a model
+  or leave it empty for the router default. Without `stt`, calls use native
+  captions only. `tts` is for read-aloud, not live calls.
 - `location`: Home Assistant base URL, with the entity ID in `user`.
 
 The gateway resumes queued image requests on restart. The image provider must

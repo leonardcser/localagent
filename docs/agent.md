@@ -79,6 +79,11 @@ voice assistant. Interrupting speech stops playback, not the task. Ask about
 tasks, habits or goals and they appear on the call screen while the assistant
 sums them up.
 
+Captions appear as you speak. With transcription configured, each line can
+be corrected after a pause. The assistant listens directly to your audio and
+does not wait for these edits. Corrections update the call transcript, not
+requests already sent to the agent.
+
 AmphionLive handles conversation and delegates requests to the same agent as
 text chat. Calls start with recent chat context. Delegated requests and results
 appear in chat, including work that finishes after hang-up. A correction runs
