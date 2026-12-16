@@ -14,34 +14,45 @@ let {
   onpick,
   oncreate,
   creating = false,
+  placeholder = "Find a task or habit",
+  browse = true,
 }: {
   query?: string;
   ref?: HTMLInputElement;
   creating?: boolean;
   onpick: (owner: Owner, title: string) => void;
-  /** Enter on a title that matches no task creates one. */
-  oncreate: (title: string) => void;
+  /** Enter on a title that matches no task creates one; without it, the
+   * title stays as typed. */
+  oncreate?: (title: string) => void;
+  placeholder?: string;
+  /** Suggests recent tasks and habits before anything is typed. */
+  browse?: boolean;
 } = $props();
 
+// Without a create row, nothing is picked until the arrows move: Enter keeps
+// the typed title.
+let first = $derived(oncreate ? 0 : -1);
 let active = $state(0);
 
-let matches = $derived(matchingOwners(tasks.all, habits.all, query));
+let matches = $derived(
+  browse || query.trim() ? matchingOwners(tasks.all, habits.all, query) : [],
+);
 
 let exact = $derived(
   matches.some((t) => t.title.toLowerCase() === query.trim().toLowerCase()),
 );
-let canCreate = $derived(query.trim() !== "" && !exact);
+let canCreate = $derived(!!oncreate && query.trim() !== "" && !exact);
 let count = $derived(matches.length + (canCreate ? 1 : 0));
 
 $effect(() => {
   void query;
-  active = 0;
+  active = first;
 });
 
 function choose(i: number) {
   const match = matches[i];
   if (match) onpick(blockOwner(match), match.title);
-  else if (canCreate) oncreate(query.trim());
+  else if (canCreate) oncreate?.(query.trim());
 }
 
 function onkeydown(e: KeyboardEvent) {
@@ -49,11 +60,13 @@ function onkeydown(e: KeyboardEvent) {
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
     if (!count) return;
-    active = (active + (e.key === "ArrowDown" ? 1 : -1) + count) % count;
+    const step = e.key === "ArrowDown" ? 1 : -1;
+    active =
+      active < 0 && step < 0 ? count - 1 : (active + step + count) % count;
     document
       .getElementById("task-picker-list")
       ?.children[active]?.scrollIntoView({ block: "nearest" });
-  } else if (e.key === "Enter") {
+  } else if (e.key === "Enter" && active >= 0) {
     e.preventDefault();
     if (count) choose(active);
   }
@@ -65,12 +78,12 @@ function onkeydown(e: KeyboardEvent) {
     bind:value={query}
     bind:ref
     icon={Search}
-    placeholder="Find a task or habit"
+    {placeholder}
     aria-label="Task or habit"
     role="combobox"
     aria-expanded={count > 0}
     aria-controls={count ? 'task-picker-list' : undefined}
-    aria-activedescendant={count ? `owner-${active}` : undefined}
+    aria-activedescendant={count && active >= 0 ? `owner-${active}` : undefined}
     autocomplete="off"
     {onkeydown}
   />

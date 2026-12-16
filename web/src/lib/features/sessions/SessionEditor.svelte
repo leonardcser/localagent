@@ -1,15 +1,19 @@
 <script lang="ts">
+import X from "@lucide/svelte/icons/x";
+import { tick } from "svelte";
 import {
   atMinutes,
   formatMinutes,
   parseMinutes,
 } from "#lib/domain/calendar.ts";
 import { addDays, localDay } from "#lib/domain/dates.ts";
-import { timer } from "#lib/domain/sessions.ts";
+import { ownerOf, type SessionOwner, timer } from "#lib/domain/sessions.ts";
+import TaskPicker from "#lib/features/calendar/TaskPicker.svelte";
 import { sessions } from "#lib/stores/sessions.svelte.ts";
 import Button from "#lib/ui/Button.svelte";
 import Dialog from "#lib/ui/Dialog.svelte";
 import Field from "#lib/ui/Field.svelte";
+import IconButton from "#lib/ui/IconButton.svelte";
 import Input from "#lib/ui/Input.svelte";
 import Textarea from "#lib/ui/Textarea.svelte";
 import { sessionLabel } from "./label.ts";
@@ -18,9 +22,8 @@ import { sessionUi } from "./sessionUi.svelte.ts";
 const formId = $props.id();
 let draft = $derived(sessionUi.draft);
 let session = $derived(draft?.kind === "edit" ? draft.session : null);
-let owner = $derived(
-  draft?.kind === "edit" ? draft.session : (draft?.owner ?? {}),
-);
+/** The task, habit or goal it is for; none for a titled session. */
+let owner = $state<SessionOwner>({});
 let owned = $derived(!!(owner.taskId || owner.habitId || owner.goalId));
 let running = $derived(!!session && !session.endAt);
 
@@ -30,6 +33,9 @@ let day = $state("");
 let from = $state("");
 let to = $state("");
 let error = $state("");
+let dayField = $state<HTMLInputElement>();
+/** The fields as opened: untouched times keep their seconds. */
+let loaded = { day: "", from: "", to: "", startAt: 0, endAt: 0 };
 
 const minutesOf = (ms: number) => {
   const d = new Date(ms);
@@ -41,6 +47,8 @@ $effect.pre(() => {
   const d = sessionUi.draft;
   if (!d) return;
   const s = d.kind === "edit" ? d.session : null;
+  const was = s ?? (d.kind === "log" ? d.owner : {});
+  owner = was.taskId || was.habitId || was.goalId ? ownerOf(was) : {};
   const start = s ? s.startAt : d.kind === "log" ? d.startAt : Date.now();
   const end = s ? s.endAt : d.kind === "log" ? d.endAt : undefined;
   title = s?.title ?? (d.kind === "log" ? (d.owner.title ?? "") : "");
@@ -49,17 +57,22 @@ $effect.pre(() => {
   from = formatMinutes(minutesOf(start));
   to = end ? formatMinutes(minutesOf(end)) : "";
   error = "";
+  loaded = { day, from, to, startAt: start, endAt: end ?? 0 };
 });
 
 /** The span in the fields; an end before the start is the next day. */
 function span(): { startAt: number; endAt?: number } | null {
   const a = parseMinutes(from);
   if (a === null || !day) return null;
-  const startAt = atMinutes(day, a);
+  const kept = day === loaded.day && from === loaded.from;
+  const startAt = kept ? loaded.startAt : atMinutes(day, a);
   if (running) return { startAt };
   const b = parseMinutes(to);
   if (b === null) return null;
-  const endAt = atMinutes(b > a ? day : addDays(day, 1), b);
+  const endAt =
+    kept && to === loaded.to && loaded.endAt
+      ? loaded.endAt
+      : atMinutes(b > a ? day : addDays(day, 1), b);
   return { startAt, endAt };
 }
 
@@ -76,13 +89,17 @@ function save(e?: Event) {
     error = "Sessions can't be in the future.";
     return;
   }
-  const text = {
-    title: owned ? undefined : title.trim() || null,
+  const fields = {
+    taskId: owner.taskId ?? null,
+    habitId: owner.habitId ?? null,
+    goalId: owner.goalId ?? null,
+    title: owned ? null : title.trim() || null,
     note: note.trim() || null,
   };
-  if (d.kind === "edit") void sessions.update(d.session.id, { ...s, ...text });
+  if (d.kind === "edit")
+    void sessions.update(d.session.id, { ...s, ...fields });
   else if (s.endAt)
-    sessions.add({ ...d.owner, ...text, startAt: s.startAt, endAt: s.endAt });
+    sessions.add({ ...fields, startAt: s.startAt, endAt: s.endAt });
   sessionUi.close();
 }
 
@@ -100,18 +117,22 @@ function onkeydown(e: KeyboardEvent) {
 <Dialog
   bind:open={() => draft !== null, (v) => { if (!v) sessionUi.close(); }}
   title={session ? "Edit session" : "Log time"}
-  subtitle={owned ? sessionLabel(owner) : undefined}
   size="sm"
 >
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions: ⌘↵ saves from any field -->
   <form id={formId} class="flex flex-col gap-4" onsubmit={save} {onkeydown}>
-    {#if !owned}
-      <Field label="What">
-        <Input bind:value={title} placeholder="Focus session" autocomplete="off" />
-      </Field>
-    {/if}
+    <Field label="What">
+      {#if owned}
+        <div class="control-well flex h-ctl-md items-center gap-2 pr-1 pl-2.5">
+          <span class="min-w-0 flex-1 truncate">{sessionLabel(owner)}</span>
+          <IconButton icon={X} size="sm" label="Pick something else" onclick={() => { owner = {}; title = ""; }} />
+        </div>
+      {:else}
+        <TaskPicker bind:query={title} browse={false} placeholder="A task, a habit or anything" onpick={async (o) => { owner = o; await tick(); dayField?.focus(); }} />
+      {/if}
+    </Field>
     <Field label="Date">
-      <Input type="date" bind:value={day} max={localDay()} required oninput={() => (error = "")} />
+      <Input type="date" bind:value={day} bind:ref={dayField} max={localDay()} required oninput={() => (error = "")} />
     </Field>
     <div class="grid grid-cols-2 gap-3">
       <Field label="Start">
@@ -119,7 +140,7 @@ function onkeydown(e: KeyboardEvent) {
       </Field>
       {#if running && session}
         <div class="flex flex-col gap-1.5">
-          <span class="text-sm font-medium text-fg-muted">Running</span>
+          <span class="text-sm font-medium text-fg-muted">This session</span>
           <span class="flex h-ctl-md items-center tabular-nums text-focus">{timer(sessions.now - session.startAt)}</span>
         </div>
       {:else}
