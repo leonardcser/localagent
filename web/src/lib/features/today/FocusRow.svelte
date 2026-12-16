@@ -3,10 +3,9 @@ import Play from "@lucide/svelte/icons/play";
 import Square from "@lucide/svelte/icons/square";
 import X from "@lucide/svelte/icons/x";
 import type { Task } from "#lib/api/types.ts";
-import { atMinutes } from "#lib/domain/calendar.ts";
-import { addDays, duration, durationLabel } from "#lib/domain/dates.ts";
+import { duration, durationLabel } from "#lib/domain/dates.ts";
 import { goalOf } from "#lib/domain/goals.ts";
-import { spent, timer } from "#lib/domain/sessions.ts";
+import { timer } from "#lib/domain/sessions.ts";
 import { lookColor, lookIcon } from "#lib/features/icons/icons.ts";
 import { toggleDone } from "#lib/features/tasks/actions.ts";
 import { taskUi } from "#lib/features/tasks/taskUi.svelte.ts";
@@ -32,23 +31,8 @@ let done = $derived(task.status === "done");
 let running = $derived(sessions.isRunning({ taskId: task.id }));
 let goalId = $derived(goalOf(task, tasks.byId));
 let goal = $derived(goalId ? goals.byId.get(goalId) : undefined);
-// Time spent on it this day, the running session included.
-let ms = $derived(
-  spent(
-    sessions.list,
-    atMinutes(day, 0),
-    atMinutes(addDays(day, 1), 0),
-    sessions.time,
-    (s) => s.taskId === task.id,
-  ),
-);
-let time = $derived(
-  running && sessions.running
-    ? timer(sessions.now - sessions.running.startAt)
-    : ms >= 60_000
-      ? duration(ms)
-      : "",
-);
+let ms = $derived(sessions.today({ taskId: task.id }));
+let time = $derived(running ? timer(ms) : ms >= 60_000 ? duration(ms) : "");
 </script>
 
 {#snippet leading()}
@@ -73,7 +57,7 @@ let time = $derived(
     <IconButton icon={X} label="Take {task.title} out of focus" size="sm" class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 touch:hidden"
       onclick={() => tasks.setFocus(task.id, day, false)} />
     {#if next && !running}
-      <Button size="sm" variant="primary" icon={Play} onclick={() => sessions.start({ taskId: task.id })}>Start</Button>
+      <Button size="sm" variant="focus" icon={Play} onclick={() => sessions.start({ taskId: task.id })}>Start</Button>
     {:else if !done}
       <IconButton icon={running ? Square : Play} label={running ? 'Stop session' : `Start ${task.title}`} pressed={running}
         class={running ? 'text-focus [&_svg]:fill-current' : ''} onclick={() => sessions.toggle({ taskId: task.id })} />

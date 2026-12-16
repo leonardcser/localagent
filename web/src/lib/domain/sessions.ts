@@ -1,4 +1,4 @@
-import type { Session, Task } from "#lib/api/types.ts";
+import type { Session, SessionPatch, Task } from "#lib/api/types.ts";
 
 /** A span of time; open while it has no end. */
 type Span = Pick<Session, "startAt" | "endAt">;
@@ -34,6 +34,31 @@ export function blocked(
     from,
     to,
     to,
+  );
+}
+
+/** What a session is for: one task, habit or goal, else its title. */
+export type SessionOwner = Pick<
+  SessionPatch,
+  "taskId" | "habitId" | "goalId" | "title"
+>;
+
+/** Just what `s` is for. */
+export function ownerOf(s: SessionOwner): SessionOwner {
+  if (s.taskId) return { taskId: s.taskId };
+  if (s.habitId) return { habitId: s.habitId };
+  if (s.goalId) return { goalId: s.goalId };
+  return { title: s.title ?? undefined };
+}
+
+/** Whether two sessions are for the same thing; untitled ones all match. */
+export function sameOwner(a: SessionOwner, b: SessionOwner): boolean {
+  const [x, y] = [ownerOf(a), ownerOf(b)];
+  return (
+    x.taskId === y.taskId &&
+    x.habitId === y.habitId &&
+    x.goalId === y.goalId &&
+    (x.title || "") === (y.title || "")
   );
 }
 

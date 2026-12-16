@@ -1,6 +1,6 @@
 import { goals } from "#lib/stores/goals.svelte.ts";
 import { habits } from "#lib/stores/habits.svelte.ts";
-import type { SessionOwner } from "#lib/stores/sessions.svelte.ts";
+import type { SessionOwner } from "#lib/domain/sessions.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 
 /** What a session is for, in words: its task, habit or goal, or its title. */

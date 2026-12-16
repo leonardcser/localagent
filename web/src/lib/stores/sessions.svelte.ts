@@ -10,7 +10,14 @@ import {
 } from "#lib/api/sessions.ts";
 import type { Goal, Session, SessionPatch } from "#lib/api/types.ts";
 import { atMinutes } from "#lib/domain/calendar.ts";
+import { addDays } from "#lib/domain/dates.ts";
 import { forGoal } from "#lib/domain/goals.ts";
+import {
+  ownerOf,
+  type SessionOwner,
+  sameOwner,
+  spent,
+} from "#lib/domain/sessions.ts";
 import { clock } from "./clock.svelte.ts";
 import { habits } from "./habits.svelte.ts";
 import { tasks } from "./tasks.svelte.ts";
@@ -19,12 +26,18 @@ import { undoable } from "./undo.ts";
 
 /** Sessions stopped sooner than this are dropped, with an Undo. */
 const SHORTEST = 60_000;
+const PAUSED_KEY = "session-paused";
 
-/** What a session is for: one task, habit or goal, or a title. */
-export type SessionOwner = Pick<
-  SessionPatch,
-  "taskId" | "habitId" | "goalId" | "title"
->;
+/** The session paused today on this device, if any. */
+function loadPaused(): SessionOwner | null {
+  if (typeof localStorage === "undefined") return null;
+  try {
+    const { owner, day } = JSON.parse(localStorage.getItem(PAUSED_KEY) ?? "{}");
+    return owner && day === clock.today ? owner : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Work sessions over the window pages ask for, plus the running one, kept
@@ -44,6 +57,8 @@ class Sessions {
   private timer: ReturnType<typeof setInterval> | undefined;
   private hidden = $state(new Set<string>());
   readonly creates = new Creates();
+  /** What was paused today, to resume; remembered on this device. */
+  paused = $state<SessionOwner | null>(loadPaused());
 
   list = $derived(this.all.filter((s) => !this.hidden.has(s.id)));
   /** The time: to the second while a session runs, else to the minute. */
@@ -51,6 +66,8 @@ class Sessions {
     return this.running ? this.now : clock.now;
   }
   running = $derived(this.list.find((s) => !s.endAt));
+  /** The running session, else what was paused. */
+  current = $derived<SessionOwner | null>(this.running ?? this.paused);
   byId = $derived(new Map(this.list.map((s) => [s.id, s])));
 
   constructor() {
@@ -151,8 +168,16 @@ class Sessions {
     );
   }
 
+  /** Time on `owner` today, the running session included. */
+  today(owner: SessionOwner): number {
+    const from = atMinutes(clock.today, 0);
+    const to = atMinutes(addDays(clock.today, 1), 0);
+    return spent(this.list, from, to, this.time, (s) => sameOwner(s, owner));
+  }
+
   /** Starts a session now, stopping the running one. */
   async start(owner: SessionOwner) {
+    this.setPaused(null);
     const before = this.all;
     const previous = this.running;
     const now = Date.now();
@@ -180,8 +205,37 @@ class Sessions {
   }
 
   async stop() {
+    this.setPaused(null);
+    await this.end();
+  }
+
+  /** Stops the running session and keeps what it was for, to resume. */
+  async pause() {
     const running = this.running;
-    if (!running) return;
+    if (running && (await this.end(false))) this.setPaused(ownerOf(running));
+  }
+
+  resume() {
+    if (this.paused) void this.start(this.paused);
+  }
+
+  private setPaused(owner: SessionOwner | null) {
+    this.paused = owner;
+    if (owner)
+      localStorage.setItem(
+        PAUSED_KEY,
+        JSON.stringify({ owner, day: clock.today }),
+      );
+    else localStorage.removeItem(PAUSED_KEY);
+  }
+
+  /**
+   * Ends the running session; false if there was none or it failed. A short
+   * one is dropped as a misclick, unless it is only paused.
+   */
+  private async end(dropShort = true): Promise<boolean> {
+    const running = this.running;
+    if (!running) return false;
     const before = this.all;
     this.upsert({
       ...running,
@@ -193,15 +247,21 @@ class Sessions {
     } catch (err) {
       this.all = before;
       reportError(err, "Couldn't stop the session", () => this.stop());
-      return;
+      return false;
     }
-    this.dropIfShort(running.id);
+    if (dropShort) this.dropIfShort(running.id);
+    return true;
   }
 
-  /** Drops a session stopped within a minute: most likely a misclick. */
+  /**
+   * Drops a session stopped within a minute, most likely a misclick, unless
+   * it continues time already spent on the same thing today.
+   */
   private dropIfShort(id: string) {
     const s = this.byId.get(id);
-    if (s?.endAt && s.endAt - s.startAt < SHORTEST)
+    if (!s?.endAt) return;
+    const length = s.endAt - s.startAt;
+    if (length < SHORTEST && this.today(s) <= length)
       this.remove(id, "Session under a minute discarded");
   }
 

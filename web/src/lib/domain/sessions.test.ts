@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 import type { Session, Task } from "../api/types.ts";
-import { accuracy, accuracyLabel, blocked, spent, timer } from "./sessions.ts";
+import {
+  accuracy,
+  accuracyLabel,
+  blocked,
+  sameOwner,
+  spent,
+  timer,
+} from "./sessions.ts";
 
 const min = 60_000;
 const s = (
@@ -58,4 +65,12 @@ test("timers and estimates read plainly", () => {
   expect(a).toMatchObject({ items: 1, ratio: 1.4 });
   expect(accuracyLabel(1.4)).toBe("takes 40% longer than planned");
   expect(accuracyLabel(1.05)).toBe("on estimate");
+});
+
+test("sessions are for the same thing by task, habit or goal, else by title", () => {
+  expect(sameOwner({ taskId: "a", title: "old" }, { taskId: "a" })).toBe(true);
+  expect(sameOwner({ taskId: "a" }, { habitId: "a" })).toBe(false);
+  expect(sameOwner({ title: "Reading" }, { title: "Reading" })).toBe(true);
+  expect(sameOwner({ title: "Reading" }, {})).toBe(false);
+  expect(sameOwner({}, { title: null })).toBe(true);
 });

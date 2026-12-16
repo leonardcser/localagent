@@ -8,7 +8,7 @@ import {
   type IconComponent,
 } from "./types.ts";
 
-type Variant = "primary" | "secondary" | "ghost" | "danger";
+type Variant = "primary" | "secondary" | "ghost" | "danger" | "focus";
 
 let {
   variant = "secondary",
@@ -32,6 +32,7 @@ const variants: Record<Variant, string> = {
     "bg-fill text-fg hover:bg-fill-strong shadow-[inset_0_0_0_1px_var(--color-border)]",
   ghost: "text-fg-muted hover:bg-hover hover:text-fg",
   danger: "bg-danger/12 text-danger hover:bg-danger/18",
+  focus: "bg-focus text-bg hover:bg-focus/90",
 };
 
 let classes = $derived(

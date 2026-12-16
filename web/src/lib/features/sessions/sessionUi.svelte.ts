@@ -1,5 +1,5 @@
 import type { Session } from "#lib/api/types.ts";
-import type { SessionOwner } from "#lib/stores/sessions.svelte.ts";
+import type { SessionOwner } from "#lib/domain/sessions.ts";
 
 /** The session being edited, or a new one being logged after the fact. */
 export type SessionDraft =

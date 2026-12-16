@@ -10,7 +10,6 @@ import { areaHref, SEPARATOR, type TagNode } from "#lib/domain/tags.ts";
 import AreaMenu from "#lib/features/areas/AreaMenu.svelte";
 import { areaHue, markColor } from "#lib/features/areas/areaColor.ts";
 import { chat } from "#lib/stores/chat.svelte.ts";
-import { sessions } from "#lib/stores/sessions.svelte.ts";
 import { tags } from "#lib/stores/tags.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import { cn } from "#lib/ui/cn.ts";
@@ -228,7 +227,7 @@ function rename(node: TagNode, name: string) {
   </div>
 
   <div class={cn("flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto pb-3", compact ? "px-2" : "px-3")}>
-    {#if sessions.running}<SessionPill {compact} />{/if}
+    <SessionPill {compact} />
 
     <div class="flex flex-col gap-px">
       <SidebarItem
