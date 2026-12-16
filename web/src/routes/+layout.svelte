@@ -3,8 +3,12 @@ import "../app.css";
 import { Tooltip } from "bits-ui";
 import { ModeWatcher } from "mode-watcher";
 import { onMount, tick, untrack } from "svelte";
-import { goto, preloadCode } from "$app/navigation";
-import { page } from "$app/state";
+import { beforeNavigate, goto, preloadCode } from "$app/navigation";
+import { page, updated } from "$app/state";
+import {
+  applyNewVersion,
+  watchForUpdates,
+} from "#lib/features/shell/appUpdate.ts";
 import CommandPalette from "#lib/features/shell/CommandPalette.svelte";
 import SessionNotice from "#lib/features/shell/SessionNotice.svelte";
 import ShortcutsDialog from "#lib/features/shell/ShortcutsDialog.svelte";
@@ -64,7 +68,7 @@ $effect(() => {
   if (!ready) return;
   // Store reads during startup must not restart the live connection.
   return untrack(() => {
-    const stop = live.start();
+    const stop = live.start(async () => !(await applyNewVersion()));
     void tick()
       .then(() =>
         Promise.race([
@@ -101,6 +105,11 @@ $effect(() => {
   void goto(url, { shallow: true, replace: true, state: { taskId: id } });
 });
 
+// After a deploy, the next navigation loads the new build.
+beforeNavigate(({ willUnload, to }) => {
+  if (updated.current && !willUnload && to?.url) location.href = to.url.href;
+});
+
 // Show "Reconnecting" only for drops that last, not for instant retries.
 let offline = $state(false);
 $effect(() => {
@@ -119,6 +128,7 @@ onMount(() => {
   const stopSession = session.start();
   const stopShortcuts = installShortcuts();
   const stopKeyboard = trackKeyboard();
+  const stopUpdates = watchForUpdates();
   registerServiceWorker();
   // Keep the clock right across midnight and after the phone wakes up.
   const tick = () => clock.tick();
@@ -135,6 +145,7 @@ onMount(() => {
     stopSession();
     stopShortcuts();
     stopKeyboard();
+    stopUpdates();
     clearInterval(timer);
     document.removeEventListener("visibilitychange", tick);
     document.removeEventListener("visibilitychange", flush);

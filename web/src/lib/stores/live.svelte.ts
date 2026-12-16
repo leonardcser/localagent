@@ -124,13 +124,21 @@ class Live {
     if (links.loaded) links.refresh();
   }
 
-  start(): () => void {
+  /**
+   * Opens the connection and loads shell data. After a reconnect, `resumed`
+   * runs first: the gateway may have restarted with a new build, and catching
+   * up is skipped when it answers false.
+   */
+  start(resumed: () => Promise<boolean>): () => void {
     this.sync();
     const close = connectEvents({
       onEvent: (e) => this.dispatch(e),
-      onOpen: (resumed) => {
+      onOpen: (reconnected) => {
         this.online = true;
-        if (resumed) this.sync();
+        if (reconnected)
+          void resumed().then((catchUp) => {
+            if (catchUp) this.sync();
+          });
       },
       onDown: () => {
         this.online = false;
