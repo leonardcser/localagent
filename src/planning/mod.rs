@@ -15,6 +15,7 @@ mod recurrence;
 mod reports;
 mod routes;
 mod sessions;
+mod show;
 mod sync;
 mod tags;
 mod tasks;

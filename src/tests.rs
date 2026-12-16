@@ -100,6 +100,44 @@ async fn assistant_creates_task_and_restores_history() {
     );
 }
 #[tokio::test]
+async fn each_request_extends_the_last_across_chat_and_voice() {
+    let (_dir, app, requests) = fixture(
+        vec![
+            tool("show", json!({"kind":"tasks","ids":["missing"]})),
+            json!({"content":"Nothing to show"}),
+            json!({"content":"On a call"}),
+            json!({"content":"Back in chat"}),
+        ],
+        3,
+    )
+    .await;
+    for (role, text) in [
+        (agent::Role::Chat, "show my tasks"),
+        (agent::Role::Voice, "hello"),
+        (agent::Role::Chat, "bye"),
+    ] {
+        agent::deliver(&app, role, smelt_sdk::Content::text(text))
+            .await
+            .unwrap();
+    }
+    let log = requests.lock().unwrap();
+    let messages: Vec<&Vec<V>> = log
+        .iter()
+        .map(|r| r["messages"].as_array().unwrap())
+        .collect();
+    assert_eq!(messages.len(), 4);
+    for pair in messages.windows(2) {
+        assert!(pair[1].starts_with(pair[0]), "prompt prefix changed");
+    }
+    let text = |i: usize| V::Array(messages[i].clone()).to_string();
+    assert!(!messages[0][0].to_string().contains("Local time"));
+    assert!(text(0).contains("Local time: "));
+    assert!(text(1).contains("unknown task ids: missing"));
+    assert!(text(2).contains("The user sees the call screen"));
+    assert!(text(3).contains("is no longer active"));
+}
+
+#[tokio::test]
 async fn chat_reports_invalid_and_corrected_tool_calls_live_and_in_history() {
     let (_dir, app, _) = fixture(
         vec![

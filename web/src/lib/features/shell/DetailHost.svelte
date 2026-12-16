@@ -1,5 +1,6 @@
 <script lang="ts">
 import TaskDetail from "#lib/features/tasks/TaskDetail.svelte";
+import { voice } from "#lib/features/voice/voice.svelte.ts";
 import { taskUi } from "#lib/features/tasks/taskUi.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import Drawer from "#lib/ui/Drawer.svelte";
@@ -34,6 +35,7 @@ function onkeydown(e: KeyboardEvent) {
   title={task?.title ?? page?.title ?? "Details"}
   overlay={detail.overlay}
   fill={!!task}
+  modal={voice.active}
   onclose={() => (task ? taskUi.close() : page?.close())}
 >
   {#snippet children(sheet)}

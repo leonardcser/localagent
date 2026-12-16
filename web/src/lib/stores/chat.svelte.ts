@@ -7,6 +7,7 @@ import {
 } from "#lib/api/chat.ts";
 import { reportError } from "#lib/api/client.ts";
 import type { ActivityEvent, ChatMessage } from "#lib/api/types.ts";
+import { type Shown, shownBy } from "#lib/domain/shown.ts";
 import {
   buildTimeline,
   fromMessage,
@@ -31,6 +32,8 @@ class Chat {
   unread = $state(0);
   /** Set by the Agent page while it is mounted. */
   viewing = false;
+  /** What the agent showed live since the app opened, oldest first. */
+  shown = $state<Shown[]>([]);
   /** Bumped to ask the composer to take focus (palette, "c" shortcut). */
   focusRequest = $state(0);
   /** This device stopped the turn: a message taken back returns to the draft. */
@@ -116,6 +119,8 @@ class Chat {
     const queued = this.items.find((i) => i.type === "message" && i.queued);
     if (queued && queued.type === "message") queued.queued = false;
     this.items.push({ type: "activity", ...event });
+    const view = shownBy(event);
+    if (view) this.shown.push(view);
   }
 
   async send() {

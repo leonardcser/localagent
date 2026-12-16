@@ -8,6 +8,7 @@ let {
   open,
   title,
   overlay = false,
+  modal = false,
   fill = false,
   onclose,
   children,
@@ -20,6 +21,8 @@ let {
    * beside it, so a page that fills the pane keeps its width.
    */
   overlay?: boolean;
+  /** A dialog on every screen, for a page that is covered, such as by a call. */
+  modal?: boolean;
   /** On narrow screens, take the full height whatever the content. */
   fill?: boolean;
   onclose: () => void;
@@ -32,7 +35,7 @@ const wide = new MediaQuery("min-width: 56.25rem");
 
 <!-- A detail panel: beside or over the page on wide screens, a bottom sheet
      on narrow ones. -->
-{#if wide.current}
+{#if wide.current && !modal}
   {#if open}
     <aside
       aria-label={title}

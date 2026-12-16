@@ -1,7 +1,9 @@
 <script lang="ts">
 import { onMount } from "svelte";
+import ShownItems from "#lib/features/agent/ShownItems.svelte";
 import { voice } from "./voice.svelte.ts";
 
+let overlayEl = $state<HTMLElement>();
 let captionsEl = $state<HTMLElement>();
 
 const status = $derived(
@@ -24,7 +26,11 @@ $effect(() => {
 
 onMount(() => {
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === "Escape") voice.stop();
+    // Escape closes a menu or dialog opened over the call, not the call.
+    const layer = (e.target as Element).closest?.(
+      "[role=menu],[role=dialog],[data-popover-content]",
+    );
+    if (e.key === "Escape" && (!layer || layer === overlayEl)) voice.stop();
   };
   window.addEventListener("keydown", onKey);
   return () => {
@@ -34,12 +40,16 @@ onMount(() => {
 });
 </script>
 
-<div class="voice" role="dialog" aria-modal="true" aria-label="Voice call">
+<div class="voice" bind:this={overlayEl} role="dialog" aria-modal="true" aria-label="Voice call">
   <header>
     <span class="status" class:waiting={voice.state === "connecting" || voice.state === "starting"} aria-live="polite">{status}</span>
     <span class="who" class:on={voice.userSpeaking}>You</span>
     <span class="who" class:on={voice.assistantSpeaking}>Assistant</span>
   </header>
+
+  {#if voice.shown}
+    <div class="shown"><ShownItems view={voice.shown} /></div>
+  {/if}
 
   <div class="captions" bind:this={captionsEl} aria-live="polite">
     {#each voice.captions as c (c.id)}
@@ -76,7 +86,8 @@ onMount(() => {
     --line: var(--color-border, rgba(127, 127, 127, 0.25));
     position: fixed;
     inset: 0;
-    z-index: 70;
+    /* Over the app, under the menus and dialogs its shown rows open. */
+    z-index: 45;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -121,6 +132,25 @@ onMount(() => {
     padding-top: 20vh;
     font-size: 18px;
     line-height: 1.45;
+  }
+  .shown {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    width: 100%;
+    max-width: 640px;
+    margin: 0 auto;
+    padding-top: 8px;
+  }
+  /* Every shown item may be gone: then the captions take the space back. */
+  .shown:empty {
+    display: none;
+  }
+  .shown:not(:empty) + .captions {
+    flex: 0 1 auto;
+    max-height: 30vh;
+    padding-top: 0;
+    font-size: 16px;
   }
   .captions p {
     margin: 0;

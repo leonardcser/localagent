@@ -38,6 +38,10 @@ a REPL with `localagent agent`.
 - `tags` manages hierarchical tags. A top-level tag is an area with a color.
 - `links` manages bookmarks, on a project or on their own.
 - `statistics` compares periods with the preceding periods.
+- `show` displays tasks, goals or the day's habits as live rows in the reply,
+  the same rows the app uses. You can check them off right there, and they
+  update when the items change. During a call they also appear on the call
+  screen.
 
 Connecting a CalDAV account needs a password, and uploading a project picture
 needs a file, so both happen in the app only.
@@ -67,7 +71,9 @@ in the evening, within the normal notification budget. Run one by hand with
 Use the phone button in chat for a hands-free call. The microphone button
 instead dictates a message you can edit before sending. A short chime plays
 once the voice engine is ready to listen. You can talk over the
-voice assistant. Interrupting speech stops playback, not the task.
+voice assistant. Interrupting speech stops playback, not the task. Ask about
+tasks, habits or goals and they appear on the call screen while the assistant
+sums them up.
 
 AmphionLive handles conversation and delegates requests to the same agent as
 text chat. Calls start with recent chat context. Delegated requests and results

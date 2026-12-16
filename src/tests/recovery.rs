@@ -60,7 +60,16 @@ async fn completed_tool_survives_round_limit_and_restart_without_a_reply() {
         .await
         .unwrap();
     let log = requests.lock().unwrap();
-    let messages = &log[1]["messages"];
+    let messages: Vec<&V> = log[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| {
+            !m["content"]
+                .as_str()
+                .is_some_and(|c| c.starts_with("[smelt:context]"))
+        })
+        .collect();
     assert_eq!(messages[1]["content"], "add task");
     assert_eq!(messages[2]["tool_calls"][0]["function"]["name"], "tasks");
     assert_eq!(messages[3]["role"], "tool");

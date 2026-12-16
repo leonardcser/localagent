@@ -6,9 +6,11 @@ import Volume2 from "@lucide/svelte/icons/volume-2";
 import { mediaUrl } from "#lib/api/chat.ts";
 import type { ActivityEvent } from "#lib/api/types.ts";
 import { clockTime } from "#lib/domain/dates.ts";
+import { shownIn } from "#lib/domain/shown.ts";
 import IconButton from "#lib/ui/IconButton.svelte";
 import ActivityTrace from "./ActivityTrace.svelte";
 import Prose from "./Prose.svelte";
+import ShownItems from "./ShownItems.svelte";
 import { readAloud } from "./readAloud.svelte.ts";
 
 let {
@@ -38,6 +40,7 @@ let speaking = $derived(readAloud.current === key);
 
 <article class="group flex flex-col gap-1">
   {#if trace.length > 0}<ActivityTrace {trace} />{/if}
+  {#each shownIn(trace) as view, i (i)}<ShownItems {view} />{/each}
   {#each media as name (name)}
     <a href={mediaUrl(name)} target="_blank" rel="noopener" class="self-start">
       <img src={mediaUrl(name)} alt="" class="max-h-96 max-w-full rounded-lg border border-border" loading="lazy" />

@@ -117,7 +117,7 @@ pub fn tools(app: &Shared) -> Result<CombinedTools> {
             }
         })?);
     }
-    Ok(tools)
+    Ok(tools.with(super::show::tool(app)?))
 }
 
 impl Batch {

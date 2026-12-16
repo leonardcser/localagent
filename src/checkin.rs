@@ -123,8 +123,9 @@ pub(crate) async fn decide(app: &Shared, payload: V) -> Result<String> {
         .client
         .agent(&app.model)
         .system_prompt(format!(
-            "{}\n{}",
+            "{}\n{}\n{}",
             agent::prompt(app),
+            agent::local_time(),
             include_str!("../prompts/checkin-system.txt")
         ))
         .tools(checkin)

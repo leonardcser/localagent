@@ -1,5 +1,7 @@
 // /api/voice streams PCM both ways alongside AmphionLive captions and agent status.
 
+import type { Shown } from "#lib/domain/shown.ts";
+import { chat } from "#lib/stores/chat.svelte.ts";
 import readyCueUrl from "./ready.mp3";
 import workletUrl from "./worklet.ts?worker&url";
 
@@ -65,9 +67,16 @@ class Voice {
   private readyCue: Promise<AudioBuffer | null> | null = null;
   private ws: WebSocket | null = null;
   private nextId = 0;
+  /** How many views the agent had shown before this call. */
+  private shownBefore = $state(0);
 
   get active() {
     return this.state !== "idle";
+  }
+
+  /** The last items the agent showed during this call. */
+  get shown(): Shown | undefined {
+    return chat.shown.length > this.shownBefore ? chat.shown.at(-1) : undefined;
   }
 
   /** Starts a call. Call it from a user gesture: iOS only unlocks audio there. */
@@ -76,6 +85,7 @@ class Voice {
     this.state = "connecting";
     this.error = "";
     this.captions = [];
+    this.shownBefore = chat.shown.length;
     this.muted =
       this.userSpeaking =
       this.assistantSpeaking =

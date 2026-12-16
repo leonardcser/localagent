@@ -1,11 +1,13 @@
 <script lang="ts">
 import { dayHeading } from "#lib/domain/dates.ts";
+import { shownIn } from "#lib/domain/shown.ts";
 import type { Entry } from "#lib/domain/timeline.ts";
 import { chat } from "#lib/stores/chat.svelte.ts";
 import ActivityTrace from "./ActivityTrace.svelte";
 import AgentCard from "./AgentCard.svelte";
 import AgentReply from "./AgentReply.svelte";
 import ErrorRow from "./ErrorRow.svelte";
+import ShownItems from "./ShownItems.svelte";
 import UserMessage from "./UserMessage.svelte";
 
 let { entries }: { entries: Entry[] } = $props();
@@ -41,6 +43,7 @@ let { entries }: { entries: Entry[] } = $props();
         <p class="text-sm text-fg-subtle">Stopped</p>
       {:else if entry.kind === "trace"}
         <ActivityTrace trace={entry.trace} live={chat.processing} />
+        {#each shownIn(entry.trace) as view, i (i)}<ShownItems {view} />{/each}
       {/if}
     </div>
   {/if}
