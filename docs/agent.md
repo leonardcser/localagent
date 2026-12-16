@@ -1,0 +1,58 @@
+# Planning with the agent
+
+Ask in chat to create tasks and subtasks, record progress, manage habits, plan
+around appointments, organize tags and bookmarks, or compare periods. The agent
+uses the same records as the app. Device preferences, such as the first
+weekday, stay in the browser.
+
+Run one turn from the command line with `localagent agent -m "hello"`, or start
+a REPL with `localagent agent`.
+
+## Tools
+
+- `tasks` lists, creates, edits, moves, completes, cancels, reopens or deletes
+  tasks. `due` is when you plan to do a task. `deadline` is when it must be
+  done, or `eventId` ties it to the start of a calendar event such as an exam.
+  Repeating tasks take an RFC 5545 rule and repeat from their schedule or from
+  completion. `focus` and `unfocus` make a task one of a day's focus tasks.
+  `goalId` links it to a goal.
+- `calendar` reads the agenda with free gaps and overlaps. It manages events,
+  time blocks for tasks and habits, single occurrences of repeating events,
+  calendars, `.ics` feeds and imports. A task deadline does not reserve time.
+- `habits` manages schedules, appearance, quantities, check-ins, days off,
+  archives and the daily target. Use `delta` to add to an amount or `amount` to
+  replace it. Avoid habits record slips with `done: false`.
+- `goals` lists, creates and updates goals, logs progress on number goals, and
+  closes a period: `achieve`, `next` (on to the next period) or `drop`.
+- `sessions` starts, stops, logs and lists work sessions, with time spent.
+- `tags` manages hierarchical tags. A top-level tag is an area with a color.
+- `links` manages bookmarks.
+- `statistics` compares periods with the preceding periods.
+
+Connecting a CalDAV account needs a password, so it happens in the app only.
+
+## Batches
+
+For a single change or a batch, use `items`. For example, with `tasks`:
+
+```json
+{"items":[{"action":"create","title":"Review notes"},{"action":"create","title":"Buy coffee"}]}
+```
+
+Each item runs independently, in order, up to 100. Results are indexed from
+zero. Retry only failures. Use returned IDs in later calls to link records.
+Local dates default to server time. Pass `timezone`, such as `Europe/Zurich`,
+when needed.
+
+## Check-ins
+
+Check-ins are opt-in proactive turns (see [Configuration](config.md)). They
+fetch Hacker News and Hugging Face stories and can suggest a nearby habit goal
+in the evening, within the normal notification budget. Run one by hand with
+`localagent checkin`.
+
+## Memory
+
+Chat, CLI, scheduled events and voice keep independent histories. Before
+summarizing older exchanges, the agent tries to save important details to
+daily notes in `workspace/memory`.

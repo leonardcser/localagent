@@ -1,0 +1,338 @@
+use crate::{App, Shared, agent, gateway, planning};
+use axum::{Json, Router, routing::post};
+use serde_json::{Value as V, json};
+use std::sync::{Arc, Mutex};
+use tempfile::TempDir;
+mod planner;
+mod recovery;
+mod voice;
+
+async fn serve(router: Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    format!("http://{addr}")
+}
+type Requests = Arc<Mutex<Vec<V>>>;
+async fn fixture(replies: Vec<V>, limit: usize) -> (TempDir, Shared, Requests) {
+    let root = tempfile::tempdir().unwrap();
+    let seen: Requests = Default::default();
+    let log = seen.clone();
+    let router = Router::new().route(
+        "/v1/chat/completions",
+        post(move |Json(req): Json<V>| {
+            let mut calls = log.lock().unwrap();
+            let stream = req["stream"] == true;
+            let delta = replies
+                .get(calls.len())
+                .cloned()
+                .unwrap_or_else(|| json!({"content":"unexpected"}));
+            calls.push(req);
+            async move {
+                let finish = if delta.get("tool_calls").is_some() {
+                    "tool_calls"
+                } else {
+                    "stop"
+                };
+                if !stream {
+                    let data = json!({"id":"test", "object":"chat.completion", "model":"test",
+                    "choices":[{"index":0, "message":delta, "finish_reason":finish}]});
+                    return ([("content-type", "application/json")], data.to_string());
+                }
+                let data = json!({"id":"test", "object":"chat.completion.chunk", "model":"test",
+                "choices":[{"delta":delta,"index":0,"finish_reason":finish}]});
+                (
+                    [("content-type", "text/event-stream")],
+                    format!("data: {data}\n\ndata: [DONE]\n\n"),
+                )
+            }
+        }),
+    );
+    let url = serve(router).await;
+    let mut app = App::open(root.path()).unwrap();
+    let state = Arc::get_mut(&mut app).unwrap();
+    state.cfg.max_iterations = limit;
+    state.model =
+        smelt_sdk::ModelTarget::new("openai-compatible", format!("{url}/v1"), "test", "test");
+    (root, app, seen)
+}
+fn tool(name: &str, args: V) -> V {
+    json!({"role":"assistant","tool_calls":[{"index":0,"id":uuid::Uuid::new_v4().to_string(),"type":"function","function":{"name":name,"arguments":args.to_string()}}]})
+}
+#[tokio::test]
+async fn assistant_creates_task_and_restores_history() {
+    let (dir, app, requests) = fixture(
+        vec![
+            tool(
+                "tasks",
+                json!({"items":[{"action":"create","title":"Read"}]}),
+            ),
+            json!({"content":"Saved"}),
+            json!({"content":"Read"}),
+        ],
+        4,
+    )
+    .await;
+    assert_eq!(agent::cli(&app, "add task".into()).await.unwrap(), "Saved");
+    let tasks = app
+        .db
+        .transaction(|db, _| planning::open_tasks(db))
+        .unwrap();
+    assert_eq!(tasks[0].title, "Read");
+    let mut second = App::open(dir.path()).unwrap();
+    Arc::get_mut(&mut second).unwrap().model = app.model.clone();
+    assert_eq!(
+        agent::cli(&second, "what task?".into()).await.unwrap(),
+        "Read"
+    );
+    let log = requests.lock().unwrap();
+    assert_eq!(log.len(), 3);
+    assert!(
+        log[2]["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["role"] == "tool")
+    );
+}
+#[tokio::test]
+async fn chat_reports_invalid_and_corrected_tool_calls_live_and_in_history() {
+    let (_dir, app, _) = fixture(
+        vec![
+            tool("cron", json!({"action":"create","at":"2099-01-01"})),
+            tool(
+                "cron",
+                json!({"action":"create","at":"2099-01-01","message":"Renew"}),
+            ),
+            json!({"content":"Scheduled"}),
+        ],
+        3,
+    )
+    .await;
+    let mut events = app.db.events.subscribe();
+    agent::deliver(
+        &app,
+        agent::Role::Chat,
+        smelt_sdk::Content::text("schedule renewal"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(app.db.list("cron").unwrap().len(), 1);
+    let mut activity = vec![];
+    while let Ok(event) = events.try_recv() {
+        if event["type"] == "activity" {
+            activity.push(event["event"].clone());
+        }
+    }
+    assert_eq!(activity.len(), 2);
+    assert_eq!(activity[0]["message"], "cron: error");
+    assert_eq!(activity[1]["message"], "cron: success");
+    assert_eq!(
+        app.db.history(i64::MAX, 1, 0).unwrap()["messages"][0]["activity"],
+        json!(activity)
+    );
+}
+
+#[tokio::test]
+async fn checkin_retries_invalid_decision_and_stops_without_followup() {
+    let (_dir, app, requests) = fixture(
+        vec![
+            tool("checkin", json!({"action":"send","reason":"due"})),
+            tool(
+                "checkin",
+                json!({"action":"send","reason":"due","message":"Due today"}),
+            ),
+        ],
+        2,
+    )
+    .await;
+    let msg = crate::checkin::decide(&app, json!({})).await.unwrap();
+    assert_eq!(msg, "Due today");
+    let log = requests.lock().unwrap();
+    assert_eq!(log.len(), 2);
+    assert_eq!(log[0]["tools"].as_array().unwrap().len(), 1);
+    assert!(app.db.list("sessions").unwrap().is_empty());
+    assert_eq!(
+        app.db.history(i64::MAX, 10, 0).unwrap()["messages"][0]["source"],
+        "heartbeat"
+    );
+}
+#[tokio::test]
+async fn skipped_checkin_is_silent() {
+    let (_dir, app, requests) = fixture(
+        vec![
+            json!({"content":"Nothing to report."}),
+            tool("checkin", json!({"action":"skip","reason":"quiet"})),
+        ],
+        2,
+    )
+    .await;
+    assert!(
+        crate::checkin::decide(&app, json!({}))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(requests.lock().unwrap().len(), 2);
+    assert_eq!(
+        app.db.history(i64::MAX, 10, 0).unwrap()["messages"],
+        json!([])
+    );
+}
+#[tokio::test]
+async fn iteration_budget_and_workspace_boundary() {
+    let (dir, app, requests) = fixture(
+        vec![tool(
+            "write_file",
+            json!({"path":"../outside","content":"no"}),
+        )],
+        1,
+    )
+    .await;
+    let err = agent::cli(&app, "write".into()).await.unwrap_err();
+    assert!(matches!(
+        err.root_cause().downcast_ref::<smelt_sdk::TurnError>(),
+        Some(smelt_sdk::TurnError::BudgetExhausted(
+            smelt_sdk::BudgetKind::Rounds
+        ))
+    ));
+    assert!(!dir.path().join("outside").exists());
+    assert_eq!(requests.lock().unwrap().len(), 1);
+}
+#[tokio::test]
+async fn compaction_saves_only_retiring_history_before_replying() {
+    let path = format!("memory/{}.md", chrono::Local::now().format("%Y%m%d"));
+    let (_dir, mut app, requests) = fixture(
+        vec![
+            tool("append_file", json!({"path":path,"content":"Prefers tea"})),
+            json!({"content":"Noted"}),
+            json!({"content":"Earlier: prefers tea"}),
+            json!({"content":"Tea"}),
+        ],
+        1,
+    )
+    .await;
+    Arc::get_mut(&mut app).unwrap().model.config.context_window = Some(2048);
+    let mut history = Vec::new();
+    for i in 0..5 {
+        history.push(smelt_sdk::Message::user(smelt_sdk::Content::text(format!(
+            "entry {i}: {}",
+            "tea ".repeat(600)
+        ))));
+        history.push(smelt_sdk::Message::assistant(
+            Some(smelt_sdk::Content::text("OK")),
+            None,
+            None,
+        ));
+    }
+    app.db
+        .put(
+            "sessions",
+            "cli",
+            &json!(smelt_sdk::protocol::history_from_messages(history)),
+        )
+        .unwrap();
+    assert_eq!(agent::cli(&app, "what drink?".into()).await.unwrap(), "Tea");
+    assert_eq!(app.workspace.read_to_string(&path).unwrap(), "Prefers tea");
+    let log = requests.lock().unwrap();
+    assert_eq!(log.len(), 4);
+    assert!(log[0]["messages"].to_string().contains("entry 0"));
+    assert!(!log[0]["messages"].to_string().contains("entry 4"));
+    assert_eq!(log[0]["tools"].as_array().unwrap().len(), 3);
+    assert_eq!(
+        log[2]["messages"].as_array().unwrap().last().unwrap()["content"],
+        include_str!("../prompts/summary.txt").trim()
+    );
+    let saved = app.db.get("sessions", "cli").unwrap().unwrap().to_string();
+    assert!(saved.contains("Earlier: prefers tea") && saved.contains("entry 4"));
+    assert!(!saved.contains("entry 0"));
+}
+
+#[tokio::test]
+async fn gateway_honors_client_ids_and_cross_origin_boundary() {
+    let (_dir, app, _) = fixture(vec![], 2).await;
+    let base = serve(gateway::router(app)).await;
+    let http = reqwest::Client::new();
+    let url = format!("{base}/api/tasks");
+    let task = json!({"id":"abcde01234567890","title":"Milk"});
+    assert_eq!(
+        http.post(&url)
+            .header("origin", "https://example.com")
+            .json(&task)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        403
+    );
+    // The browser's own verdict wins over Origin and Host, which a proxy may rewrite.
+    let site = |site: &'static str| {
+        http.post(&url)
+            .header("origin", "https://tunnel.example")
+            .header("sec-fetch-site", site)
+            .json(&task)
+    };
+    assert_eq!(site("cross-site").send().await.unwrap().status(), 403);
+    assert_eq!(site("same-site").send().await.unwrap().status(), 403);
+    let created: V = site("same-origin")
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(created["id"], task["id"]);
+    http.put(format!("{url}/abcde01234567890"))
+        .json(&json!({"status":"done"}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    let list: V = http.get(url).send().await.unwrap().json().await.unwrap();
+    assert_eq!(list["tasks"][0]["status"], "done");
+}
+#[tokio::test]
+async fn triage_uses_one_small_stateless_request() {
+    let (_dir, app, log) = fixture(vec![json!({"role":"assistant", "content":"AGENT"})], 4).await;
+    assert!(
+        agent::triage(&app, "What is on my calendar?")
+            .await
+            .unwrap()
+    );
+    let calls = log.lock().unwrap();
+    assert_eq!(calls.len(), 1);
+    let request = &calls[0];
+    assert_eq!(request["messages"].as_array().unwrap().len(), 2);
+    assert_eq!(request["chat_template_kwargs"]["enable_thinking"], false);
+    assert!(request["max_tokens"] == 4 || request["max_completion_tokens"] == 4);
+    assert!(app.db.list("sessions").unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn scheduler_delivers_reminders_and_one_time_events_once() {
+    let (_dir, app, requests) = fixture(vec![json!({"content":"Take a break"})], 2).await;
+    let past = chrono::Local::now() - chrono::Duration::seconds(5);
+    planning::create_task(
+        &app.db,
+        json!({"title":"Meeting", "dueAt":past.timestamp_millis(), "reminders":[0]}),
+    )
+    .unwrap();
+    app.db
+        .put(
+            "cron",
+            "event",
+            &json!({"id":"event", "message":"Break", "due":past.timestamp_millis()}),
+        )
+        .unwrap();
+    crate::schedule::tick(&app).await.unwrap();
+    crate::schedule::tick(&app).await.unwrap();
+    assert_eq!(requests.lock().unwrap().len(), 1);
+    assert!(app.db.list("cron").unwrap().is_empty());
+    let history = app.db.history(i64::MAX, 10, 0).unwrap();
+    assert_eq!(history["messages"].as_array().unwrap().len(), 2);
+    assert_eq!(history["messages"][0]["source"], "reminder");
+    assert_eq!(history["messages"][1]["source"], "cron");
+}

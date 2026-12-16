@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#131416" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#fdfdfd" media="(prefers-color-scheme: light)" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="localagent" />
+    <link rel="manifest" href="/manifest.json" crossorigin="use-credentials" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <title>localagent</title>
+    <script>
+      // Apply the color mode before first paint so the loader matches the app.
+      (function () {
+        var mode = null;
+        try {
+          mode = localStorage.getItem("mode-watcher-mode");
+        } catch (e) {}
+        var dark = mode === "dark" || (mode !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.classList.add(dark ? "dark" : "light");
+        document.documentElement.style.colorScheme = dark ? "dark" : "light";
+      })();
+    </script>
+    <style>
+      html { background-color: var(--color-bg, #131416); color: #eeeff1; }
+      html.light { background-color: var(--color-bg, #fdfdfd); color: #26272b; }
+      #app-loader {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+        padding: env(safe-area-inset-top, 0px) 24px env(safe-area-inset-bottom, 0px);
+        z-index: 9999;
+        font: 13px/1.45 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+        text-align: center;
+      }
+      #app-loader .spinner {
+        box-sizing: border-box;
+        width: 24px;
+        height: 24px;
+        border: 2px solid rgba(255,255,255,0.15);
+        border-top-color: rgba(255,255,255,0.6);
+        border-radius: 50%;
+        animation: spin 0.7s linear infinite;
+      }
+      html.light #app-loader .spinner {
+        border-color: rgba(0,0,0,0.1);
+        border-top-color: rgba(0,0,0,0.5);
+      }
+      #app-loader .failed, #app-loader.failed .spinner { display: none; }
+      #app-loader.failed .failed { display: contents; }
+      #app-loader p { margin: 0; max-width: 300px; opacity: 0.6; }
+      #app-loader strong { font-size: 15px; font-weight: 600; }
+      #app-loader .actions { display: flex; gap: 8px; margin-top: 4px; }
+      #app-loader button {
+        font: inherit;
+        color: inherit;
+        padding: 7px 14px;
+        border-radius: 8px;
+        border: 1px solid rgba(127,127,127,0.35);
+        background: rgba(127,127,127,0.12);
+      }
+      @keyframes spin {
+        to { transform: rotate(360deg); }
+      }
+    </style>
+    %sveltekit.head%
+  </head>
+  <body data-sveltekit-preload-data="hover">
+    <div id="app-loader">
+      <div class="spinner"></div>
+      <div class="failed">
+        <strong>localagent didn't start</strong>
+        <p id="app-loader-reason">The app took too long to load.</p>
+        <div class="actions">
+          <button type="button" onclick="location.reload()">Reload</button>
+          <button type="button" onclick="__resetApp()">Reset app</button>
+        </div>
+      </div>
+    </div>
+    <script>
+      // The layout removes #app-loader once the app is usable. Until then, a
+      // boot failure or a stalled start turns the loader into an error screen.
+      (function () {
+        var loader = document.getElementById("app-loader");
+        function fail(reason) {
+          if (!loader.isConnected) return;
+          loader.classList.add("failed");
+          if (reason) document.getElementById("app-loader-reason").textContent = reason;
+        }
+        window.__resetApp = function () {
+          var jobs = [];
+          if ("serviceWorker" in navigator) {
+            jobs.push(navigator.serviceWorker.getRegistrations().then(function (regs) {
+              return Promise.all(regs.map(function (r) { return r.unregister(); }));
+            }));
+          }
+          if (window.caches) {
+            jobs.push(caches.keys().then(function (keys) {
+              return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+            }));
+          }
+          Promise.all(jobs).finally(function () { location.reload(); });
+        };
+        setTimeout(function () { fail(); }, 20000);
+        window.addEventListener("unhandledrejection", function () {
+          fail("Part of the app failed to load. Check the connection and reload.");
+        });
+        // A deploy replaced the chunks this page references: reload once to pick
+        // up the new build, but never loop.
+        window.addEventListener("vite:preloadError", function (e) {
+          var key = "localagent-preload-reload";
+          var last = 0;
+          try { last = Number(sessionStorage.getItem(key)) || 0; } catch (err) {}
+          if (Date.now() - last < 30000) return;
+          try { sessionStorage.setItem(key, String(Date.now())); } catch (err) {}
+          e.preventDefault();
+          location.reload();
+        });
+      })();
+    </script>
+    <div style="display: contents">%sveltekit.body%</div>
+  </body>
+</html>

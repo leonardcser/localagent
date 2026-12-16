@@ -1,0 +1,8 @@
+web/node_modules
+web/.svelte-kit
+build
+target
+.localagent
+.env*
+.worktrees
+.git

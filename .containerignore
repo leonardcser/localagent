@@ -1,0 +1,13 @@
+.git
+.gitignore
+build/
+target/
+.worktrees/
+.localagent/
+config/
+.env
+.env.*
+*.md
+LICENSE
+web/node_modules
+web/.svelte-kit

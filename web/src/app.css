@@ -1,0 +1,503 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. Every color, size and radius in the app comes from here; the
+ * Tailwind default palette is switched off so nothing can drift from it.
+ * Dark values are the defaults, `:root.light` overrides them.
+ */
+@theme {
+  --color-*: initial;
+  --color-white: #fff;
+  --color-black: #000;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  /* Surfaces */
+  --color-bg: oklch(0.19 0.004 265);
+  --color-sidebar: oklch(0.165 0.004 265);
+  --color-raised: oklch(0.235 0.005 265);
+  --color-scrim: oklch(0 0 0 / 0.45);
+
+  /* Neutral fills, drawn over any surface */
+  --color-hover: oklch(1 0 0 / 0.05);
+  --color-fill: oklch(1 0 0 / 0.075);
+  --color-fill-strong: oklch(1 0 0 / 0.12);
+
+  /* Lines */
+  --color-border: oklch(1 0 0 / 0.085);
+  --color-border-strong: oklch(1 0 0 / 0.15);
+
+  /* Text */
+  --color-fg: oklch(0.95 0.003 265);
+  --color-fg-muted: oklch(0.73 0.006 265);
+  --color-fg-subtle: oklch(0.57 0.008 265);
+
+  /* One accent: selection, focus, links, "today" */
+  --color-accent: oklch(0.72 0.13 258);
+  --color-accent-fg: oklch(0.18 0.03 258);
+  --color-selected: oklch(0.72 0.13 258 / 0.16);
+
+  /* Status, used for text and small marks only */
+  --color-danger: oklch(0.7 0.16 24);
+  --color-success: oklch(0.74 0.14 155);
+  --color-streak: oklch(0.78 0.16 55);
+  --color-habit: oklch(0.77 0.135 155);
+  --color-habit-fill: var(--color-habit);
+  --color-avoid: oklch(0.76 0.135 28);
+  --color-block: oklch(0.81 0.145 77);
+  /* The day's few focus tasks, and goals */
+  --color-focus: oklch(0.76 0.13 295);
+  --color-goal: oklch(0.78 0.11 200);
+
+  /* Type: five sizes. Touch devices switch to the iOS scale below. */
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI",
+    system-ui, sans-serif;
+  --font-mono:
+    ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, monospace;
+  --text-xs: 0.6875rem;
+  --text-xs--line-height: 0.875rem;
+  --text-sm: 0.78125rem;
+  --text-sm--line-height: 1rem;
+  --text-base: 0.875rem;
+  --text-base--line-height: 1.25rem;
+  --text-lg: 1.0625rem;
+  --text-lg--line-height: 1.375rem;
+  --text-xl: 1.375rem;
+  --text-xl--line-height: 1.75rem;
+
+  /* Control heights: every button, input and segmented control uses one. */
+  --spacing-ctl-sm: 1.75rem;
+  --spacing-ctl-md: 2rem;
+  --spacing-ctl-lg: 2.25rem;
+  /* List row height and page gutter */
+  --spacing-row: 2rem;
+  --spacing-gutter: 1.5rem;
+  /* The one vertical gap: under the page header and between page blocks */
+  --spacing-section: 1.25rem;
+  --spacing-icon: 1rem;
+  /* The one reading column (lists, chat, settings), gutters included */
+  --container-column: 45rem;
+
+  /* Radii: chips, controls, rows, popovers, sheets */
+  --radius-xs: 0.25rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.875rem;
+
+  /* Tailwind inlines shadow utilities. Keep the theme value dynamic. */
+  --shadow-float: var(--elevation-float);
+  --elevation-float:
+    0 0 0 1px var(--color-border-strong), 0 12px 32px -10px oklch(0 0 0 / 0.55),
+    0 2px 6px -2px oklch(0 0 0 / 0.3);
+  /* A drawer over the page casts its shadow to the left only. */
+  --shadow-drawer: var(--elevation-drawer);
+  --elevation-drawer: -8px 0 24px -12px oklch(0 0 0 / 0.32);
+
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --breakpoint-md: 56.25rem;
+}
+
+:root.light {
+  --color-bg: oklch(0.995 0 0);
+  --color-sidebar: oklch(0.968 0.003 265);
+  --color-raised: oklch(1 0 0);
+  --color-scrim: oklch(0.2 0.01 265 / 0.25);
+
+  --color-hover: oklch(0.25 0.01 265 / 0.045);
+  --color-fill: oklch(0.25 0.01 265 / 0.065);
+  --color-fill-strong: oklch(0.25 0.01 265 / 0.1);
+
+  --color-border: oklch(0.25 0.01 265 / 0.1);
+  --color-border-strong: oklch(0.25 0.01 265 / 0.17);
+
+  --color-fg: oklch(0.22 0.006 265);
+  --color-fg-muted: oklch(0.46 0.008 265);
+  --color-fg-subtle: oklch(0.6 0.008 265);
+
+  --color-accent: oklch(0.54 0.18 258);
+  --color-accent-fg: oklch(1 0 0);
+  --color-selected: oklch(0.54 0.18 258 / 0.11);
+
+  --color-danger: oklch(0.56 0.19 24);
+  --color-success: oklch(0.56 0.14 155);
+  --color-streak: oklch(0.58 0.18 46);
+  --color-habit: oklch(0.48 0.11 155);
+  --color-habit-fill: oklch(0.595 0.14 155);
+  --color-avoid: oklch(0.56 0.154 28);
+  --color-block: oklch(0.54 0.118 68);
+  --color-focus: oklch(0.53 0.19 295);
+  --color-goal: oklch(0.52 0.1 210);
+
+  --elevation-float:
+    0 0 0 1px var(--color-border), 0 12px 32px -12px oklch(0.2 0.01 265 / 0.25),
+    0 2px 6px -2px oklch(0.2 0.01 265 / 0.1);
+  --elevation-drawer: -8px 0 24px -12px oklch(0.2 0.01 265 / 0.1);
+}
+
+/* iPhone and other touch screens: iOS type scale and 44pt-friendly controls. */
+@media (pointer: coarse) {
+  :root {
+    --text-xs: 0.75rem;
+    --text-xs--line-height: 1rem;
+    --text-sm: 0.875rem;
+    --text-sm--line-height: 1.125rem;
+    --text-base: 1.0625rem;
+    --text-base--line-height: 1.375rem;
+    --text-lg: 1.25rem;
+    --text-lg--line-height: 1.5625rem;
+    --text-xl: 1.75rem;
+    --text-xl--line-height: 2.125rem;
+    --spacing-ctl-sm: 2rem;
+    --spacing-ctl-md: 2.5rem;
+    --spacing-ctl-lg: 2.75rem;
+    --spacing-row: 2.75rem;
+    --spacing-gutter: 1rem;
+    --spacing-icon: 1.25rem;
+  }
+}
+
+@custom-variant touch (@media (pointer: coarse));
+
+/* Safe-area insets (notch, home indicator) for the standalone home screen app. */
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+@utility pl-safe {
+  padding-left: env(safe-area-inset-left, 0px);
+}
+@utility pr-safe {
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+/* Area colors: each area picks a hue (lib/ui/areaColor.ts) and these set
+   the lightness and chroma per theme: the mark (the accent's weight) and the
+   quiet fill of a time block. */
+:root {
+  --area-l: 0.72;
+  --area-c: 0.13;
+  --area-fill-l: 0.32;
+  --area-fill-c: 0.055;
+}
+:root.light {
+  --area-l: 0.56;
+  --area-c: 0.16;
+  --area-fill-l: 0.91;
+  --area-fill-c: 0.045;
+}
+
+/* The mobile tab bar sits on the home indicator. iOS reserves more room than
+   the indicator needs, so the bar keeps only part of the inset. Floating
+   controls above the bar offset from --tabbar-height. */
+:root {
+  --tabbar-inset: max(0px, calc(env(safe-area-inset-bottom, 0px) - 0.875rem));
+  --tabbar-height: calc(3.125rem + var(--tabbar-inset));
+}
+@utility pb-tabbar {
+  padding-bottom: var(--tabbar-inset);
+}
+
+/* The well of a text field, select or stepper, with its focus ring: while
+   typing in it, or reaching a button in it by keyboard, not on a click. */
+@utility control-well {
+  border-radius: var(--radius-md);
+  background: var(--color-fill);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+  transition: box-shadow 100ms;
+  &:focus-visible,
+  &:has(:focus-visible) {
+    box-shadow:
+      inset 0 0 0 1px var(--color-accent),
+      0 0 0 3px var(--color-selected);
+  }
+}
+
+/* Inset focus ring for full-width rows, where an outer ring would be clipped. */
+@utility focus-inset {
+  &:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+  }
+}
+
+@layer base {
+  html {
+    background: var(--color-bg);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    touch-action: manipulation;
+    overscroll-behavior: none;
+    color-scheme: dark;
+  }
+
+  html.light {
+    color-scheme: light;
+  }
+
+  body {
+    margin: 0;
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    overscroll-behavior: none;
+  }
+
+  /* iOS home screen apps get a layout viewport shorter than the screen (873pt
+     on a 932pt screen), so fixed elements stop above the home indicator. The
+     body spans the full screen instead and, through layout containment,
+     becomes the box every fixed element is placed in. */
+  @media (display-mode: standalone) {
+    html {
+      overflow: hidden;
+    }
+    body {
+      height: 100lvh;
+      contain: layout;
+    }
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--color-selected);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-fill-strong);
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--color-fg-subtle);
+  }
+  /* Dialogs grow and shrink as their content changes, so a scrollbar coming
+     and going must not reflow it. */
+  [role="dialog"] .overflow-y-auto {
+    scrollbar-gutter: stable;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/*
+ * Rendered markdown (agent replies, cards). Lives here, not in a component,
+ * because the HTML is injected with {@html}.
+ */
+.prose {
+  overflow-wrap: anywhere;
+}
+.prose > :first-child {
+  margin-top: 0;
+}
+.prose > :last-child {
+  margin-bottom: 0;
+}
+.prose p,
+.prose ul,
+.prose ol,
+.prose blockquote,
+.prose .table-wrapper,
+.prose .code-block {
+  margin: 0 0 0.75em;
+}
+.prose ul {
+  list-style: disc;
+  padding-left: 1.25em;
+}
+.prose ol {
+  list-style: decimal;
+  padding-left: 1.5em;
+}
+.prose li {
+  margin: 0.2em 0;
+}
+.prose li::marker {
+  color: var(--color-fg-subtle);
+}
+.prose strong {
+  font-weight: 600;
+}
+.prose h1,
+.prose h2,
+.prose h3,
+.prose h4 {
+  margin: 1.1em 0 0.4em;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.prose h1 {
+  font-size: 1.2em;
+}
+.prose h2 {
+  font-size: 1.1em;
+}
+.prose h3,
+.prose h4 {
+  font-size: 1em;
+}
+.prose a {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
+  text-underline-offset: 2px;
+}
+.prose a:hover {
+  text-decoration-color: currentColor;
+}
+.prose blockquote {
+  border-left: 2px solid var(--color-border-strong);
+  padding-left: 0.75em;
+  color: var(--color-fg-muted);
+}
+.prose hr {
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  margin: 1em 0;
+}
+.prose code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+}
+.prose :not(pre) > code {
+  padding: 0.1em 0.35em;
+  border-radius: var(--radius-xs);
+  background: var(--color-fill);
+}
+.prose .code-block {
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-sidebar);
+}
+.prose .code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 1.75rem;
+  padding: 0 0.25rem 0 0.75rem;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-fg-subtle);
+  font-size: var(--text-xs);
+}
+.prose .copy-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: var(--radius-xs);
+  color: var(--color-fg-subtle);
+}
+.prose .copy-btn:hover {
+  background: var(--color-hover);
+  color: var(--color-fg);
+}
+.prose pre {
+  margin: 0;
+  padding: 0.625rem 0.75rem;
+  overflow-x: auto;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  background: transparent !important;
+}
+.prose .table-wrapper {
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+.prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92em;
+}
+.prose th,
+.prose td {
+  padding: 0.4em 0.7em;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+}
+.prose tr:last-child td {
+  border-bottom: 0;
+}
+.prose th {
+  font-weight: 600;
+  color: var(--color-fg-muted);
+  background: var(--color-hover);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+@keyframes sheet-in {
+  from {
+    translate: 0 100%;
+  }
+}
+@keyframes drawer-in {
+  from {
+    translate: 100% 0;
+  }
+}
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+/* A running session's live dot. */
+@keyframes pulse-dot {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [class*="pulse-dot"] {
+    animation: none !important;
+  }
+}
+
+/* Shiki dual-theme output: pick the token colors of the current mode. */
+.shiki,
+.shiki span {
+  color: var(--shiki-dark);
+}
+html.light .shiki,
+html.light .shiki span {
+  color: var(--shiki-light);
+}

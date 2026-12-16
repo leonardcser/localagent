@@ -1,0 +1,49 @@
+# Calendar
+
+## Creating entries
+
+Click or tap an empty time for one hour, or drag to choose a range. On touch
+screens, hold before dragging. Choose:
+
+- **Event** for an appointment. Events don't create tasks.
+- **Task** for a to-do due at the start.
+- **Block** to reserve time for a task or habit.
+
+Timed entries remember your choice on this device. The all-day row and month
+cells create all-day events and date-only tasks.
+
+From the title, press `Tab` then `Left` or `Right` to change type. `Enter`
+creates the entry and `Esc` cancels.
+
+## Events
+
+Events can repeat (RFC 5545 rules), and have a location, reminders and a
+status. They can also show as free time. Changing an occurrence of a repeating
+event asks whether to change only that one or the whole series.
+
+## Filters
+
+The filter button chooses what the calendar draws: events, tasks and their
+blocks, habit blocks (hidden by default, since the habits page holds the
+routine), time worked, and done or cancelled items. It also narrows tasks to
+high priority or one area, and shows or hides each calendar.
+
+## Week start
+
+Weeks start on Monday by default. Choose Sunday or your browser's preference
+under **Settings > Calendar**.
+
+## Calendars
+
+Entries belong to calendars, each with a color and a visibility toggle. Local
+calendars are edited in the app. Under **Settings > Calendars** you can also:
+
+- Subscribe to an `.ics` feed by URL (`webcal://` works). It refreshes every
+  five minutes and is read-only.
+- Connect iCloud (or another CalDAV server) with your Apple ID and an
+  app-specific password from appleid.apple.com, then pick calendars to show.
+  They are read-only copies. Changes in the app are not sent back.
+- Import an `.ics` file into a local calendar.
+
+Remote calendars keep one-off events up to a year old. The account password is
+stored in the gateway's database.

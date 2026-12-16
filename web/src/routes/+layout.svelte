@@ -1,0 +1,161 @@
+<script lang="ts">
+import "../app.css";
+import { Tooltip } from "bits-ui";
+import { ModeWatcher } from "mode-watcher";
+import { onMount, untrack } from "svelte";
+import { goto, preloadCode } from "$app/navigation";
+import { page } from "$app/state";
+import CommandPalette from "#lib/features/shell/CommandPalette.svelte";
+import SessionNotice from "#lib/features/shell/SessionNotice.svelte";
+import ShortcutsDialog from "#lib/features/shell/ShortcutsDialog.svelte";
+import Sidebar from "#lib/features/shell/Sidebar.svelte";
+import TabBar from "#lib/features/shell/TabBar.svelte";
+import DetailHost from "#lib/features/shell/DetailHost.svelte";
+import { installShortcuts } from "#lib/features/shell/shortcuts.svelte.ts";
+import { focusMode } from "#lib/features/shell/focusMode.svelte.ts";
+import VoiceOverlay from "#lib/features/voice/VoiceOverlay.svelte";
+import { voice } from "#lib/features/voice/voice.svelte.ts";
+import { registerServiceWorker } from "#lib/serviceWorker.ts";
+import {
+  agentItem,
+  planItems,
+  tabItems,
+  todayItem,
+} from "#lib/features/shell/nav.ts";
+import SessionEditor from "#lib/features/sessions/SessionEditor.svelte";
+import GoalEditor from "#lib/features/goals/GoalEditor.svelte";
+import { goalUi } from "#lib/features/goals/goalUi.svelte.ts";
+import SessionPill from "#lib/features/sessions/SessionPill.svelte";
+import { live } from "#lib/stores/live.svelte.ts";
+import { session } from "#lib/stores/session.svelte.ts";
+import { clock } from "#lib/stores/clock.svelte.ts";
+import { tasks } from "#lib/stores/tasks.svelte.ts";
+import Toaster from "#lib/ui/Toaster.svelte";
+
+let { children } = $props();
+
+let ready = $derived(session.status === "ok");
+
+$effect(() => {
+  if (session.status !== "checking")
+    document.getElementById("app-loader")?.remove();
+});
+
+// Data and the live connection start once the session is known to be valid,
+// and stay up across page changes.
+$effect(() => {
+  if (!ready) return;
+  // Store reads during startup must not restart the live connection.
+  return untrack(() => live.start());
+});
+
+$effect(() => {
+  // Navigation mounts after Kit's initial scan. Prioritize the shell data first.
+  if (!ready || !tasks.loaded) return;
+  const connection = (
+    navigator as Navigator & { connection?: { saveData: boolean } }
+  ).connection;
+  if (connection?.saveData) return;
+  const items = matchMedia("(min-width: 56.25rem)").matches
+    ? [todayItem, agentItem, ...planItems]
+    : tabItems;
+  for (const { href } of items) void preloadCode(href).catch(() => {});
+});
+
+// Deep links (push notifications, the palette from another tab) open a task
+// with ?select=<id>; it becomes in-page state so a reload lands on the list.
+$effect(() => {
+  const id = page.url.searchParams.get("select");
+  if (!id) return;
+  const url = new URL(page.url.href);
+  url.searchParams.delete("select");
+  void goto(url, { shallow: true, replace: true, state: { taskId: id } });
+});
+
+// Show "Reconnecting" only for drops that last, not for instant retries.
+let offline = $state(false);
+$effect(() => {
+  if (live.online) {
+    offline = false;
+    return;
+  }
+  const t = setTimeout(() => (offline = true), 4000);
+  return () => clearTimeout(t);
+});
+
+onMount(() => {
+  const stopSession = session.start();
+  const stopShortcuts = installShortcuts();
+  registerServiceWorker();
+  // Keep the clock right across midnight and after the phone wakes up.
+  const tick = () => clock.tick();
+  const timer = setInterval(tick, 60_000);
+  document.addEventListener("visibilitychange", tick);
+  // Deletes wait for their Undo; send them before the page goes away.
+  const flush = (e: Event) => {
+    if (e.type === "pagehide" || document.visibilityState === "hidden")
+      tasks.flushDeletes();
+  };
+  document.addEventListener("visibilitychange", flush);
+  window.addEventListener("pagehide", flush);
+  return () => {
+    stopSession();
+    stopShortcuts();
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", tick);
+    document.removeEventListener("visibilitychange", flush);
+    window.removeEventListener("pagehide", flush);
+  };
+});
+</script>
+
+<ModeWatcher darkClassNames={["dark"]} lightClassNames={["light"]} />
+<Tooltip.Provider delayDuration={600} skipDelayDuration={300}>
+  {#if session.status === "signed-out" || session.status === "unreachable"}
+    <SessionNotice />
+  {:else if ready}
+    <div class="fixed inset-0 flex pl-safe pr-safe">
+      {#if !focusMode.on}
+        <div class="max-md:hidden">
+          <Sidebar />
+        </div>
+      {/if}
+      <div class="flex min-w-0 flex-1 flex-col">
+        <main class="relative min-h-0 flex-1 max-md:pt-safe">
+          {@render children()}
+        </main>
+        {#if !focusMode.on}
+          <div class="md:hidden">
+            <SessionPill class="mx-3 mb-2 shadow-float" />
+            <TabBar />
+          </div>
+        {/if}
+      </div>
+      <DetailHost />
+    </div>
+    <!-- iOS draws a blurred scroll edge under the status bar of the home
+         screen app, spilling into the page header, unless a fixed bar with a
+         solid color sits at the top edge. -->
+    <div aria-hidden="true" class="pointer-events-none fixed inset-x-0 top-0 z-30 h-[env(safe-area-inset-top)] bg-bg md:hidden"></div>
+
+    {#if offline}
+      <div
+        role="status"
+        class="fixed top-[calc(env(safe-area-inset-top)+8px)] left-1/2 z-40 -translate-x-1/2 rounded-full bg-raised px-3 py-1 text-sm text-fg-muted shadow-float animate-[fade-in_200ms]"
+      >
+        Reconnecting…
+      </div>
+    {/if}
+
+    <CommandPalette />
+    <ShortcutsDialog />
+    <SessionEditor />
+    {#if goalUi.draft}
+      {#key goalUi.draft}
+        <GoalEditor bind:open={() => true, (v) => { if (!v) goalUi.close(); }} goal={goalUi.draft.goal} defaults={goalUi.draft.defaults} />
+      {/key}
+    {/if}
+    <Toaster class="bottom-[calc(var(--tabbar-height)+1.375rem)] md:bottom-6" />
+    {#if voice.active}<VoiceOverlay />{/if}
+  {/if}
+</Tooltip.Provider>
