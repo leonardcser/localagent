@@ -3,6 +3,8 @@ use super::entries::{Entry, Filter, Override};
 use super::goals::Goal;
 use super::habits::{DayInput, DayOff, Habit};
 use super::links::Link;
+use super::notes::Note;
+use super::projects::Project;
 use super::sessions::{Session, SessionPatch};
 use super::tags::Tag;
 use super::tasks::TaskPatch;
@@ -98,6 +100,16 @@ pub fn routes() -> Router<Shared> {
             "/sessions/{id}",
             put(update::<Session>).delete(remove::<Session>),
         )
+        .route("/projects", get(project_list).post(create::<Project>))
+        .route(
+            "/projects/{id}",
+            get(one::<Project>)
+                .put(update::<Project>)
+                .delete(remove::<Project>),
+        )
+        .route("/notes", get(note_list).post(create::<Note>))
+        .route("/notes/{id}", put(update::<Note>).delete(remove::<Note>))
+        .route("/notes/{id}/task", post(note_to_task))
         .route("/links", get(link_list).post(create::<Link>))
         .route(
             "/links/{id}",
@@ -328,6 +340,26 @@ async fn start_session(
 }
 async fn stop_session(State(a): State<Shared>) -> Api {
     Ok(Json(json!({"session":sessions::stop(&a.db)?})))
+}
+
+async fn project_list(State(a): State<Shared>) -> Api {
+    Ok(Json(
+        json!({"projects":a.db.transaction(|db, _| projects::list(db))?}),
+    ))
+}
+async fn note_list(State(a): State<Shared>) -> Api {
+    Ok(Json(
+        json!({"notes":a.db.transaction(|db, _| notes::list(db))?}),
+    ))
+}
+async fn note_to_task(
+    State(a): State<Shared>,
+    clock: Clock,
+    Path(id): Path<String>,
+) -> Api<Json<Task>> {
+    Ok(Json(a.db.transaction(|db, events| {
+        notes::to_task(db, events, &clock, &id)
+    })?))
 }
 
 #[derive(Deserialize)]

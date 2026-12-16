@@ -15,7 +15,7 @@ import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
 import { calendar, localZone } from "./calendar.svelte.ts";
 import type { CalendarDraft, Mode } from "./draft.svelte.ts";
 import EventOptions, { type EventOptionValues } from "./EventOptions.svelte";
-import type { Owner } from "./items.ts";
+import { type Owner, ownerKind } from "./items.ts";
 import NotesField from "./NotesField.svelte";
 import ScheduleFields from "./ScheduleFields.svelte";
 import TaskPicker from "./TaskPicker.svelte";
@@ -112,7 +112,7 @@ function onenter() {
   {:else if owner}
     <div class="flex items-center gap-2 rounded-md bg-fill px-2.5 py-1">
       <div class="min-w-0 flex-1">
-        <p class="truncate text-sm text-fg-muted">{owner === "new" ? "New task" : "habitId" in owner ? "Habit" : "Task"}</p>
+        <p class="truncate text-sm text-fg-muted">{owner === "new" ? "New task" : ownerKind(owner)}</p>
         <p class="truncate font-medium">{draft.title}</p>
       </div>
       <Button variant="ghost" onclick={async () => { owner = null; await tick(); input?.select(); }}>Change</Button>

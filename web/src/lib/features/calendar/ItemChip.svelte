@@ -46,13 +46,15 @@ let event = $derived(!!entry?.title);
 // Keep high priority and area colors ahead of the default block color.
 let high = $derived(item.task?.priority === "high");
 let habit = $derived(item.kind === "entry" ? item.habit : undefined);
+let project = $derived(item.kind === "entry" ? item.project : undefined);
+let look = $derived(habit ?? project);
 let hue = $derived(
   entry?.title
     ? calendarHue(calendars.byId.get(entry.calendarId))
     : high
       ? FLAG_HUE
-      : habit
-        ? lookHue(habit)
+      : look
+        ? lookHue(look)
         : isBlock && !item.task?.tagIds.length
           ? 77
           : tagsHue(item.task?.tagIds),
@@ -64,7 +66,7 @@ let end = $derived(
 );
 let timeLabel = $derived(end ? `${start} – ${end}` : start);
 let label = $derived(
-  `${event ? "Event" : habit ? "Habit" : isBlock ? "Time block" : "Task"}: ${item.title}${timeLabel ? `, ${timeLabel}` : ""}`,
+  `${event ? "Event" : habit ? "Habit" : project ? "Project" : isBlock ? "Time block" : "Task"}: ${item.title}${timeLabel ? `, ${timeLabel}` : ""}`,
 );
 
 function onkeydown(e: KeyboardEvent) {
@@ -121,8 +123,8 @@ function onkeydown(e: KeyboardEvent) {
       item.done && "text-fg-subtle line-through",
       selected && isBlock && "text-accent-fg",
     )}>
-    {#if habit}
-      {@const Icon = lookIcon(habit.icon)}
+    {#if look}
+      {@const Icon = lookIcon(look.icon)}
       <Icon class="mr-1 inline size-3.5 align-[-0.125em] {selected ? '' : 'text-(--tint)'}" />
     {/if}{item.title}
   </span>

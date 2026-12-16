@@ -974,3 +974,163 @@ async fn sessions_run_one_at_a_time_and_stop_when_their_task_closes() {
     assert_eq!(minutes(&totals["tasks"][draft.as_str().unwrap()]), 30);
     assert_eq!(minutes(&totals["goals"][goal.as_str().unwrap()]), 30);
 }
+
+#[test]
+fn upgrading_keeps_entries_and_what_refers_to_them() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("old.sqlite");
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch(include_str!("testdata/schema-1.sql"))
+        .unwrap();
+    db.execute_batch(
+        "INSERT INTO calendars(id,rank,name,source,visible,created_at,updated_at) VALUES('c','a0','Home','local',1,0,0);
+         INSERT INTO tags(id,name,rank,created_at,updated_at) VALUES('g','Work','a0',0,0);
+         INSERT INTO entries(id,calendar_id,title,start_on,end_on,status,busy,reminders,first_at,last_at,created_at,updated_at)
+           VALUES('e','c','Exam','2026-03-04','2026-03-05','confirmed',1,'[]',0,86400000,0,0);
+         INSERT INTO entry_tags VALUES('e','g');
+         INSERT INTO tasks(id,rank,title,status,priority,event_id,reminders,created_at,updated_at)
+           VALUES('t','a0','Study','todo',0,'e','[]',0,0);",
+    )
+    .unwrap();
+    db.pragma_update(None, "user_version", 1).unwrap();
+    drop(db);
+    let store = crate::store::Store::open(&path).unwrap();
+    store
+        .transaction(|db, _| {
+            let event: Option<String> =
+                db.query_row("SELECT event_id FROM tasks WHERE id='t'", [], |r| r.get(0))?;
+            assert_eq!(event.as_deref(), Some("e"));
+            assert!(
+                db.prepare("SELECT 1 FROM entry_tags WHERE entry_id='e'")?
+                    .exists([])?
+            );
+            // References to the rebuilt table still act on delete.
+            db.execute("DELETE FROM entries WHERE id='e'", [])?;
+            let event: Option<String> =
+                db.query_row("SELECT event_id FROM tasks WHERE id='t'", [], |r| r.get(0))?;
+            assert_eq!(event, None);
+            assert!(!db.prepare("SELECT 1 FROM entry_tags")?.exists([])?);
+            Ok(())
+        })
+        .unwrap();
+}
+
+#[tokio::test]
+async fn projects_gather_tasks_notes_blocks_and_time() {
+    let (_dir, app) = app();
+    let project = run(
+        &app,
+        "projects",
+        json!([{"action":"create","title":"LocalAgent","description":"A personal assistant","area":"Work"}]),
+    )
+    .await[0]["result"]["id"]
+        .clone();
+    let task = run(
+        &app,
+        "tasks",
+        json!([{"action":"create","title":"Ship","projectId":project}]),
+    )
+    .await[0]["result"]["id"]
+        .clone();
+    let rows = run(
+        &app,
+        "tasks",
+        json!([{"action":"create","title":"Write docs","parentId":task}]),
+    )
+    .await;
+    let subtask = rows[0]["result"]["id"].clone();
+    let rows = run(
+        &app,
+        "notes",
+        json!([
+            {"action":"create","text":"Voice capture\nfrom the lock screen","projectId":project},
+            {"action":"create","text":"Learn the piano"},
+            {"action":"list","projectId":"none"},
+        ]),
+    )
+    .await;
+    assert_eq!(rows[0]["result"]["project"], "LocalAgent");
+    assert_eq!(rows[2]["result"][0]["text"], "Learn the piano");
+    let rows = run(
+        &app,
+        "notes",
+        json!([{"action":"task","id":rows[0]["result"]["id"]}]),
+    )
+    .await;
+    let made = &rows[0]["result"];
+    assert_eq!(
+        (&made["title"], &made["notes"], &made["projectId"]),
+        (
+            &json!("Voice capture"),
+            &json!("from the lock screen"),
+            &project
+        )
+    );
+    let listed = run(
+        &app,
+        "tasks",
+        json!([{"action":"list","projectId":project}]),
+    )
+    .await;
+    assert_eq!(listed[0]["result"].as_array().unwrap().len(), 3);
+
+    let stamp = |m: i64| {
+        (chrono::Local::now() - Duration::minutes(m))
+            .format("%Y-%m-%dT%H:%M")
+            .to_string()
+    };
+    let rows = run(
+        &app,
+        "calendar",
+        json!([{"action":"create","projectId":project,"start":stamp(-60),"end":stamp(-120)}]),
+    )
+    .await;
+    assert_eq!(rows[0]["result"]["title"], "LocalAgent");
+    let rows = run(
+        &app,
+        "calendar",
+        json!([{"action":"list","start":stamp(0),"end":stamp(-180)}]),
+    )
+    .await;
+    assert_eq!(rows[0]["result"]["entries"][0]["projectId"], project);
+    run(
+        &app,
+        "sessions",
+        json!([
+            {"action":"log","projectId":project,"start":stamp(90),"end":stamp(60)},
+            {"action":"log","taskId":subtask,"start":stamp(50),"end":stamp(40)},
+        ]),
+    )
+    .await;
+    let rows = run(&app, "projects", json!([{"action":"list"}])).await;
+    let p = &rows[0]["result"][0];
+    assert_eq!(
+        (&p["openTasks"], &p["notes"], &p["minutes"], &p["area"]),
+        (&json!(3), &json!(0), &json!(40.0), &json!("Work"))
+    );
+    let context = app
+        .db
+        .transaction(|db, _| super::active_projects(db))
+        .unwrap();
+    assert!(context.contains("LocalAgent") && context.contains("3 open tasks"));
+
+    // Deleting it keeps its tasks and notes and takes its blocks.
+    run(
+        &app,
+        "notes",
+        json!([{"action":"create","text":"Dark mode","projectId":project}]),
+    )
+    .await;
+    run(&app, "projects", json!([{"action":"delete","id":project}])).await;
+    let rows = run(&app, "tasks", json!([{"action":"list","id":task}])).await;
+    assert_eq!(rows[0]["result"][0].get("projectId"), None);
+    let rows = run(&app, "notes", json!([{"action":"list","projectId":"none"}])).await;
+    assert_eq!(rows[0]["result"].as_array().unwrap().len(), 2);
+    let rows = run(
+        &app,
+        "calendar",
+        json!([{"action":"list","start":stamp(0),"end":stamp(-180)}]),
+    )
+    .await;
+    assert_eq!(rows[0]["result"]["entries"], json!([]));
+}

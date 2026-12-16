@@ -2,8 +2,9 @@
 import Plus from "@lucide/svelte/icons/plus";
 import Search from "@lucide/svelte/icons/search";
 import { lookColor, lookIcon } from "#lib/features/icons/icons.ts";
-import { blockOwner, matchingOwners, type Owner } from "./items.ts";
+import { matchingOwners, type Owner, ownerKind } from "./items.ts";
 import { habits } from "#lib/stores/habits.svelte.ts";
+import { projects } from "#lib/stores/projects.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import { cn } from "#lib/ui/cn.ts";
 import Input from "#lib/ui/Input.svelte";
@@ -14,7 +15,7 @@ let {
   onpick,
   oncreate,
   creating = false,
-  placeholder = "Find a task or habit",
+  placeholder = "Find a task, habit or project",
   browse = true,
 }: {
   query?: string;
@@ -25,7 +26,7 @@ let {
    * title stays as typed. */
   oncreate?: (title: string) => void;
   placeholder?: string;
-  /** Suggests recent tasks and habits before anything is typed. */
+  /** Suggests recent tasks, habits and projects before anything is typed. */
   browse?: boolean;
 } = $props();
 
@@ -35,7 +36,9 @@ let first = $derived(oncreate ? 0 : -1);
 let active = $state(0);
 
 let matches = $derived(
-  browse || query.trim() ? matchingOwners(tasks.all, habits.all, query) : [],
+  browse || query.trim()
+    ? matchingOwners(tasks.all, habits.all, projects.list, query)
+    : [],
 );
 
 let exact = $derived(
@@ -51,7 +54,7 @@ $effect(() => {
 
 function choose(i: number) {
   const match = matches[i];
-  if (match) onpick(blockOwner(match), match.title);
+  if (match) onpick(match.owner, match.title);
   else if (canCreate) oncreate?.(query.trim());
 }
 
@@ -79,7 +82,7 @@ function onkeydown(e: KeyboardEvent) {
     bind:ref
     icon={Search}
     {placeholder}
-    aria-label="Task or habit"
+    aria-label="Task, habit or project"
     role="combobox"
     aria-expanded={count > 0}
     aria-controls={count ? 'task-picker-list' : undefined}
@@ -103,12 +106,12 @@ function onkeydown(e: KeyboardEvent) {
           onpointerenter={() => (active = i)}
           onclick={() => choose(i)}
         >
-          {#if "icon" in item}
-            {@const Icon = lookIcon(item.icon)}
-            <Icon class="mr-1.5 size-4 shrink-0" color={lookColor(item)} />
+          {#if item.look}
+            {@const Icon = lookIcon(item.look.icon)}
+            <Icon class="mr-1.5 size-4 shrink-0" color={lookColor(item.look)} />
           {/if}
           <span class="truncate">{item.title}</span>
-          {#if "icon" in item}<span class="ml-auto pl-2 text-sm text-fg-muted">Habit</span>{/if}
+          {#if item.look}<span class="ml-auto pl-2 text-sm text-fg-muted">{ownerKind(item.owner)}</span>{/if}
         </button>
       {/each}
       {#if canCreate}

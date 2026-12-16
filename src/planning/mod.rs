@@ -1,5 +1,5 @@
-//! Planning records: tags, tasks, calendars with their entries, habits and
-//! links, shared by the HTTP API and the agent's tools.
+//! Planning records: tags, tasks, projects, notes, calendars with their
+//! entries, habits and links, shared by the HTTP API and the agent's tools.
 
 mod calendars;
 mod entries;
@@ -7,6 +7,8 @@ mod evening;
 mod goals;
 mod habits;
 mod links;
+mod notes;
+mod projects;
 mod rank;
 mod recurrence;
 mod reports;
@@ -88,6 +90,7 @@ pub(super) const ICONS: &[&str] = &[
 
 pub use evening::Evening;
 pub use habits::opportunities;
+pub use projects::context as active_projects;
 pub use routes::routes;
 pub use sync::start as sync;
 pub use tasks::{Task, open_tasks};
@@ -167,10 +170,45 @@ impl<T> Field<T> {
     }
 }
 impl Field<Option<String>> {
+    /// The id or text it sets, if any.
+    fn chosen(&self) -> Option<String> {
+        match self {
+            Self::Set(v) => v.clone(),
+            Self::Keep => None,
+        }
+    }
     /// Sets trimmed text; blank text clears it.
     fn text(self, target: &mut Option<String>) {
         if let Self::Set(v) = self {
             *target = v.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+        }
+    }
+}
+
+/// What a time block or work session is for.
+#[derive(Clone, Copy)]
+enum Owner {
+    Task,
+    Habit,
+    Goal,
+    Project,
+}
+impl Owner {
+    const ALL: [Self; 4] = [Self::Task, Self::Habit, Self::Goal, Self::Project];
+    fn column(self) -> &'static str {
+        match self {
+            Self::Task => "task_id",
+            Self::Habit => "habit_id",
+            Self::Goal => "goal_id",
+            Self::Project => "project_id",
+        }
+    }
+    fn table(self) -> &'static str {
+        match self {
+            Self::Task => "tasks",
+            Self::Habit => "habits",
+            Self::Goal => "goals",
+            Self::Project => "projects",
         }
     }
 }
@@ -349,11 +387,20 @@ fn remove<R: Resource>(db: &Connection, events: &mut Vec<V>, id: &str) -> Result
 const MIGRATIONS: &[&str] = &[
     include_str!("migrations/2.sql"),
     include_str!("migrations/3.sql"),
+    include_str!("migrations/4.sql"),
 ];
 
 /// Creates the planning schema in a new database, or upgrades an existing one;
-/// `user_version` holds the version.
+/// `user_version` holds the version. Foreign keys are off meanwhile, so a
+/// migration can rebuild a table others refer to, and checked before commit.
 pub fn initialize(db: &mut Connection) -> Result<()> {
+    db.pragma_update(None, "foreign_keys", false)?;
+    let result = migrate(db);
+    db.pragma_update(None, "foreign_keys", true)?;
+    result
+}
+
+fn migrate(db: &mut Connection) -> Result<()> {
     let tx = db.transaction()?;
     let version: u32 = tx.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     let latest = MIGRATIONS.len() as u32 + 1;
@@ -369,6 +416,10 @@ pub fn initialize(db: &mut Connection) -> Result<()> {
             tx.execute_batch(migration)?;
         }
     }
+    ensure!(
+        !tx.prepare("PRAGMA foreign_key_check")?.exists([])?,
+        "the upgrade left broken references"
+    );
     tx.pragma_update(None, "user_version", latest)?;
     tx.commit()?;
     Ok(())

@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Entry, Occurrence, Task } from "../api/types.ts";
 import {
   allDayByDay,
-  blockOwner,
   buildItems,
   matchingOwners,
   segmentsByDay,
@@ -56,7 +55,14 @@ function eventAt(span: Partial<Entry>, occurrence: Partial<Occurrence>) {
     title: "Train",
     ...occurrence,
   };
-  return buildItems([], new Map([["e", entry]]), [o], [], () => true);
+  return buildItems(
+    [],
+    new Map([["e", entry]]),
+    [o],
+    [],
+    new Map(),
+    () => true,
+  );
 }
 
 test("an overnight event spans two days", () => {
@@ -311,8 +317,8 @@ describe("calendar owners and habit blocks", () => {
   test("keeps exact matches ahead of recent task prefixes and omits archived habits", () => {
     const tasks = Array.from({ length: 8 }, (_, i) => task(i));
     const archived = { ...daily, id: "archived", endOn: "2024-03-02" };
-    const matches = matchingOwners(tasks, [daily, archived], " water ");
-    expect(matches.slice(0, 2).map(blockOwner)).toEqual([
+    const matches = matchingOwners(tasks, [daily, archived], [], " water ");
+    expect(matches.slice(0, 2).map((m) => m.owner)).toEqual([
       { taskId: "0" },
       { habitId: "h" },
     ]);
@@ -346,11 +352,14 @@ describe("calendar owners and habit blocks", () => {
       entries,
       [o],
       [daily],
+      new Map(),
       () => true,
       "2024-03-10",
     );
     expect(items[0]).toMatchObject({ done: true, title: "Water" });
-    expect(buildItems([], entries, [o], [], () => true)).toHaveLength(0);
+    expect(
+      buildItems([], entries, [o], [], new Map(), () => true),
+    ).toHaveLength(0);
   });
 });
 

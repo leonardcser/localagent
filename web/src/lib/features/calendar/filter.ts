@@ -64,11 +64,12 @@ export function filterTasks(
 }
 
 /** Whether an item shows. A task's block goes with its task, so a block
- * whose task was filtered out stays out. */
+ * whose task was filtered out stays out; project blocks show with tasks. */
 export function shows(item: CalendarItem, f: CalendarFilter): boolean {
   if (item.done && !f.done) return false;
   if (item.kind === "task") return true;
   if (item.entry.taskId) return !!item.task;
   if (item.entry.habitId) return f.habits;
+  if (item.entry.projectId) return f.tasks;
   return f.events;
 }

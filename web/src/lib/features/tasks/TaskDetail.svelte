@@ -20,6 +20,7 @@ import Repeat from "@lucide/svelte/icons/repeat";
 import Timer from "@lucide/svelte/icons/timer";
 import TagIcon from "@lucide/svelte/icons/tag";
 import X from "@lucide/svelte/icons/x";
+import FolderKanban from "@lucide/svelte/icons/folder-kanban";
 import type { Snippet } from "svelte";
 import type { RepeatFrom, Task, TaskPatch } from "#lib/api/types.ts";
 import {
@@ -52,7 +53,9 @@ import {
 } from "#lib/domain/priority.ts";
 import { goalOf } from "#lib/domain/goals.ts";
 import { addBlockFor } from "#lib/features/calendar/calendar.svelte.ts";
-import { lookIcon } from "#lib/features/icons/icons.ts";
+import { projectOf } from "#lib/domain/projects.ts";
+import { lookColor, lookIcon } from "#lib/features/icons/icons.ts";
+import { projects } from "#lib/stores/projects.svelte.ts";
 import { sessionUi } from "#lib/features/sessions/sessionUi.svelte.ts";
 import { clock } from "#lib/stores/clock.svelte.ts";
 import { entries } from "#lib/stores/entries.svelte.ts";
@@ -124,9 +127,14 @@ let focused = $derived(task.focus.includes(clock.today));
 let running = $derived(sessions.isRunning({ taskId: task.id }));
 let goalId = $derived(goalOf(task, tasks.byId));
 let goal = $derived(goalId ? goals.byId.get(goalId) : undefined);
+let projectId = $derived(projectOf(task, tasks.byId));
+let project = $derived(projectId ? projects.byId.get(projectId) : undefined);
 let effort = $derived(sessions.taskSpent(task.id));
-let open = $state<Record<Picker | "time" | "estimate" | "goal", boolean>>({
+let open = $state<
+  Record<Picker | "time" | "estimate" | "goal" | "project", boolean>
+>({
   goal: false,
+  project: false,
   date: false,
   deadline: false,
   time: false,
@@ -285,7 +293,7 @@ const estimates = [15, 30, 45, 60, 90, 120, 180, 240];
 {/snippet}
 
 <!-- A property edited in a popover. Unset values read as a muted "Add". -->
-{#snippet field(key: Picker | "time" | "estimate" | "goal", value: string | Snippet | undefined, content: Snippet, tone?: string)}
+{#snippet field(key: Picker | "time" | "estimate" | "goal" | "project", value: string | Snippet | undefined, content: Snippet, tone?: string)}
   <Popover bind:open={open[key]} oncommit={commits[key]} class="p-1.5">
     {#snippet trigger({ props })}
       <button
@@ -361,6 +369,30 @@ const estimates = [15, 30, 45, 60, 90, 120, 180, 240];
 {/snippet}
 {#snippet goalValue()}
   {@render field("goal", goal ? `${goal.title}${task.goalId ? "" : " (from parent)"}` : undefined, goalContent, goal ? "text-goal" : undefined)}
+{/snippet}
+{#snippet projectValue()}
+  {@render field("project", project ? projectLabel : undefined, projectContent)}
+{/snippet}
+{#snippet projectLabel()}
+  {#if project}
+    {@const Icon = lookIcon(project.icon)}
+    <Icon class="size-icon shrink-0" color={lookColor(project)} strokeWidth={1.75} />
+    <span class="truncate">{project.title}{task.projectId ? "" : " (from parent)"}</span>
+  {/if}
+{/snippet}
+{#snippet projectContent()}
+  <div class="flex max-h-72 w-64 flex-col overflow-y-auto">
+    {#each projects.active as p (p.id)}
+      <OptionItem label={p.title} icon={lookIcon(p.icon)} checked={task.projectId === p.id} onclick={() => { void save({ projectId: p.id }); open.project = false; }} />
+    {:else}
+      <p class="px-2 py-3 text-sm text-fg-subtle">No active projects. Start one on the Projects page.</p>
+    {/each}
+    {#if task.projectId}
+      <div class="border-t border-border pt-1">
+        <OptionItem icon={X} label="Remove from project" onclick={() => { void save({ projectId: null }); open.project = false; }} />
+      </div>
+    {/if}
+  </div>
 {/snippet}
 {#snippet spentValue()}
   <span class="flex-1 text-base tabular-nums {running ? 'text-focus' : effort ? 'text-fg' : 'text-fg-subtle'}">
@@ -638,6 +670,7 @@ const estimates = [15, 30, 45, 60, 90, 120, 180, 240];
     {/if}
     {@render row(Timer, "Estimate", estimateValue)}
     {@render row(Clock, "Spent", spentValue)}
+    {@render row(FolderKanban, "Project", projectValue)}
     {@render row(GoalIcon, "Goal", goalValue)}
     {@render row(Repeat, "Repeat", repeatValue)}
     {#if task.rrule}{@render row(Repeat, "Next from", repeatFromValue)}{/if}
@@ -653,7 +686,7 @@ const estimates = [15, 30, 45, 60, 90, 120, 180, 240];
       {#if slipped >= SLIP_LIMIT}
         <p class="mt-0.5 text-fg-muted">It keeps slipping. Break it into subtasks below, book time for it, or let it go.</p>
         <div class="mt-2 flex gap-2">
-          <Button size="sm" onclick={() => addBlockFor(task)}>Book time</Button>
+          <Button size="sm" onclick={() => addBlockFor({ taskId: task.id })}>Book time</Button>
           <Button size="sm" variant="ghost" onclick={() => cancel([task.id])}>Drop it</Button>
         </div>
       {/if}

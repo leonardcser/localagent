@@ -23,6 +23,7 @@ let {
   label,
   showDate = true,
   hideTag,
+  hideProject,
   limit = Infinity,
   reorderable = true,
   rules = byRules,
@@ -34,6 +35,8 @@ let {
   showDate?: boolean;
   /** A tag id every row has (the area page), so rows leave it out. */
   hideTag?: string;
+  /** The project every row is in (the project page), so rows leave it out. */
+  hideProject?: string;
   /** Rows rendered before "Show more" (long lists such as the Logbook). */
   limit?: number;
   /** Rows can be dragged among the rows the sort ranks equal (not the Logbook). */
@@ -134,7 +137,7 @@ function onmenu(task: Task) {
     )}
   >
     {#each group.tasks as task (task.id)}
-      <TaskRow {task} {rows} showDate={group.showDate ?? showDate} hideTag={group.area ?? hideTag} triage={group.triage} />
+      <TaskRow {task} {rows} showDate={group.showDate ?? showDate} hideTag={group.area ?? hideTag} {hideProject} triage={group.triage} />
     {/each}
   </List>
 {/snippet}

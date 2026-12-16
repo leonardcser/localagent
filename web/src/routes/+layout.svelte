@@ -29,6 +29,8 @@ import {
 import SessionEditor from "#lib/features/sessions/SessionEditor.svelte";
 import GoalEditor from "#lib/features/goals/GoalEditor.svelte";
 import { goalUi } from "#lib/features/goals/goalUi.svelte.ts";
+import ProjectEditor from "#lib/features/projects/ProjectEditor.svelte";
+import { projectUi } from "#lib/features/projects/projectUi.svelte.ts";
 import SessionPill from "#lib/features/sessions/SessionPill.svelte";
 import { live } from "#lib/stores/live.svelte.ts";
 import { session } from "#lib/stores/session.svelte.ts";
@@ -163,6 +165,11 @@ onMount(() => {
     {#if goalUi.draft}
       {#key goalUi.draft}
         <GoalEditor bind:open={() => true, (v) => { if (!v) goalUi.close(); }} goal={goalUi.draft.goal} defaults={goalUi.draft.defaults} />
+      {/key}
+    {/if}
+    {#if projectUi.draft}
+      {#key projectUi.draft}
+        <ProjectEditor bind:open={() => true, (v) => { if (!v) projectUi.close(); }} project={projectUi.draft.project} />
       {/key}
     {/if}
     <Toaster class="bottom-[calc(var(--tabbar-height)+1.375rem)] md:bottom-6" />

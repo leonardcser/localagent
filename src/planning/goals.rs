@@ -357,7 +357,7 @@ impl Resource for Goal {
             db.execute("UPDATE habits SET goal_id=NULL WHERE goal_id=?", [&self.id])?;
             events.push(json!({"type":"habits"}));
         }
-        sessions::owner_deleted(db, events, "goal_id", &self.id)
+        sessions::owner_deleted(db, events, Owner::Goal, &self.id)
     }
 }
 

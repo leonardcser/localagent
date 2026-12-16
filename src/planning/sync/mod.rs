@@ -226,6 +226,7 @@ fn store(
             calendar_id: calendar.to_owned(),
             task_id: None,
             habit_id: None,
+            project_id: None,
             title: Some(e.title.unwrap_or_else(|| "Untitled".into())),
             notes: e.notes,
             location: e.location,

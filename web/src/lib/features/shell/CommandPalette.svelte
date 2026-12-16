@@ -15,12 +15,15 @@ import { Command, computeCommandScore, Dialog } from "bits-ui";
 import { mode, setMode } from "mode-watcher";
 import { goto } from "$app/navigation";
 import { hostname, linkTitle, searchLinks } from "#lib/domain/links.ts";
+import { projectHref } from "#lib/domain/projects.ts";
 import { areaHref, SEPARATOR } from "#lib/domain/tags.ts";
 import { searchTasks } from "#lib/domain/taskQuery.ts";
 import { taskUi } from "#lib/features/tasks/taskUi.svelte.ts";
 import { voice } from "#lib/features/voice/voice.svelte.ts";
 import { chat } from "#lib/stores/chat.svelte.ts";
+import { lookIcon } from "#lib/features/icons/icons.ts";
 import { links } from "#lib/stores/links.svelte.ts";
+import { projects } from "#lib/stores/projects.svelte.ts";
 import { push } from "#lib/stores/push.svelte.ts";
 import { tags } from "#lib/stores/tags.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
@@ -122,6 +125,15 @@ let places = $derived<Entry[]>([
     run: () => goto(nav.href),
     shortcut: `g ${nav.key}`,
   })),
+  ...projects.list
+    .filter((p) => p.status !== "done")
+    .map((p) => ({
+      id: `project-${p.id}`,
+      icon: lookIcon(p.icon),
+      label: p.title,
+      run: () => goto(projectHref(p.id)),
+      keywords: ["project"],
+    })),
   ...tags.all.map((tag) => {
     const path = tags.path(tag.id);
     return {

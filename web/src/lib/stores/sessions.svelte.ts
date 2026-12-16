@@ -12,6 +12,7 @@ import type { Goal, Session, SessionPatch } from "#lib/api/types.ts";
 import { atMinutes } from "#lib/domain/calendar.ts";
 import { addDays } from "#lib/domain/dates.ts";
 import { forGoal } from "#lib/domain/goals.ts";
+import { projectOf } from "#lib/domain/projects.ts";
 import {
   ownerOf,
   type SessionOwner,
@@ -49,7 +50,7 @@ class Sessions {
   /** The current time while a session runs, ticking each second. */
   now = $state(Date.now());
   /** Time in finished sessions per task and goal, from the server. */
-  totals = $state<SessionTotals>({ tasks: {}, goals: {} });
+  totals = $state<SessionTotals>({ tasks: {}, goals: {}, projects: {} });
   private totalsTimer: ReturnType<typeof setTimeout> | undefined;
   private window: [number, number] | null = null;
   private fetching: Promise<void> | null = null;
@@ -151,20 +152,34 @@ class Sessions {
     );
   }
 
+  /** Time spent on a project, on it or its tasks, the running session included. */
+  projectSpent(id: string): number {
+    return (
+      (this.totals.projects[id] ?? 0) +
+      this.live((s) => {
+        const task = s.taskId ? tasks.byId.get(s.taskId) : undefined;
+        return (
+          s.projectId === id || (!!task && projectOf(task, tasks.byId) === id)
+        );
+      })
+    );
+  }
+
   private upsert(s: Session) {
     this.all = this.all.some((x) => x.id === s.id)
       ? this.all.map((x) => (x.id === s.id ? s : x))
       : [...this.all, s];
   }
 
-  /** Whether the running session is for this task, habit or goal. */
+  /** Whether the running session is for this task, habit, goal or project. */
   isRunning(owner: SessionOwner): boolean {
     const r = this.running;
     if (!r) return false;
     return (
       (!!owner.taskId && r.taskId === owner.taskId) ||
       (!!owner.habitId && r.habitId === owner.habitId) ||
-      (!!owner.goalId && r.goalId === owner.goalId)
+      (!!owner.goalId && r.goalId === owner.goalId) ||
+      (!!owner.projectId && r.projectId === owner.projectId)
     );
   }
 

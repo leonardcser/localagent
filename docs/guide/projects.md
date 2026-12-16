@@ -1,0 +1,25 @@
+# Projects and notes
+
+## Projects
+
+**Projects** (`g p`) hold ongoing work without a deadline, such as an app or a
+garden. Each has a title, an icon and color, an optional area and a short
+description. A project is **Active**, **Paused** or **Done**. Active projects
+show in the sidebar with their open task count, and the agent sees them in
+every chat.
+
+A project's page lists its open tasks, with the same views, filters and quick
+add as any task list, and its notes below. From the `⋯` menu you can start or
+log a work session, add a time block, edit, pause, finish or delete it.
+
+Put a task in a project from its menu or detail. Subtasks follow their parent.
+Calendar blocks and work sessions can be for a project too, and its page
+shows the time spent, including time on its tasks. Pausing or finishing a project stops its running
+session. Deleting one keeps its tasks and notes, and removes its blocks.
+
+## Notes
+
+**Notes** (`g n`) are quick thoughts and ideas, on a project or on their own.
+Type one and press `Enter` (`Shift+Enter` for a new line). Click a note to edit
+it. Its menu moves it to a project, or turns it into a task: the first line
+becomes the title, the rest the task's notes, and the note goes away.

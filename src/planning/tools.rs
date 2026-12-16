@@ -7,6 +7,8 @@ use super::entries::{Entry, EntryPatch, Filter, Override};
 use super::goals::{self, Goal, GoalPatch, Horizon, Measure};
 use super::habits::{self, Check, DayOff, Habit, HabitPatch};
 use super::links::{Link, LinkPatch};
+use super::notes::{self, Note, NotePatch};
+use super::projects::{self, Project, ProjectPatch};
 use super::sessions::{self, Session, SessionPatch};
 use super::tags::{Tag, TagPatch};
 use super::tasks::{Priority, RepeatFrom, Status, TaskPatch};
@@ -33,15 +35,15 @@ struct Batch {
 }
 
 const TASKS: &str = "action: list, create, update, complete, cancel, reopen, focus, unfocus, move, delete. Use id except on create and list. \
-list filters: id, status (todo/doing/done/cancelled), priority (minimum), tag, parentId (none for top level), goalId, focus (a day: that day's focus tasks), search, dueAfter, dueBefore (inclusive planned days), deadlineBefore (inclusive), limit; it returns open and closed tasks, postponed lists the days a task was pushed back from, focus the days it was a focus task. \
+list filters: id, status (todo/doing/done/cancelled), priority (minimum), tag, parentId (none for top level), goalId, projectId, focus (a day: that day's focus tasks), search, dueAfter, dueBefore (inclusive planned days), deadlineBefore (inclusive), limit; it returns open and closed tasks, postponed lists the days a task was pushed back from, focus the days it was a focus task. \
 Fields: title, notes, url, priority (none, low, medium, high), progress (0-100, sets doing), status, \
 due (when the user plans to do it: YYYY-MM-DD or a local time), deadline (when it must be done: a day or time, only for real deadlines like a submission or exam), eventId (the deadline is the start of this calendar event, e.g. an exam), \
-estimateMinutes, goalId (the goal it works toward; a subtask without one works toward its parent's), recurrence (RRULE such as FREQ=WEEKLY;BYDAY=MO, needs due), repeatFrom (due: the next date follows the schedule; done: it counts from completion), reminders (minutes before due), tags (paths), parentId. null clears a field. \
+estimateMinutes, goalId (the goal it works toward; a subtask without one works toward its parent's), projectId (the project it belongs to; a subtask without one belongs to its parent's), recurrence (RRULE such as FREQ=WEEKLY;BYDAY=MO, needs due), repeatFrom (due: the next date follows the schedule; done: it counts from completion), reminders (minutes before due), tags (paths), parentId. null clears a field. \
 complete and cancel close a task; a repeating one then gets its next copy. move takes before or after (a sibling's id) or parentId (null for top level). Moving due later once its day has come counts as a postpone. \
 focus (id, day: default today) makes a task one of the day's focus tasks, at most 3 a day: the few that matter most, which win the day along with the habit target; unfocus takes it out. Priority stays separate: how important a task is in general.";
 
-const CALENDAR: &str = "action: list (start, end, taskId, habitId, calendarId), create, update, delete, occurrence, restore, calendars, addCalendar, updateCalendar, deleteCalendar, remote, sync, import. \
-An entry is an event (title) or a time block reserved for a task or habit (taskId or habitId). \
+const CALENDAR: &str = "action: list (start, end, taskId, habitId, projectId, calendarId), create, update, delete, occurrence, restore, calendars, addCalendar, updateCalendar, deleteCalendar, remote, sync, import. \
+An entry is an event (title) or a time block reserved for a task, habit or project (taskId, habitId or projectId). \
 start and end: a local YYYY-MM-DDTHH:MM or RFC 3339 for timed entries, or YYYY-MM-DD for all-day ones, where end is the day after the last (default start + 1 day). Time blocks are timed. \
 Fields: notes, location, recurrence (RRULE), status (confirmed, tentative, cancelled), busy (false: does not block time), reminders (minutes before), tags (paths), calendarId (default: the first local calendar). \
 list returns occurrences with their recurrenceId, free gaps between busy times, overlaps, and tasks planned or due in the range; it defaults to today. \
@@ -60,7 +62,15 @@ Tasks and habits link with their goalId. log adds progress to a number goal: id,
 list returns progress (done, total, percent), pace (where an even pace would be by today, as a percent), daysLeft, minutes spent (sessions on it and its tasks and habits) and linked tasks and habits. A good goal is specific (doneWhen), measurable, achievable (check the pace), relevant (why, parent) and time-bound; suggest supporting habits or tasks for it and help phrase it as something to do rather than to stop.";
 
 const SESSIONS: &str = "Work sessions record time actually spent, apart from completion, and compare with planned time blocks. action: list (start, end: default today), start, stop, log, update, delete. \
-start begins a session now for one taskId, habitId or goalId, or a title for something unplanned, with an optional note; it stops the running one and links a block running now. stop ends the running session. log records a past one: start and end (local times) plus what it was for. update changes id's start, end, note or what it was for. Only one session runs at a time.";
+start begins a session now for one taskId, habitId, goalId or projectId, or a title for something unplanned, with an optional note; it stops the running one and links a block running now. stop ends the running session. log records a past one: start and end (local times) plus what it was for. update changes id's start, end, note or what it was for. Only one session runs at a time.";
+
+const PROJECTS: &str = "Projects are ongoing work without a deadline, such as an app, a garden or a trip; goals are outcomes over a period. action: list (status: active by default, paused, done or all; id), create, update, delete. \
+Fields: title, description (what it is and why, a few lines), status (active; paused: on hold; done), area (a tag path), icon and hue (as for habits). null clears a field. \
+Tasks, time blocks and sessions join a project with projectId; a subtask belongs to its parent's project. Notes hold the user's thoughts on it. delete keeps its tasks and notes without a project. \
+list returns openTasks, doneTasks, notes and minutes spent (sessions on it and its tasks).";
+
+const NOTES: &str = "Notes hold the user's thoughts and ideas, in a project or on their own, until they become a task or are deleted. action: list (projectId: a project's notes, none: those without one; search), create (text, projectId), update (id, text, projectId), delete (id), task (id: turns the note into a task in its project, first line as title and the rest as its notes, and deletes the note). \
+File an idea or thought about a project as a note there and a random one without a project. Make a task only when the user wants to act on it.";
 
 fn habits_help() -> String {
     format!(
@@ -89,6 +99,8 @@ pub fn tools(app: &Shared) -> Result<CombinedTools> {
         ("tags", TAGS),
         ("links", LINKS),
         ("goals", GOALS),
+        ("projects", PROJECTS),
+        ("notes", NOTES),
         ("sessions", SESSIONS),
         ("statistics", STATISTICS),
     ] {
@@ -204,6 +216,8 @@ async fn execute(app: &Shared, name: &str, item: V, clock: &Clock) -> Result<V> 
         "calendar" => calendar_tool(app, clock, &action, args).await,
         "habits" => habits_tool(&app.db, clock, &action, args),
         "goals" => goals_tool(&app.db, clock, &action, args),
+        "projects" => projects_tool(&app.db, clock, &action, args),
+        "notes" => notes_tool(&app.db, clock, &action, args),
         "sessions" => sessions_tool(&app.db, clock, &action, args),
         "tags" => tags_tool(&app.db, clock, &action, args),
         "links" => links_tool(&app.db, clock, &action, args),
@@ -339,6 +353,7 @@ fn task_patch(
         reminders: args.set("reminders")?,
         tag_ids: tag_ids(db, events, clock, args.field("tags")?)?,
         goal_id: args.field("goalId")?,
+        project_id: args.field("projectId")?,
         ..Default::default()
     })
 }
@@ -352,6 +367,7 @@ struct Query {
     tag: String,
     parent_id: String,
     goal_id: String,
+    project_id: String,
     focus: Option<String>,
     search: String,
     due_before: Option<String>,
@@ -376,9 +392,19 @@ fn find_tasks(db: &Connection, clock: &Clock, q: Query) -> Result<V> {
             .collect::<rusqlite::Result<_>>()?,
         None => vec![],
     };
+    let in_project: Vec<String> = if q.project_id.is_empty() {
+        vec![]
+    } else {
+        db.prepare(&format!(
+            "SELECT id FROM tasks t WHERE {}=?",
+            projects::TASK_PROJECT
+        ))?
+        .query_map([&q.project_id], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?
+    };
     let search = q.search.to_lowercase();
     let mut out = vec![];
-    for t in tasks::list(db)? {
+    for t in &tasks::list(db)? {
         let planned = t.planned(clock);
         let keep = if !q.id.is_empty() {
             t.id == q.id
@@ -389,6 +415,7 @@ fn find_tasks(db: &Connection, clock: &Clock, q: Query) -> Result<V> {
                 && (q.parent_id.is_empty()
                     || t.parent_id.as_deref().unwrap_or("none") == q.parent_id)
                 && (q.goal_id.is_empty() || t.goal_id.as_deref() == Some(&q.goal_id))
+                && (q.project_id.is_empty() || in_project.contains(&t.id))
                 && q.focus.as_ref().is_none_or(|d| t.focus.contains(d))
                 && (search.is_empty()
                     || t.title.to_lowercase().contains(&search)
@@ -400,7 +427,7 @@ fn find_tasks(db: &Connection, clock: &Clock, q: Query) -> Result<V> {
                 && deadline.is_none_or(|b| t.deadline(clock).is_some_and(|d| d <= b))
         };
         if keep {
-            out.push(task_view(db, clock, &t)?);
+            out.push(task_view(db, clock, t)?);
         }
         if q.limit.is_some_and(|n| out.len() >= n) {
             break;
@@ -732,6 +759,7 @@ fn entry_patch(
         calendar_id: args.field("calendarId")?,
         task_id: args.field("taskId")?,
         habit_id: args.field("habitId")?,
+        project_id: args.field("projectId")?,
         title: args.field("title")?,
         notes: args.field("notes")?,
         location: args.field("location")?,
@@ -775,6 +803,7 @@ async fn calendar_tool(app: &Shared, clock: &Clock, action: &str, mut args: Args
             let filter = Filter {
                 task_id: args.text("taskId")?,
                 habit_id: args.text("habitId")?,
+                project_id: args.text("projectId")?,
                 calendar_id: args.text("calendarId")?,
                 ..Default::default()
             };
@@ -1018,6 +1047,147 @@ fn links_tool(s: &Store, clock: &Clock, action: &str, mut args: Args) -> Result<
     })
 }
 
+/// An area from a tag path, created when new; null clears it.
+fn area(
+    db: &Connection,
+    events: &mut Vec<V>,
+    clock: &Clock,
+    args: &mut Args,
+) -> Result<Field<Option<String>>> {
+    Ok(match args.field::<String>("area")? {
+        Field::Set(Some(path)) => Field::Set(Some(tags::resolve(db, events, clock, &path)?)),
+        Field::Set(None) => Field::Set(None),
+        Field::Keep => Field::Keep,
+    })
+}
+
+/// A project as the agent reads it: its area and how far it has come.
+fn project_view(db: &Connection, clock: &Clock, p: &Project) -> Result<V> {
+    let mut v = json!(p);
+    let o = v.as_object_mut().context("expected a project")?;
+    for key in ["createdAt", "updatedAt", "closedAt", "tagId"] {
+        o.remove(key);
+    }
+    if let Some(tag) = &p.tag_id {
+        o.insert(
+            "area".into(),
+            json!(tags::paths(db, std::slice::from_ref(tag))?.pop()),
+        );
+    }
+    if let Some(ms) = p.closed_at {
+        o.insert("closedAt".into(), json!(clock.stamp(ms)?));
+    }
+    let s = projects::summary(db, &p.id)?;
+    o.insert("openTasks".into(), json!(s.open));
+    o.insert("doneTasks".into(), json!(s.done));
+    o.insert("notes".into(), json!(s.notes));
+    o.insert("minutes".into(), json!((s.spent as f64 / 60_000.0).round()));
+    Ok(v)
+}
+
+fn projects_tool(s: &Store, clock: &Clock, action: &str, mut args: Args) -> Result<V> {
+    s.transaction(|db, events| {
+        let project = match action {
+            "list" => {
+                let id = args.text("id")?;
+                let status = args.text("status")?.unwrap_or_else(|| "active".into());
+                args.done(action)?;
+                let mut out = vec![];
+                for p in projects::list(db)? {
+                    let keep = match &id {
+                        Some(id) => p.id == *id,
+                        None => status == "all" || json!(p.status) == json!(status),
+                    };
+                    if keep {
+                        out.push(project_view(db, clock, &p)?);
+                    }
+                }
+                return Ok(json!(out));
+            }
+            "create" | "update" => {
+                let id = (action == "update").then(|| args.id()).transpose()?;
+                let patch = ProjectPatch {
+                    title: args.set("title")?,
+                    description: args.field("description")?,
+                    status: args.set("status")?,
+                    tag_id: area(db, events, clock, &mut args)?,
+                    icon: args.set("icon")?,
+                    hue: hue(&mut args)?,
+                    ..Default::default()
+                };
+                args.done(action)?;
+                write::<Project>(db, events, clock, id.as_deref(), patch)?
+            }
+            "delete" => {
+                let id = args.id()?;
+                args.done(action)?;
+                remove::<Project>(db, events, &id)?
+            }
+            _ => bail!("unknown action {action}"),
+        };
+        project_view(db, clock, &project)
+    })
+}
+
+/// A note as the agent reads it: local creation time and its project's title.
+fn note_view(db: &Connection, clock: &Clock, n: &Note) -> Result<V> {
+    let mut v = json!({"id":n.id,"text":n.text,"created":clock.stamp(n.created_at)?});
+    if let Some(id) = &n.project_id {
+        v["projectId"] = json!(id);
+        v["project"] = json!(
+            db.query_row("SELECT title FROM projects WHERE id=?", [id], |r| r
+                .get::<_, String>(0))?
+        );
+    }
+    Ok(v)
+}
+
+fn notes_tool(s: &Store, clock: &Clock, action: &str, mut args: Args) -> Result<V> {
+    s.transaction(|db, events| match action {
+        "list" => {
+            let project = args.text("projectId")?;
+            let search = args.text("search")?.unwrap_or_default().to_lowercase();
+            args.done(action)?;
+            let rows = notes::list(db)?
+                .iter()
+                .filter(|n| match project.as_deref() {
+                    None => true,
+                    Some("none") => n.project_id.is_none(),
+                    Some(p) => n.project_id.as_deref() == Some(p),
+                })
+                .filter(|n| n.text.to_lowercase().contains(&search))
+                .map(|n| note_view(db, clock, n))
+                .collect::<Result<Vec<_>>>()?;
+            Ok(json!(rows))
+        }
+        "create" | "update" => {
+            let id = (action == "update").then(|| args.id()).transpose()?;
+            let patch = NotePatch {
+                text: args.set("text")?,
+                project_id: args.field("projectId")?,
+                ..Default::default()
+            };
+            args.done(action)?;
+            note_view(
+                db,
+                clock,
+                &write::<Note>(db, events, clock, id.as_deref(), patch)?,
+            )
+        }
+        "delete" => {
+            let id = args.id()?;
+            args.done(action)?;
+            note_view(db, clock, &remove::<Note>(db, events, &id)?)
+        }
+        "task" => {
+            let id = args.id()?;
+            args.done(action)?;
+            task_view(db, clock, &notes::to_task(db, events, clock, &id)?)
+        }
+        _ => bail!("unknown action {action}"),
+    })
+}
+
 fn goal_patch(
     db: &Connection,
     events: &mut Vec<V>,
@@ -1028,11 +1198,7 @@ fn goal_patch(
         Some(last) => Field::Set((time::day(&last)? + Duration::days(1)).to_string()),
         None => Field::Keep,
     };
-    let tag_id = match args.field::<String>("area")? {
-        Field::Set(Some(path)) => Field::Set(Some(tags::resolve(db, events, clock, &path)?)),
-        Field::Set(None) => Field::Set(None),
-        Field::Keep => Field::Keep,
-    };
+    let tag_id = area(db, events, clock, args)?;
     let start_on = match args.text("start")? {
         Some(d) => Field::Set(time::day(&d)?.to_string()),
         None => Field::Keep,
@@ -1246,6 +1412,7 @@ fn session_view(db: &Connection, clock: &Clock, s: &Session) -> Result<V> {
         ("task", title("tasks", &s.task_id)?),
         ("habit", title("habits", &s.habit_id)?),
         ("goal", title("goals", &s.goal_id)?),
+        ("project", title("projects", &s.project_id)?),
         ("title", s.title.clone()),
         ("note", s.note.clone()),
     ] {
@@ -1257,6 +1424,7 @@ fn session_view(db: &Connection, clock: &Clock, s: &Session) -> Result<V> {
         ("taskId", &s.task_id),
         ("habitId", &s.habit_id),
         ("goalId", &s.goal_id),
+        ("projectId", &s.project_id),
         ("entryId", &s.entry_id),
     ] {
         if let Some(value) = value {
@@ -1272,6 +1440,7 @@ fn session_patch(clock: &Clock, args: &mut Args) -> Result<SessionPatch> {
         task_id: args.field("taskId")?,
         habit_id: args.field("habitId")?,
         goal_id: args.field("goalId")?,
+        project_id: args.field("projectId")?,
         title: args.field("title")?,
         note: args.field("note")?,
         start_at: moment(args.text("start")?)?.map_or(Field::Keep, Field::Set),

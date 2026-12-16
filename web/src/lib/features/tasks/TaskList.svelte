@@ -5,6 +5,7 @@ import Plus from "@lucide/svelte/icons/plus";
 import Rows3 from "@lucide/svelte/icons/rows-3";
 import Search from "@lucide/svelte/icons/search";
 import Star from "@lucide/svelte/icons/star";
+import type { Snippet } from "svelte";
 import type { TaskPatch } from "#lib/api/types.ts";
 import {
   boardColumns,
@@ -39,9 +40,31 @@ import { taskUi } from "./taskUi.svelte.ts";
 import ViewMenu from "./ViewMenu.svelte";
 import { loadView, saveView } from "./viewStore.ts";
 
-let { title, scope }: { title: string; scope: TaskScope } = $props();
+let {
+  title,
+  scope,
+  intro,
+  menu,
+  children,
+}: {
+  title: string;
+  scope: TaskScope;
+  /** Above the add field (what the project is about). */
+  intro?: Snippet;
+  /** More toolbar actions, after the list's own. */
+  menu?: Snippet;
+  /** Under the tasks (a project's notes); an empty list then shows just the
+   * add field. */
+  children?: Snippet;
+} = $props();
 
-let key = $derived("list" in scope ? scope.list : `area:${scope.area}`);
+let key = $derived(
+  "list" in scope
+    ? scope.list
+    : "area" in scope
+      ? `area:${scope.area}`
+      : `project:${scope.project}`,
+);
 let logbook = $derived("list" in scope && scope.list === "logbook");
 
 // List or board, remembered per list (a view preference, not a selection).
@@ -111,6 +134,7 @@ let columns = $derived(
 
 let defaults = $derived.by((): TaskPatch => {
   if ("area" in scope) return { tagIds: [scope.area] };
+  if ("project" in scope) return { projectId: scope.project };
   return scope.list === "today" ? dueFields(clock.today) : {};
 });
 
@@ -163,14 +187,17 @@ let empty = $derived(
       : {
           icon: Rows3,
           title: "No open tasks here",
-          description: "Add one above with this area's tag.",
+          description:
+            "area" in scope
+              ? "Add one above with this area's tag."
+              : "Add the next step above.",
         },
 );
 </script>
 
 <svelte:window {onkeydown} />
 
-<Page {title} subtitle={tasks.loaded && count ? String(count) : undefined} width={view === "board" ? "full" : "column"} empty={tasks.loaded && !visible.length} class="max-md:pb-24">
+<Page {title} subtitle={tasks.loaded && count ? String(count) : undefined} width={view === "board" ? "full" : "column"} empty={tasks.loaded && !visible.length && !intro && !children} class="max-md:pb-24">
   {#snippet actions()}
     <Toolbar label="List actions">
       {#if searching || search}
@@ -205,9 +232,11 @@ let empty = $derived(
         />
         <IconButton icon={Plus} label="New task" shortcut="n" variant="secondary" class="max-md:hidden" onclick={() => taskUi.newTask()} />
       {/if}
+      {#if menu}{@render menu()}{/if}
     </Toolbar>
   {/snippet}
 
+  {#if intro}<div class={view === 'list' ? 'max-w-column' : ''}>{@render intro()}</div>{/if}
   {#if !logbook}<div class={view === 'list' ? 'max-w-column' : ''}><QuickAdd {defaults} /></div>{/if}
 
   {#if !tasks.loaded}
@@ -215,10 +244,13 @@ let empty = $derived(
   {:else if view === "board"}
     <TaskBoard {columns} {rules} />
   {:else if !visible.length}
-    <EmptyState icon={empty.icon} title={empty.title} description={empty.description} />
+    {#if !children || search || !isDefaultView(options)}
+      <EmptyState icon={empty.icon} title={empty.title} description={empty.description} fill={!children} />
+    {/if}
   {:else}
-    <TaskGroups {groups} label={title} hideTag={"area" in scope ? scope.area : undefined} limit={logbook ? 150 : Infinity} reorderable={!logbook} {rules} />
+    <TaskGroups {groups} label={title} hideTag={"area" in scope ? scope.area : undefined} hideProject={"project" in scope ? scope.project : undefined} limit={logbook ? 150 : Infinity} reorderable={!logbook} {rules} />
   {/if}
+  {#if children}<div class={view === 'list' ? 'max-w-column' : ''}>{@render children()}</div>{/if}
 </Page>
 
 {#if !logbook}<AddButton />{/if}

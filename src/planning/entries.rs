@@ -1,5 +1,5 @@
 //! Calendar entries: events with their own title, and time blocks reserved
-//! for a task or habit. An entry is all-day (days) or timed (moments) and may
+//! for a task, habit or project. An entry is all-day (days) or timed (moments) and may
 //! repeat; single occurrences can be moved, changed or cancelled.
 
 use super::calendars::Calendar;
@@ -63,6 +63,8 @@ pub struct Entry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub habit_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
@@ -100,6 +102,7 @@ pub struct EntryPatch {
     pub calendar_id: Field<Option<String>>,
     pub task_id: Field<Option<String>>,
     pub habit_id: Field<Option<String>>,
+    pub project_id: Field<Option<String>>,
     pub title: Field<Option<String>>,
     pub notes: Field<Option<String>>,
     pub location: Field<Option<String>>,
@@ -297,6 +300,7 @@ impl Resource for Entry {
             calendar_id: r.get("calendar_id")?,
             task_id: r.get("task_id")?,
             habit_id: r.get("habit_id")?,
+            project_id: r.get("project_id")?,
             title: r.get("title")?,
             notes: r.get("notes")?,
             location: r.get("location")?,
@@ -344,13 +348,14 @@ impl Resource for Entry {
             [
                 self.task_id.is_some(),
                 self.habit_id.is_some(),
+                self.project_id.is_some(),
                 self.title.is_some()
             ]
             .iter()
             .filter(|x| **x)
             .count()
                 == 1,
-            "an entry has a title, or belongs to one task or habit"
+            "an entry has a title, or belongs to one task, habit or project"
         );
         for day in [&self.start_on, &self.end_on].into_iter().flatten() {
             time::day(day)?;
@@ -373,10 +378,13 @@ impl Resource for Entry {
         );
         let (first, last) = self.bounds()?;
         db.execute(
-            "INSERT INTO entries VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            "INSERT INTO entries(id,calendar_id,task_id,habit_id,project_id,title,notes,location,
+                start_on,end_on,start_at,end_at,tz,rrule,status,busy,reminders,uid,first_at,last_at,
+                created_at,updated_at)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
              ON CONFLICT(id) DO UPDATE SET
                 calendar_id=excluded.calendar_id, task_id=excluded.task_id,
-                habit_id=excluded.habit_id, title=excluded.title, notes=excluded.notes,
+                habit_id=excluded.habit_id, project_id=excluded.project_id, title=excluded.title, notes=excluded.notes,
                 location=excluded.location, start_on=excluded.start_on, end_on=excluded.end_on,
                 start_at=excluded.start_at, end_at=excluded.end_at, tz=excluded.tz,
                 rrule=excluded.rrule, status=excluded.status, busy=excluded.busy,
@@ -387,6 +395,7 @@ impl Resource for Entry {
                 self.calendar_id,
                 self.task_id,
                 self.habit_id,
+                self.project_id,
                 self.title,
                 self.notes,
                 self.location,
@@ -465,17 +474,15 @@ impl Resource for Entry {
             (e.start_on, e.end_on) = (None, None);
         }
         // So does choosing an owner or a title.
-        if matches!(p.task_id, Field::Set(Some(_))) {
-            (e.habit_id, e.title) = (None, None);
-        }
-        if matches!(p.habit_id, Field::Set(Some(_))) {
-            (e.task_id, e.title) = (None, None);
-        }
-        if matches!(p.title, Field::Set(Some(_))) {
-            (e.task_id, e.habit_id) = (None, None);
+        if [&p.task_id, &p.habit_id, &p.project_id, &p.title]
+            .iter()
+            .any(|f| matches!(f, Field::Set(Some(_))))
+        {
+            (e.task_id, e.habit_id, e.project_id, e.title) = (None, None, None, None);
         }
         p.task_id.apply(&mut e.task_id);
         p.habit_id.apply(&mut e.habit_id);
+        p.project_id.apply(&mut e.project_id);
         p.title.text(&mut e.title);
         p.notes.text(&mut e.notes);
         p.location.text(&mut e.location);
@@ -540,13 +547,14 @@ pub(super) fn unlink_tasks(
     Ok(())
 }
 
-/// Announces the time blocks a deleted task or habit takes with it.
+/// Announces the time blocks a deleted task, habit or project takes with it.
 pub(super) fn owner_deleted(
     db: &Connection,
     events: &mut Vec<V>,
-    column: &str,
+    kind: Owner,
     id: &str,
 ) -> Result<()> {
+    let column = kind.column();
     unlink_tasks(db, events, &format!("{column}=?"), id)?;
     for e in select::<Entry>(db, &format!("WHERE {column}=?"), [id])? {
         e.emit(events, "deleted");
@@ -590,22 +598,36 @@ pub struct Filter {
     pub end: Option<i64>,
     pub task_id: Option<String>,
     pub habit_id: Option<String>,
+    pub project_id: Option<String>,
     pub calendar_id: Option<String>,
 }
+impl Filter {
+    /// Whether it asks for the blocks of one task, habit or project.
+    pub fn owned(&self) -> bool {
+        self.task_id.is_some() || self.habit_id.is_some() || self.project_id.is_some()
+    }
+}
 
-/// Entries with occurrences in `[start, end)` and those occurrences. A task
-/// or habit filter covers hidden calendars too.
+/// Entries with occurrences in `[start, end)` and those occurrences. A task,
+/// habit or project filter covers hidden calendars too.
 pub fn range(db: &Connection, f: &Filter) -> Result<(Vec<Entry>, Vec<Occurrence>)> {
     let (from, to) = (f.start.unwrap_or(i64::MIN), f.end.unwrap_or(i64::MAX));
-    let owned = f.task_id.is_some() || f.habit_id.is_some();
     let list = select::<Entry>(
         db,
         "WHERE first_at<?1 AND (last_at IS NULL OR last_at>?2)
            AND (?3 IS NULL OR task_id=?3) AND (?4 IS NULL OR habit_id=?4)
-           AND (?5 IS NULL OR calendar_id=?5)
-           AND (?6 OR calendar_id IN (SELECT id FROM calendars WHERE visible))
+           AND (?5 IS NULL OR project_id=?5) AND (?6 IS NULL OR calendar_id=?6)
+           AND (?7 OR calendar_id IN (SELECT id FROM calendars WHERE visible))
          ORDER BY first_at",
-        params![to, from, f.task_id, f.habit_id, f.calendar_id, owned],
+        params![
+            to,
+            from,
+            f.task_id,
+            f.habit_id,
+            f.project_id,
+            f.calendar_id,
+            f.owned()
+        ],
     )?;
     let mut entries = vec![];
     let mut occurrences = vec![];
@@ -622,16 +644,20 @@ pub fn range(db: &Connection, f: &Filter) -> Result<(Vec<Entry>, Vec<Occurrence>
 
 /// An event's title, or a time block's owner's.
 pub fn title(db: &Connection, e: &Entry) -> Result<String> {
-    Ok(match (&e.title, &e.task_id, &e.habit_id) {
-        (Some(t), _, _) => t.clone(),
-        (_, Some(id), _) => {
-            db.query_row("SELECT title FROM tasks WHERE id=?", [id], |r| r.get(0))?
-        }
-        (_, _, Some(id)) => {
-            db.query_row("SELECT title FROM habits WHERE id=?", [id], |r| r.get(0))?
-        }
-        _ => String::new(),
-    })
+    if let Some(t) = &e.title {
+        return Ok(t.clone());
+    }
+    let (kind, id) = match (&e.task_id, &e.habit_id, &e.project_id) {
+        (Some(id), _, _) => (Owner::Task, id),
+        (_, Some(id), _) => (Owner::Habit, id),
+        (_, _, Some(id)) => (Owner::Project, id),
+        _ => return Ok(String::new()),
+    };
+    Ok(db.query_row(
+        &format!("SELECT title FROM {} WHERE id=?", kind.table()),
+        [id],
+        |r| r.get(0),
+    )?)
 }
 
 /// Entries with reminders, as (occurrence, minutes before) firing in `(after, until]`.

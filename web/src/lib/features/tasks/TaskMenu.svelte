@@ -21,6 +21,7 @@ import Star from "@lucide/svelte/icons/star";
 import TagIcon from "@lucide/svelte/icons/tag";
 import Trash2 from "@lucide/svelte/icons/trash-2";
 import X from "@lucide/svelte/icons/x";
+import FolderKanban from "@lucide/svelte/icons/folder-kanban";
 import type { Task, TaskStatus } from "#lib/api/types.ts";
 import { dateShortcuts, dueDay, dueLabel } from "#lib/domain/dates.ts";
 import { deadlineOf, dueOf } from "#lib/domain/taskDates.ts";
@@ -29,6 +30,7 @@ import { isOpen, searchTasks } from "#lib/domain/taskQuery.ts";
 import { sessionUi } from "#lib/features/sessions/sessionUi.svelte.ts";
 import { clock } from "#lib/stores/clock.svelte.ts";
 import { goals } from "#lib/stores/goals.svelte.ts";
+import { projects } from "#lib/stores/projects.svelte.ts";
 import { sessions } from "#lib/stores/sessions.svelte.ts";
 import { tags } from "#lib/stores/tags.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
@@ -226,6 +228,17 @@ let tagCount = (id: string) => list.filter((t) => t.tagIds.includes(id)).length;
     <MenuItem icon={PencilLine} label="New tag…" shortcut="#" onSelect={() => taskUi.open(task.id, "tags")} />
   {/if}
 </MenuSub>
+<MenuSub icon={FolderKanban} label="Project" hint={many ? undefined : task.projectId ? projects.byId.get(task.projectId)?.title : undefined} class="max-h-80 overflow-y-auto">
+  {#each projects.active as p (p.id)}
+    <MenuCheckItem label={p.title} checked={list.every((t) => t.projectId === p.id)} onSelect={() => tasks.update(ids, { projectId: p.id })} />
+  {:else}
+    <p class="px-2 py-1.5 text-sm text-fg-subtle">No active projects</p>
+  {/each}
+  {#if list.some((t) => t.projectId)}
+    <MenuSeparator />
+    <MenuItem icon={X} label="Remove from project" onSelect={() => tasks.update(ids, { projectId: null })} />
+  {/if}
+</MenuSub>
 <MenuSub icon={Goal} label="Goal" hint={many ? undefined : task.goalId ? goals.byId.get(task.goalId)?.title : undefined} class="max-h-80 overflow-y-auto">
   {#each goals.active as g (g.id)}
     <MenuCheckItem label={g.title} checked={list.every((t) => t.goalId === g.id)} onSelect={() => tasks.update(ids, { goalId: g.id })} />
@@ -259,7 +272,7 @@ let tagCount = (id: string) => list.filter((t) => t.tagIds.includes(id)).length;
   <MenuSub icon={Timer} label="Time">
     <MenuItem icon={running ? Square : Play} label={running ? "Stop session" : "Start session"} onSelect={() => sessions.toggle({ taskId: task.id })} />
     <MenuItem icon={ClockPlus} label="Log time…" onSelect={() => sessionUi.log({ taskId: task.id })} />
-    <MenuItem icon={CalendarClock} label="Add time block" onSelect={() => addBlockFor(task)} />
+    <MenuItem icon={CalendarClock} label="Add time block" onSelect={() => addBlockFor({ taskId: task.id })} />
   </MenuSub>
 {/if}
 <MenuSeparator />

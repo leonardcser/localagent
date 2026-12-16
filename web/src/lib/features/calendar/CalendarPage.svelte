@@ -57,6 +57,7 @@ import {
 import ScopeDialog from "./ScopeDialog.svelte";
 import MonthGrid from "./MonthGrid.svelte";
 import TimeGrid from "./TimeGrid.svelte";
+import { projects } from "#lib/stores/projects.svelte.ts";
 import { sessions } from "#lib/stores/sessions.svelte.ts";
 import WeekStrip from "./WeekStrip.svelte";
 
@@ -80,6 +81,7 @@ let items = $derived(
     entries.byId,
     entries.occurrences,
     habits.all,
+    projects.byId,
     (id) => calendars.editable(id),
     today,
   ).filter((item) => shows(item, filter)),

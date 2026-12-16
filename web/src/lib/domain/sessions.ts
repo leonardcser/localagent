@@ -37,10 +37,10 @@ export function blocked(
   );
 }
 
-/** What a session is for: one task, habit or goal, else its title. */
+/** What a session is for: one task, habit, goal or project, else its title. */
 export type SessionOwner = Pick<
   SessionPatch,
-  "taskId" | "habitId" | "goalId" | "title"
+  "taskId" | "habitId" | "goalId" | "projectId" | "title"
 >;
 
 /** Just what `s` is for. */
@@ -48,8 +48,13 @@ export function ownerOf(s: SessionOwner): SessionOwner {
   if (s.taskId) return { taskId: s.taskId };
   if (s.habitId) return { habitId: s.habitId };
   if (s.goalId) return { goalId: s.goalId };
+  if (s.projectId) return { projectId: s.projectId };
   return { title: s.title ?? undefined };
 }
+
+/** Whether `s` is for a task, habit, goal or project rather than a title. */
+export const isOwned = (s: SessionOwner) =>
+  !!(s.taskId || s.habitId || s.goalId || s.projectId);
 
 /** Whether two sessions are for the same thing; untitled ones all match. */
 export function sameOwner(a: SessionOwner, b: SessionOwner): boolean {
@@ -58,6 +63,7 @@ export function sameOwner(a: SessionOwner, b: SessionOwner): boolean {
     x.taskId === y.taskId &&
     x.habitId === y.habitId &&
     x.goalId === y.goalId &&
+    x.projectId === y.projectId &&
     (x.title || "") === (y.title || "")
   );
 }

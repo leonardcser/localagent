@@ -26,7 +26,7 @@ let ids = $derived([task.id]);
 
 {#snippet rescue()}
   <MenuItem icon={ListChecks} label="Break it down" onSelect={() => taskUi.open(task.id)} />
-  <MenuItem icon={CalendarClock} label="Book time for it" onSelect={() => addBlockFor(task)} />
+  <MenuItem icon={CalendarClock} label="Book time for it" onSelect={() => addBlockFor({ taskId: task.id })} />
   <MenuItem icon={CalendarX} label="Someday" onSelect={() => setDue(ids, null)} />
   <MenuItem icon={Trash2} label="Drop it" danger onSelect={() => remove(ids)} />
 {/snippet}

@@ -15,16 +15,17 @@ export async function listSessions(start: number, end: number) {
 }
 
 /** Starts a session now, stopping the running one; a block running now for
- * the same task or habit is linked. */
+ * the same task, habit or project is linked. */
 export function startSession(patch: SessionPatch & { id: string }) {
   return request<Session>("POST", "/api/sessions/start", patch);
 }
 
-/** Milliseconds of finished sessions on each task, and toward each goal in
- * its period. */
+/** Milliseconds of finished sessions on each task, on each project directly
+ * or through its tasks, and toward each goal in its period. */
 export interface SessionTotals {
   tasks: Record<string, number>;
   goals: Record<string, number>;
+  projects: Record<string, number>;
 }
 
 export function sessionTotals() {

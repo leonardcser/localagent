@@ -18,15 +18,20 @@ a REPL with `localagent agent`.
   done, or `eventId` ties it to the start of a calendar event such as an exam.
   Repeating tasks take an RFC 5545 rule and repeat from their schedule or from
   completion. `focus` and `unfocus` make a task one of a day's focus tasks.
-  `goalId` links it to a goal.
+  `goalId` links it to a goal and `projectId` to a project.
 - `calendar` reads the agenda with free gaps and overlaps. It manages events,
-  time blocks for tasks and habits, single occurrences of repeating events,
+  time blocks for tasks, habits and projects, single occurrences of repeating events,
   calendars, `.ics` feeds and imports. A task deadline does not reserve time.
 - `habits` manages schedules, appearance, quantities, check-ins, days off,
   archives and the daily target. Use `delta` to add to an amount or `amount` to
   replace it. Avoid habits record slips with `done: false`.
 - `goals` lists, creates and updates goals, logs progress on number goals, and
   closes a period: `achieve`, `next` (on to the next period) or `drop`.
+- `projects` lists, creates, edits, pauses, finishes and deletes projects,
+  with their open tasks, notes and time spent. Active projects are in the
+  system prompt.
+- `notes` lists, writes, edits and deletes notes, on a project or on their
+  own, and turns a note into a task.
 - `sessions` starts, stops, logs and lists work sessions, with time spent.
 - `tags` manages hierarchical tags. A top-level tag is an area with a color.
 - `links` manages bookmarks.

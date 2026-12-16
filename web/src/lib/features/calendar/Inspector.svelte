@@ -7,11 +7,13 @@ import { onMount } from "svelte";
 import type { EntryPatch, Override } from "#lib/api/types.ts";
 import { spanLabel } from "#lib/domain/calendar.ts";
 import { localDay } from "#lib/domain/dates.ts";
+import { projectHref } from "#lib/domain/projects.ts";
 import { describeRecurrence } from "#lib/domain/recurrence.ts";
 import { markColor } from "#lib/features/areas/areaColor.ts";
 import { calendars } from "#lib/stores/calendars.svelte.ts";
 import { entries } from "#lib/stores/entries.svelte.ts";
 import { habits } from "#lib/stores/habits.svelte.ts";
+import { projects } from "#lib/stores/projects.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import Button from "#lib/ui/Button.svelte";
 import Checkbox from "#lib/ui/Checkbox.svelte";
@@ -63,7 +65,10 @@ let source = $derived(entry && calendars.byId.get(entry.calendarId));
 let editable = $derived(!!entry && calendars.editable(entry.calendarId));
 let task = $derived(entry?.taskId ? tasks.byId.get(entry.taskId) : undefined);
 let habit = $derived(habits.all.find((h) => h.id === entry?.habitId));
-let isEvent = $derived(!!entry && !entry.taskId && !entry.habitId);
+let project = $derived(
+  entry?.projectId ? projects.byId.get(entry.projectId) : undefined,
+);
+let isEvent = $derived(!!entry?.title);
 let heading = $derived(
   draft
     ? "New"
@@ -139,12 +144,12 @@ function saveOptions(patch: Partial<EventOptionValues>) {
 async function relink(owner: Owner) {
   if (!entry) return;
   changingOwner = false;
-  await entries.update(
-    entry.id,
-    "taskId" in owner
-      ? { taskId: owner.taskId, habitId: null }
-      : { habitId: owner.habitId, taskId: null },
-  );
+  await entries.update(entry.id, {
+    taskId: null,
+    habitId: null,
+    projectId: null,
+    ...owner,
+  });
 }
 
 // Close the editor when its entry or occurrence disappears.
@@ -221,6 +226,8 @@ onMount(() => saveText);
         {#key `${habit.id}:${day}`}
           <HabitCheckIn {habit} {day} />
         {/key}
+      {:else if project}
+        <p class="text-base font-medium break-words">{project.title}</p>
       {:else if task}
         <div class="flex items-start gap-2.5">
           <Checkbox
@@ -262,11 +269,13 @@ onMount(() => saveText);
         <div class="flex flex-wrap gap-2">
           {#if habit}
             <Button icon={ArrowUpRight} href="/habits">Open habits</Button>
+          {:else if project}
+            <Button icon={ArrowUpRight} href={projectHref(project.id)}>Open project</Button>
           {:else if task}
             <Button icon={ArrowUpRight} onclick={() => task && openTask(task.id)}>Open task</Button>
           {/if}
           {#if !changingOwner}
-            <Button variant="ghost" onclick={() => (changingOwner = true)}>Change task or habit</Button>
+            <Button variant="ghost" onclick={() => (changingOwner = true)}>Change what it's for</Button>
           {/if}
         </div>
       {/if}

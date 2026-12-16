@@ -10,10 +10,12 @@ import {
 import type { Task, TaskPatch, TaskStatus } from "#lib/api/types.ts";
 import { focusOn, maxFocus } from "#lib/domain/day.ts";
 import { byRank, lastRank } from "#lib/domain/ordering.ts";
+import { projectOf } from "#lib/domain/projects.ts";
 import { inToday, isOpen } from "#lib/domain/taskQuery.ts";
 import { toasts } from "#lib/ui/toast.svelte.ts";
 import { clock } from "./clock.svelte.ts";
 import { Creates, newId } from "./creates.ts";
+import { projects } from "./projects.svelte.ts";
 import { tags } from "./tags.svelte.ts";
 
 /** How long a completed task stays in place before it leaves the list. */
@@ -50,19 +52,23 @@ class Tasks {
 
   byId = $derived(new Map(this.all.map((t) => [t.id, t])));
 
-  /** Open tasks today, in the inbox and per tag (counting nested tags). */
+  /** Open tasks today, in the inbox, per tag (counting nested tags) and per
+   * project. */
   counts = $derived.by(() => {
     let today = 0;
     let inbox = 0;
     const byTag: Record<string, number> = {};
+    const byProject: Record<string, number> = {};
     for (const t of this.all) {
       if (!isOpen(t)) continue;
       if (inToday(t, clock.today)) today++;
       else if (!dated(t) && !t.parentId) inbox++;
       for (const id of new Set(t.tagIds.flatMap(ancestors)))
         byTag[id] = (byTag[id] ?? 0) + 1;
+      const project = projectOf(t, this.byId);
+      if (project) byProject[project] = (byProject[project] ?? 0) + 1;
     }
-    return { today, inbox, byTag };
+    return { today, inbox, byTag, byProject };
   });
 
   private children = $derived.by(() => {
@@ -142,7 +148,8 @@ class Tasks {
       const parent = patch.parentId;
       if (
         (parent && !(await this.creates.ready(parent))) ||
-        !(await tags.creates.allReady(patch.tagIds ?? []))
+        !(await tags.creates.allReady(patch.tagIds ?? [])) ||
+        (patch.projectId && !(await projects.creates.ready(patch.projectId)))
       ) {
         this.drop(id);
         return false;
@@ -173,7 +180,8 @@ class Tasks {
     this.patchLocal(set, (t) => applyPatch(t, patch));
     if (
       !(await this.creates.allReady(list)) ||
-      !(await tags.creates.allReady(patch.tagIds ?? []))
+      !(await tags.creates.allReady(patch.tagIds ?? [])) ||
+      (patch.projectId && !(await projects.creates.ready(patch.projectId)))
     )
       return;
     try {

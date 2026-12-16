@@ -27,8 +27,8 @@ authenticated reverse proxy. See [Self-hosting](docs/self-hosting.md).
 ## Docs
 
 - Using the app: [Today](docs/guide/today.md), [Habits](docs/guide/habits.md),
-  [Goals](docs/guide/goals.md), [Calendar](docs/guide/calendar.md),
-  [Review](docs/guide/review.md). Press `?` in the app for keyboard shortcuts.
+  [Goals](docs/guide/goals.md), [Projects and notes](docs/guide/projects.md),
+  [Calendar](docs/guide/calendar.md), [Review](docs/guide/review.md). Press `?` in the app for keyboard shortcuts.
 - [Planning with the agent](docs/agent.md)
 - [Configuration](docs/config.md)
 - [Self-hosting](docs/self-hosting.md)

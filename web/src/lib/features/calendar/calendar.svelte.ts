@@ -22,6 +22,7 @@ import {
 import { dueOf } from "#lib/domain/taskDates.ts";
 import { taskUi } from "#lib/features/tasks/taskUi.svelte.ts";
 import { entries } from "#lib/stores/entries.svelte.ts";
+import { tasks } from "#lib/stores/tasks.svelte.ts";
 import { toasts } from "#lib/ui/toast.svelte.ts";
 import { CalendarDraft, type Slot, type Span } from "./draft.svelte.ts";
 import {
@@ -30,7 +31,7 @@ import {
   isDefaultFilter,
   parseFilter,
 } from "./filter.ts";
-import { blockOwner, type EntryItem } from "./items.ts";
+import type { EntryItem, Owner } from "./items.ts";
 
 /**
  * What the calendar's editor shows: an occurrence of an entry or a draft.
@@ -323,12 +324,13 @@ async function restore(entry: Entry) {
 }
 
 /**
- * Reserve an hour on the selected habit day or task due date. Without a due
+ * Reserve an hour on the selected day or the task's due date. Without a due
  * time, start at the next quarter hour today or at 09:00 on other days.
  */
-export async function addBlockFor(owner: Task | Habit, selectedDay?: string) {
+export async function addBlockFor(owner: Owner, selectedDay?: string) {
   const today = localDay();
-  const due = "status" in owner ? dueOf(owner) : undefined;
+  const task = "taskId" in owner ? tasks.byId.get(owner.taskId) : undefined;
+  const due = task ? dueOf(task) : undefined;
   const dueOn = due ? dueDay(due) : "";
   const day = selectedDay ?? (dueOn > today ? dueOn : today);
   const time = due && dueOn >= today ? dueTime(due) : undefined;
@@ -337,7 +339,7 @@ export async function addBlockFor(owner: Task | Habit, selectedDay?: string) {
   const next = Math.ceil((now.getHours() * 60 + now.getMinutes()) / 15) * 15;
   const minutes = timed ?? (day === today ? Math.min(next, 23 * 60) : 9 * 60);
   const entry = entries.add({
-    ...blockOwner(owner),
+    ...owner,
     startAt: atMinutes(day, minutes),
     endAt: atMinutes(day, minutes + 60),
   });

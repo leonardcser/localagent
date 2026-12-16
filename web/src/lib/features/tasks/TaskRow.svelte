@@ -16,6 +16,8 @@ import {
   SLIP_LIMIT,
   slips,
 } from "#lib/domain/priority.ts";
+import { lookColor, lookIcon } from "#lib/features/icons/icons.ts";
+import { projects } from "#lib/stores/projects.svelte.ts";
 import { sessions } from "#lib/stores/sessions.svelte.ts";
 import { tags as tagStore } from "#lib/stores/tags.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
@@ -36,6 +38,7 @@ let {
   rows,
   showDate = true,
   hideTag,
+  hideProject,
   card = false,
   triage = false,
   nested = false,
@@ -47,6 +50,8 @@ let {
   showDate?: boolean;
   /** A tag id the context already says (the area of the page or group). */
   hideTag?: string;
+  /** A project id the context already says (the project page). */
+  hideProject?: string;
   /** Board card: meta under the title, raised background. */
   card?: boolean;
   /** Its day passed: offer the choices instead of a silent rollover. */
@@ -73,6 +78,11 @@ let expanded = $derived(expandable && taskUi.expanded.has(task.id));
 let tags = $derived(
   task.tagIds.filter((id) => id !== hideTag).map((id) => tagStore.path(id)),
 );
+let project = $derived(
+  task.projectId && task.projectId !== hideProject
+    ? projects.byId.get(task.projectId)
+    : undefined,
+);
 let spent = $derived(sessions.taskSpent(task.id));
 let working = $derived(sessions.isRunning({ taskId: task.id }));
 let slipped = $derived(slips(task));
@@ -80,6 +90,7 @@ let flag = $derived(task.priority !== "none");
 let hasMeta = $derived(
   !!(
     parent ||
+    project ||
     slipped ||
     task.progress !== undefined ||
     spent >= 60_000 ||
@@ -107,6 +118,12 @@ let hasMeta = $derived(
   {#if parent}
     <span class="inline-flex min-w-0 items-center gap-1 truncate">
       <CornerLeftUp class="size-3 shrink-0" strokeWidth={2} />{parent.title}
+    </span>
+  {/if}
+  {#if project}
+    {@const Icon = lookIcon(project.icon)}
+    <span class="inline-flex min-w-0 items-center gap-1 truncate">
+      <Icon class="size-3.5 shrink-0" color={lookColor(project)} strokeWidth={1.75} />{project.title}
     </span>
   {/if}
   {#if slipped && !done}
@@ -185,7 +202,7 @@ let hasMeta = $derived(
     {#if expanded}
       <div class="pl-8">
         {#each subtasks as sub (sub.id)}
-          <TaskRow task={sub} {rows} {showDate} {hideTag} nested />
+          <TaskRow task={sub} {rows} {showDate} {hideTag} {hideProject} nested />
         {/each}
       </div>
     {/if}

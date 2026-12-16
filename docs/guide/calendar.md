@@ -7,7 +7,7 @@ screens, hold before dragging. Choose:
 
 - **Event** for an appointment. Events don't create tasks.
 - **Task** for a to-do due at the start.
-- **Block** to reserve time for a task or habit.
+- **Block** to reserve time for a task, habit or project.
 
 Timed entries remember your choice on this device. The all-day row and month
 cells create all-day events and date-only tasks.

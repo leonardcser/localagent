@@ -6,6 +6,8 @@ import type {
   Entry,
   Goal,
   Link,
+  Note,
+  Project,
   Session,
   Tag,
   Task,
@@ -25,6 +27,8 @@ export type LiveEvent =
   | { type: "link"; action: Change; link: Link }
   | { type: "entry"; action: Change; entry: Entry }
   | { type: "goal"; action: Change; goal: Goal }
+  | { type: "project"; action: Change; project: Project }
+  | { type: "note"; action: Change; note: Note }
   | { type: "session"; action: Change; session: Session }
   | { type: "focusTarget"; focusTarget: number }
   | { type: "calendar"; action: Change; calendar: Calendar }

@@ -9,7 +9,10 @@ import { page } from "$app/state";
 import { areaHref, SEPARATOR, type TagNode } from "#lib/domain/tags.ts";
 import AreaMenu from "#lib/features/areas/AreaMenu.svelte";
 import { areaHue, markColor } from "#lib/features/areas/areaColor.ts";
+import { projectHref } from "#lib/domain/projects.ts";
+import { lookColor, lookIcon } from "#lib/features/icons/icons.ts";
 import { chat } from "#lib/stores/chat.svelte.ts";
+import { projects } from "#lib/stores/projects.svelte.ts";
 import { tags } from "#lib/stores/tags.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import { cn } from "#lib/ui/cn.ts";
@@ -262,6 +265,27 @@ function rename(node: TagNode, name: string) {
     {@render group("Review", reviewItems)}
 
     {@render group("Library", libraryItems)}
+
+    {#if projects.active.length > 0}
+      <div class="flex flex-col gap-px">
+        {#if compact}
+          <h2 class="sr-only">Projects</h2>
+        {:else}
+          <h2 class="px-2 pb-1 text-sm font-medium text-fg-subtle">Projects</h2>
+        {/if}
+        {#each projects.active as p (p.id)}
+          <SidebarItem
+            href={projectHref(p.id)}
+            label={p.title}
+            count={tasks.counts.byProject[p.id]}
+            active={pathname === projectHref(p.id)}
+            icon={lookIcon(p.icon)}
+            iconColor={lookColor(p)}
+            {compact}
+          />
+        {/each}
+      </div>
+    {/if}
 
     {#if tags.tree.length > 0}
       <div class="flex flex-col gap-px">

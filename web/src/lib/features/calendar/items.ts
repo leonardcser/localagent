@@ -1,4 +1,10 @@
-import type { Entry, Habit, Occurrence, Task } from "#lib/api/types.ts";
+import type {
+  Entry,
+  Habit,
+  Occurrence,
+  Project,
+  Task,
+} from "#lib/api/types.ts";
 import {
   atMinutes,
   daysTouched,
@@ -12,27 +18,60 @@ import { dueOf } from "#lib/domain/taskDates.ts";
 import { isOpen } from "#lib/domain/taskQuery.ts";
 
 /** What a time block is reserved for. */
-export type Owner = { taskId: string } | { habitId: string };
+export type Owner =
+  | { taskId: string }
+  | { habitId: string }
+  | { projectId: string };
 
-export function blockOwner(item: Task | Habit): Owner {
-  return "status" in item ? { taskId: item.id } : { habitId: item.id };
+/** What kind of thing an owner is, in words. */
+export function ownerKind(owner: Owner): string {
+  return "taskId" in owner ? "Task" : "habitId" in owner ? "Habit" : "Project";
+}
+
+/** Something a block or session can be for, as a picker lists it. */
+export interface OwnerMatch {
+  id: string;
+  owner: Owner;
+  title: string;
+  /** Habits and projects show their icon. */
+  look?: { icon: string; hue?: number };
 }
 
 /** Rank exact matches before limiting recent tasks so Enter never creates a duplicate. */
-export function matchingOwners(tasks: Task[], habits: Habit[], query: string) {
+export function matchingOwners(
+  tasks: Task[],
+  habits: Habit[],
+  projects: Project[],
+  query: string,
+): OwnerMatch[] {
   const q = query.trim().toLowerCase();
-  const rank = (item: Task | Habit) => {
+  const rank = (item: { title: string }) => {
     const title = item.title.toLowerCase();
     return title === q ? 0 : title.startsWith(q) ? 1 : 2;
   };
+  const has = (item: { title: string }) => item.title.toLowerCase().includes(q);
   const recent = tasks
-    .filter((t) => isOpen(t) && t.title.toLowerCase().includes(q))
+    .filter((t) => isOpen(t) && has(t))
     .sort((a, b) => rank(a) - rank(b) || b.updatedAt - a.updatedAt)
-    .slice(0, q ? 6 : 3);
-  const active = habits.filter(
-    (h) => !h.endOn && h.title.toLowerCase().includes(q),
-  );
-  const matches = [...recent, ...active];
+    .slice(0, q ? 6 : 3)
+    .map((t) => ({ id: t.id, owner: { taskId: t.id }, title: t.title }));
+  const active = habits
+    .filter((h) => !h.endOn && has(h))
+    .map((h) => ({
+      id: h.id,
+      owner: { habitId: h.id },
+      title: h.title,
+      look: h,
+    }));
+  const working = projects
+    .filter((p) => p.status === "active" && has(p))
+    .map((p) => ({
+      id: p.id,
+      owner: { projectId: p.id },
+      title: p.title,
+      look: p,
+    }));
+  const matches: OwnerMatch[] = [...recent, ...active, ...working];
   return q ? matches.sort((a, b) => rank(a) - rank(b)) : matches;
 }
 
@@ -54,6 +93,7 @@ export interface EntryItem {
   occurrence: Occurrence;
   task?: Task;
   habit?: TrackedHabit;
+  project?: Project;
   title: string;
   start: number;
   end: number;
@@ -96,6 +136,7 @@ export function buildItems(
   entries: Map<string, Entry>,
   occurrences: Occurrence[],
   habits: TrackedHabit[],
+  projects: Map<string, Project>,
   editable: (calendarId: string) => boolean,
   today = localDay(),
 ): CalendarItem[] {
@@ -107,7 +148,10 @@ export function buildItems(
     if (!entry) continue;
     const task = entry.taskId ? byTask.get(entry.taskId) : undefined;
     const habit = entry.habitId ? byHabit.get(entry.habitId) : undefined;
-    const title = entry.title ? o.title : (task?.title ?? habit?.title);
+    const project = entry.projectId ? projects.get(entry.projectId) : undefined;
+    const title = entry.title
+      ? o.title
+      : (task?.title ?? habit?.title ?? project?.title);
     if (!title) continue;
     out.push({
       kind: "entry",
@@ -116,6 +160,7 @@ export function buildItems(
       occurrence: o,
       task,
       habit,
+      project,
       title,
       start: o.start,
       end: o.end,

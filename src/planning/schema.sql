@@ -14,6 +14,33 @@ CREATE TABLE tags (
 CREATE UNIQUE INDEX tag_name ON tags(ifnull(parent_id,''),name);
 CREATE UNIQUE INDEX tag_rank ON tags(ifnull(parent_id,''),rank);
 
+-- Ongoing work without a deadline. Tasks, notes, time blocks and sessions
+-- belong to one; a subtask through its parent.
+CREATE TABLE projects (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL CHECK(trim(title)<>''),
+    description TEXT,
+    icon TEXT NOT NULL,
+    hue INTEGER CHECK(hue BETWEEN 0 AND 359),
+    tag_id TEXT REFERENCES tags(id) ON DELETE SET NULL,
+    status TEXT NOT NULL CHECK(status IN ('active','paused','done')),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    closed_at INTEGER,
+    CHECK((status='done')=(closed_at IS NOT NULL))
+) STRICT;
+
+-- Thoughts and ideas, in a project or on their own, kept until they become a
+-- task or are deleted.
+CREATE TABLE notes (
+    id TEXT PRIMARY KEY,
+    project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+    text TEXT NOT NULL CHECK(trim(text)<>''),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX note_project ON notes(project_id) WHERE project_id IS NOT NULL;
+
 -- What the user works toward over a period. horizon only groups goals: the
 -- period is always start_on to end_on.
 CREATE TABLE goals (
@@ -79,6 +106,7 @@ CREATE TABLE tasks (
     updated_at INTEGER NOT NULL,
     closed_at INTEGER,
     goal_id TEXT REFERENCES goals(id) ON DELETE SET NULL,
+    project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
     CHECK(due_on IS NULL OR due_at IS NULL),
     CHECK((deadline_on IS NOT NULL)+(deadline_at IS NOT NULL)+(event_id IS NOT NULL)<=1),
     CHECK((rrule IS NULL)=(repeat_from IS NULL)),
@@ -90,6 +118,7 @@ CREATE UNIQUE INDEX task_rank ON tasks(ifnull(parent_id,''),rank);
 CREATE INDEX task_open ON tasks(due_on,due_at) WHERE closed_at IS NULL;
 CREATE INDEX task_event ON tasks(event_id) WHERE event_id IS NOT NULL;
 CREATE INDEX task_goal ON tasks(goal_id) WHERE goal_id IS NOT NULL;
+CREATE INDEX task_project ON tasks(project_id) WHERE project_id IS NOT NULL;
 -- Days a task is one of the day's few focus tasks.
 CREATE TABLE task_focus (
     task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
@@ -140,12 +169,14 @@ CREATE TABLE calendars (
     CHECK((source='caldav')=(account_id IS NOT NULL))
 ) STRICT;
 
--- An event has its own title; a time block belongs to a task or habit.
+-- An event has its own title; a time block belongs to a task, habit or
+-- project.
 CREATE TABLE entries (
     id TEXT PRIMARY KEY,
     calendar_id TEXT NOT NULL REFERENCES calendars(id) ON DELETE CASCADE,
     task_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
     habit_id TEXT REFERENCES habits(id) ON DELETE CASCADE,
+    project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
     title TEXT CHECK(trim(title)<>''),
     notes TEXT,
     location TEXT,
@@ -166,7 +197,7 @@ CREATE TABLE entries (
     last_at INTEGER,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
-    CHECK((task_id IS NOT NULL)+(habit_id IS NOT NULL)+(title IS NOT NULL)=1),
+    CHECK((task_id IS NOT NULL)+(habit_id IS NOT NULL)+(project_id IS NOT NULL)+(title IS NOT NULL)=1),
     CHECK((start_on IS NOT NULL AND end_on>start_on AND start_at IS NULL AND end_at IS NULL)
        OR (start_at IS NOT NULL AND end_at>start_at AND start_on IS NULL AND end_on IS NULL)),
     CHECK(title IS NOT NULL OR start_at IS NOT NULL)
@@ -174,6 +205,7 @@ CREATE TABLE entries (
 CREATE INDEX entry_range ON entries(first_at,last_at);
 CREATE INDEX entry_task ON entries(task_id) WHERE task_id IS NOT NULL;
 CREATE INDEX entry_habit ON entries(habit_id) WHERE habit_id IS NOT NULL;
+CREATE INDEX entry_project ON entries(project_id) WHERE project_id IS NOT NULL;
 CREATE UNIQUE INDEX entry_uid ON entries(calendar_id,uid) WHERE uid IS NOT NULL;
 -- One occurrence of a series moved, changed or cancelled. recurrence_id is the
 -- original start in iCalendar form (20260304 or 20260304T080000Z).
@@ -273,14 +305,15 @@ CREATE TABLE link_tags (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX link_tag ON link_tags(tag_id);
 
--- Time actually spent, on a task, habit or goal or on something unplanned
--- (title), optionally in the block it was planned in. end_at is NULL while it
--- runs, and only one runs at a time.
+-- Time actually spent, on a task, habit, goal or project or on something
+-- unplanned (title), optionally in the block it was planned in. end_at is NULL
+-- while it runs, and only one runs at a time.
 CREATE TABLE sessions (
     id TEXT PRIMARY KEY,
     task_id TEXT REFERENCES tasks(id) ON DELETE SET NULL,
     habit_id TEXT REFERENCES habits(id) ON DELETE SET NULL,
     goal_id TEXT REFERENCES goals(id) ON DELETE SET NULL,
+    project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
     entry_id TEXT REFERENCES entries(id) ON DELETE SET NULL,
     title TEXT CHECK(trim(title)<>''),
     note TEXT,
@@ -288,7 +321,7 @@ CREATE TABLE sessions (
     end_at INTEGER CHECK(end_at>start_at),
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
-    CHECK((task_id IS NOT NULL)+(habit_id IS NOT NULL)+(goal_id IS NOT NULL)<=1)
+    CHECK((task_id IS NOT NULL)+(habit_id IS NOT NULL)+(goal_id IS NOT NULL)+(project_id IS NOT NULL)<=1)
 ) STRICT;
 CREATE INDEX session_start ON sessions(start_at);
 CREATE UNIQUE INDEX session_running ON sessions(end_at IS NULL) WHERE end_at IS NULL;

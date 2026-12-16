@@ -128,7 +128,7 @@ let actions = $derived<RowAction[]>(
       label: "Schedule time",
       icon: CalendarPlus,
       visible: !habit.endOn,
-      run: () => void addBlockFor(habit, day),
+      run: () => void addBlockFor({ habitId: habit.id }, day),
     },
     {
       label: "View history",

@@ -451,8 +451,8 @@ impl Resource for Habit {
         Ok(h)
     }
     fn deleting(&self, db: &Connection, e: &mut Vec<V>) -> Result<()> {
-        sessions::owner_deleted(db, e, "habit_id", &self.id)?;
-        entries::owner_deleted(db, e, "habit_id", &self.id)
+        sessions::owner_deleted(db, e, Owner::Habit, &self.id)?;
+        entries::owner_deleted(db, e, Owner::Habit, &self.id)
     }
 }
 

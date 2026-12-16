@@ -58,6 +58,7 @@ pub(super) fn agenda(db: &Connection, clock: &Clock, from: i64, to: i64, f: Filt
             ("rrule", json!(e.rrule)),
             ("taskId", json!(e.task_id)),
             ("habitId", json!(e.habit_id)),
+            ("projectId", json!(e.project_id)),
             ("location", json!(o.location)),
             ("notes", json!(o.notes)),
         ] {
@@ -82,7 +83,10 @@ pub(super) fn agenda(db: &Connection, clock: &Clock, from: i64, to: i64, f: Filt
     for t in open_tasks(db)? {
         let planned = t.planned(clock).filter(|d| (first..=last).contains(d));
         let deadline = t.deadline(clock).filter(|d| (first..=last).contains(d));
-        if f.task_id.as_ref().is_some_and(|id| *id != t.id) || f.habit_id.is_some() {
+        if f.task_id.as_ref().is_some_and(|id| *id != t.id)
+            || f.habit_id.is_some()
+            || f.project_id.is_some()
+        {
             continue;
         }
         if planned.is_some() || deadline.is_some() {
@@ -167,6 +171,7 @@ fn won(d: &Day, target: u32, focus_target: u32) -> bool {
 /// What scheduled time was for.
 #[derive(Clone, Copy)]
 enum Kind {
+    /// Work: a block for a task or project.
     Task,
     Habit,
     Event,
@@ -399,10 +404,10 @@ pub(super) fn statistics(s: &Store, clock: &Clock, today: NaiveDate, p: Period) 
             .iter()
             .filter_map(|o| {
                 let e = by_id[o.entry_id.as_str()];
-                let kind = match (&e.task_id, &e.habit_id) {
-                    (Some(_), _) => Kind::Task,
-                    (_, Some(_)) => Kind::Habit,
-                    _ => Kind::Event,
+                let kind = match (&e.habit_id, &e.title) {
+                    (Some(_), _) => Kind::Habit,
+                    (_, Some(_)) => Kind::Event,
+                    _ => Kind::Task,
                 };
                 (o.start_on.is_none() && e.status != entries::Status::Cancelled)
                     .then_some((o.start, o.end, kind))

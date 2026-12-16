@@ -6,6 +6,8 @@ import { entries } from "./entries.svelte.ts";
 import { goals } from "./goals.svelte.ts";
 import { habits } from "./habits.svelte.ts";
 import { links } from "./links.svelte.ts";
+import { notes } from "./notes.svelte.ts";
+import { projects } from "./projects.svelte.ts";
 import { sessions } from "./sessions.svelte.ts";
 import { tags } from "./tags.svelte.ts";
 import { tasks } from "./tasks.svelte.ts";
@@ -59,6 +61,12 @@ class Live {
         goals.applyEvent(event.action, event.goal);
         sessions.invalidate();
         break;
+      case "project":
+        projects.applyEvent(event.action, event.project);
+        break;
+      case "note":
+        notes.applyEvent(event.action, event.note);
+        break;
       case "session":
         sessions.applyEvent(event.action, event.session);
         break;
@@ -104,6 +112,9 @@ class Live {
     else void habits.load();
     if (goals.loaded) goals.refresh();
     else void goals.load();
+    if (projects.loaded) projects.refresh();
+    else void projects.load();
+    if (notes.loaded) notes.refresh();
     // The running session shows everywhere.
     const today = new Date();
     today.setHours(0, 0, 0, 0);

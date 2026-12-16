@@ -4,6 +4,7 @@ import CalendarDays from "@lucide/svelte/icons/calendar-days";
 import CalendarRange from "@lucide/svelte/icons/calendar-range";
 import ChartColumn from "@lucide/svelte/icons/chart-column";
 import Ellipsis from "@lucide/svelte/icons/ellipsis";
+import FolderKanban from "@lucide/svelte/icons/folder-kanban";
 import Goal from "@lucide/svelte/icons/goal";
 import Image from "@lucide/svelte/icons/image";
 import Inbox from "@lucide/svelte/icons/inbox";
@@ -12,6 +13,7 @@ import Link from "@lucide/svelte/icons/link";
 import MessageCircle from "@lucide/svelte/icons/message-circle";
 import Settings from "@lucide/svelte/icons/settings";
 import Star from "@lucide/svelte/icons/star";
+import StickyNote from "@lucide/svelte/icons/sticky-note";
 import Target from "@lucide/svelte/icons/target";
 import type { RouteId } from "$app/types";
 import type { IconComponent } from "#lib/ui/types.ts";
@@ -71,6 +73,13 @@ export const planItems: NavItem[] = [
   calendarItem,
   habitItem,
   { id: "goals", label: "Goals", href: "/goals", icon: Goal, key: "o" },
+  {
+    id: "projects",
+    label: "Projects",
+    href: "/projects",
+    icon: FolderKanban,
+    key: "p",
+  },
 ];
 
 /** Looking back: trends, the weekly review and what got done. */
@@ -99,6 +108,7 @@ export const reviewItems: NavItem[] = [
 ];
 
 export const libraryItems: NavItem[] = [
+  { id: "notes", label: "Notes", href: "/notes", icon: StickyNote, key: "n" },
   { id: "links", label: "Links", href: "/links", icon: Link, key: "k" },
   { id: "images", label: "Images", href: "/images", icon: Image, key: "m" },
 ];

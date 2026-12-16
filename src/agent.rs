@@ -89,6 +89,13 @@ pub(crate) fn prompt(app: &Shared) -> String {
             ));
         }
     }
+    match app
+        .db
+        .transaction(|db, _| crate::planning::active_projects(db))
+    {
+        Ok(projects) => s.push_str(&projects),
+        Err(e) => eprintln!("active projects: {e}"),
+    }
     if let Ok(dirs) = app.workspace.read_dir("skills") {
         for entry in dirs.flatten() {
             let path = format!("skills/{}/SKILL.md", entry.file_name().to_string_lossy());

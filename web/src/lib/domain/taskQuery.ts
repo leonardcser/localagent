@@ -15,12 +15,14 @@ import { deadlineOf, dueOf } from "./taskDates.ts";
 import type { TagLookup } from "./tags.ts";
 
 /**
- * Which tasks a list page shows: a list, or the tasks of a tag (`area`, a tag
- * id) and the tags nested under it (`within`, the tag included).
+ * Which tasks a list page shows: a list, the tasks of a tag (`area`, a tag
+ * id) and the tags nested under it (`within`, the tag included), or the tasks
+ * of a project (their subtasks show under them).
  */
 export type TaskScope =
   | { list: "today" | "inbox" | "anytime" | "logbook" }
-  | { area: string; within: ReadonlySet<string> };
+  | { area: string; within: ReadonlySet<string> }
+  | { project: string };
 
 export interface TaskGroup {
   key: string;
@@ -98,6 +100,7 @@ function rows(tasks: Task[]): Task[] {
 function inScope(t: Task, scope: TaskScope, today: string): boolean {
   if ("area" in scope)
     return isOpen(t) && t.tagIds.some((id) => scope.within.has(id));
+  if ("project" in scope) return isOpen(t) && t.projectId === scope.project;
   switch (scope.list) {
     case "today":
       return isOpen(t) && inToday(t, today);

@@ -45,6 +45,8 @@ export interface Task {
   postponed: string[];
   /** The goal it works toward; a subtask without one works toward its parent's. */
   goalId?: string;
+  /** The project it belongs to; a subtask without one belongs to its parent's. */
+  projectId?: string;
   /** Days it is one of the day's few focus tasks, oldest first. */
   focus: string[];
   createdAt: number;
@@ -77,6 +79,7 @@ export type TaskPatch = Patch<
   | "reminders"
   | "tagIds"
   | "goalId"
+  | "projectId"
   | "focus"
 >;
 
@@ -157,14 +160,16 @@ export interface Override {
 }
 
 /**
- * An event (with its own title) or a time block reserved for a task or habit.
- * All-day entries use days with an exclusive end; timed ones use moments.
+ * An event (with its own title) or a time block reserved for a task, habit or
+ * project. All-day entries use days with an exclusive end; timed ones use
+ * moments.
  */
 export interface Entry {
   id: string;
   calendarId: string;
   taskId?: string;
   habitId?: string;
+  projectId?: string;
   title?: string;
   notes?: string;
   location?: string;
@@ -193,6 +198,7 @@ export type EntryPatch = Patch<
   | "calendarId"
   | "taskId"
   | "habitId"
+  | "projectId"
   | "title"
   | "notes"
   | "location"
@@ -439,12 +445,14 @@ export type GoalPatch = Patch<
   | "rank"
 >;
 
-/** Time actually spent: on a task, habit or goal, or on something unplanned. */
+/** Time actually spent: on a task, habit, goal or project, or on something
+ * unplanned. */
 export interface Session {
   id: string;
   taskId?: string;
   habitId?: string;
   goalId?: string;
+  projectId?: string;
   /** The block it was planned in. */
   entryId?: string;
   title?: string;
@@ -461,9 +469,48 @@ export type SessionPatch = Patch<
   | "taskId"
   | "habitId"
   | "goalId"
+  | "projectId"
   | "entryId"
   | "title"
   | "note"
   | "startAt"
   | "endAt"
 >;
+
+/** Paused: on hold, kept but not worked on now. */
+export type ProjectStatus = "active" | "paused" | "done";
+
+/** Ongoing work without a deadline. Tasks, notes, time blocks and sessions
+ * belong to one. */
+export interface Project {
+  id: string;
+  title: string;
+  /** What it is and why, in a few lines. */
+  description?: string;
+  icon: string;
+  /** Its color; without one it takes its icon's. */
+  hue?: number;
+  /** The area it belongs to. */
+  tagId?: string;
+  status: ProjectStatus;
+  createdAt: number;
+  updatedAt: number;
+  closedAt?: number;
+}
+
+export type ProjectPatch = Patch<
+  Project,
+  "title" | "description" | "icon" | "hue" | "tagId" | "status"
+>;
+
+/** A thought or idea, in a project or on its own, kept until it becomes a
+ * task or is deleted. */
+export interface Note {
+  id: string;
+  projectId?: string;
+  text: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type NotePatch = Patch<Note, "projectId" | "text">;

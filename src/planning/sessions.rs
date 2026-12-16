@@ -1,5 +1,5 @@
-//! Work sessions: time actually spent, on a task, habit or goal, or on
-//! something unplanned. Separate from completion: a session finishes nothing,
+//! Work sessions: time actually spent, on a task, habit, goal or project, or
+//! on something unplanned. Separate from completion: a session finishes nothing,
 //! though closing a task stops its session. One runs at a time.
 
 use super::entries::{self, Filter};
@@ -15,6 +15,8 @@ pub struct Session {
     pub habit_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub goal_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
     /// The block it was planned in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub entry_id: Option<String>,
@@ -37,11 +39,26 @@ pub struct SessionPatch {
     pub task_id: Field<Option<String>>,
     pub habit_id: Field<Option<String>>,
     pub goal_id: Field<Option<String>>,
+    pub project_id: Field<Option<String>>,
     pub entry_id: Field<Option<String>>,
     pub title: Field<Option<String>>,
     pub note: Field<Option<String>>,
     pub start_at: Field<i64>,
     pub end_at: Field<Option<i64>>,
+}
+
+impl Session {
+    fn owner(&self, kind: Owner) -> &Option<String> {
+        match kind {
+            Owner::Task => &self.task_id,
+            Owner::Habit => &self.habit_id,
+            Owner::Goal => &self.goal_id,
+            Owner::Project => &self.project_id,
+        }
+    }
+    fn clear_owner(&mut self) {
+        (self.task_id, self.habit_id, self.goal_id, self.project_id) = (None, None, None, None);
+    }
 }
 
 impl Resource for Session {
@@ -57,6 +74,7 @@ impl Resource for Session {
             task_id: r.get("task_id")?,
             habit_id: r.get("habit_id")?,
             goal_id: r.get("goal_id")?,
+            project_id: r.get("project_id")?,
             entry_id: r.get("entry_id")?,
             title: r.get("title")?,
             note: r.get("note")?,
@@ -68,12 +86,12 @@ impl Resource for Session {
     }
     fn save(&self, db: &Connection) -> Result<()> {
         ensure!(
-            [&self.task_id, &self.habit_id, &self.goal_id]
+            Owner::ALL
                 .iter()
-                .filter(|x| x.is_some())
+                .filter(|&&k| self.owner(k).is_some())
                 .count()
                 <= 1,
-            "a session is for one task, habit or goal"
+            "a session is for one task, habit, goal or project"
         );
         ensure!(
             self.start_at <= now(),
@@ -84,17 +102,18 @@ impl Resource for Session {
             "a session ends after it starts"
         );
         db.execute(
-            "INSERT INTO sessions(id,task_id,habit_id,goal_id,entry_id,title,note,start_at,end_at,
-                created_at,updated_at)
-             VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+            "INSERT INTO sessions(id,task_id,habit_id,goal_id,project_id,entry_id,title,note,start_at,
+                end_at,created_at,updated_at)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
                 task_id=excluded.task_id, habit_id=excluded.habit_id, goal_id=excluded.goal_id,
-                entry_id=excluded.entry_id, title=excluded.title, note=excluded.note,
+                project_id=excluded.project_id, entry_id=excluded.entry_id, title=excluded.title, note=excluded.note,
                 start_at=excluded.start_at, end_at=excluded.end_at, updated_at=excluded.updated_at",
             params![
                 self.id,
                 self.task_id,
                 self.habit_id,
                 self.goal_id,
+                self.project_id,
                 self.entry_id,
                 self.title,
                 self.note,
@@ -126,15 +145,16 @@ impl Resource for Session {
             },
         };
         // Naming what it was for replaces what it was for before.
-        if [&p.task_id, &p.habit_id, &p.goal_id]
+        if [&p.task_id, &p.habit_id, &p.goal_id, &p.project_id]
             .iter()
             .any(|f| matches!(f, Field::Set(Some(_))))
         {
-            (s.task_id, s.habit_id, s.goal_id) = (None, None, None);
+            s.clear_owner();
         }
         p.task_id.apply(&mut s.task_id);
         p.habit_id.apply(&mut s.habit_id);
         p.goal_id.apply(&mut s.goal_id);
+        p.project_id.apply(&mut s.project_id);
         p.entry_id.apply(&mut s.entry_id);
         p.title.text(&mut s.title);
         p.note.text(&mut s.note);
@@ -166,23 +186,18 @@ fn stop_running(db: &Connection, events: &mut Vec<V>, at: i64) -> Result<Option<
     running(db)?.map(|s| end(db, events, s, at)).transpose()
 }
 
-/// Stops the running session if it is for the record `id` in `column`.
+/// Stops the running session if it is for `id`.
 pub(super) fn stop_for(
     db: &Connection,
     events: &mut Vec<V>,
-    column: &str,
+    kind: Owner,
     id: &str,
     at: i64,
 ) -> Result<()> {
-    if let Some(s) = running(db)? {
-        let owner = match column {
-            "task_id" => &s.task_id,
-            "habit_id" => &s.habit_id,
-            _ => &s.goal_id,
-        };
-        if owner.as_deref() == Some(id) {
-            end(db, events, s, at)?;
-        }
+    if let Some(s) = running(db)?
+        && s.owner(kind).as_deref() == Some(id)
+    {
+        end(db, events, s, at)?;
     }
     Ok(())
 }
@@ -191,11 +206,11 @@ pub(super) fn stop_for(
 pub(super) fn owner_deleted(
     db: &Connection,
     events: &mut Vec<V>,
-    column: &str,
+    kind: Owner,
     id: &str,
 ) -> Result<()> {
-    for mut s in select::<Session>(db, &format!("WHERE {column}=?"), [id])? {
-        (s.task_id, s.habit_id, s.goal_id) = (None, None, None);
+    for mut s in select::<Session>(db, &format!("WHERE {}=?", kind.column()), [id])? {
+        s.clear_owner();
         s.updated_at = now();
         s.save(db)?;
         s.emit(events, "updated");
@@ -203,8 +218,8 @@ pub(super) fn owner_deleted(
     Ok(())
 }
 
-/// Starts a session now, stopping the running one. A session for a task or
-/// habit with a block running now is linked to that block.
+/// Starts a session now, stopping the running one. A session for a task,
+/// habit or project with a block running now is linked to that block.
 pub(super) fn start(s: &Store, clock: &Clock, mut p: SessionPatch) -> Result<Session> {
     ensure!(!p.start_at.is_set(), "a session starts now");
     p.end_at = Field::Keep;
@@ -214,17 +229,12 @@ pub(super) fn start(s: &Store, clock: &Clock, mut p: SessionPatch) -> Result<Ses
             let filter = Filter {
                 start: Some(ms),
                 end: Some(ms + 1),
-                task_id: match &p.task_id {
-                    Field::Set(id) => id.clone(),
-                    Field::Keep => None,
-                },
-                habit_id: match &p.habit_id {
-                    Field::Set(id) => id.clone(),
-                    Field::Keep => None,
-                },
+                task_id: p.task_id.chosen(),
+                habit_id: p.habit_id.chosen(),
+                project_id: p.project_id.chosen(),
                 ..Default::default()
             };
-            if filter.task_id.is_some() || filter.habit_id.is_some() {
+            if filter.owned() {
                 let (_, occurrences) = entries::range(db, &filter)?;
                 if let Some(o) = occurrences.iter().find(|o| o.start_on.is_none()) {
                     p.entry_id = Field::Set(Some(o.entry_id.clone()));
@@ -240,10 +250,21 @@ pub(super) fn stop(s: &Store) -> Result<Option<Session>> {
     s.transaction(|db, events| stop_running(db, events, now()))
 }
 
-/// Time in finished sessions, in milliseconds: on each task, and toward each
-/// goal within its period. A running session is left out; it shows its own
-/// timer.
+/// Time in finished sessions, in milliseconds: on each task, on each project
+/// directly or through its tasks, and toward each goal within its period. A
+/// running session is left out; it shows its own timer.
 pub fn totals(db: &Connection, clock: &Clock) -> Result<V> {
+    let projects: serde_json::Map<String, V> = db
+        .prepare(&format!(
+            "SELECT coalesce(s.project_id,{}),sum(s.end_at-s.start_at) FROM sessions s
+             LEFT JOIN tasks t ON t.id=s.task_id WHERE s.end_at IS NOT NULL GROUP BY 1",
+            super::projects::TASK_PROJECT
+        ))?
+        .query_map([], |r| {
+            Ok((r.get::<_, Option<String>>(0)?, json!(r.get::<_, i64>(1)?)))
+        })?
+        .filter_map(|row| row.map(|(id, ms)| id.map(|id| (id, ms))).transpose())
+        .collect::<rusqlite::Result<_>>()?;
     let tasks: serde_json::Map<String, V> = db
         .prepare(
             "SELECT task_id,sum(end_at-start_at) FROM sessions
@@ -261,7 +282,7 @@ pub fn totals(db: &Connection, clock: &Clock) -> Result<V> {
             goals.insert(g.id, json!(ms));
         }
     }
-    Ok(json!({"tasks":tasks,"goals":goals}))
+    Ok(json!({"tasks":tasks,"goals":goals,"projects":projects}))
 }
 
 /// Sessions overlapping `[from, to)`, and the running one, by start.

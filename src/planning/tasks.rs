@@ -102,6 +102,9 @@ pub struct Task {
     /// The goal it works toward; a subtask without one works toward its parent's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub goal_id: Option<String>,
+    /// The project it belongs to; a subtask without one belongs to its parent's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
     /// Days it is one of the day's few focus tasks, oldest first.
     pub focus: Vec<String>,
     pub created_at: i64,
@@ -133,6 +136,7 @@ pub struct TaskPatch {
     pub reminders: Field<Vec<u32>>,
     pub tag_ids: Field<Vec<String>>,
     pub goal_id: Field<Option<String>>,
+    pub project_id: Field<Option<String>>,
     pub focus: Field<Vec<String>>,
 }
 impl TaskPatch {
@@ -293,6 +297,7 @@ impl Resource for Task {
             tag_ids: vec![],
             postponed: vec![],
             goal_id: row.get("goal_id")?,
+            project_id: row.get("project_id")?,
             focus: vec![],
             created_at: row.get("created_at")?,
             updated_at: row.get("updated_at")?,
@@ -312,7 +317,8 @@ impl Resource for Task {
         self.event = match &self.event_id {
             Some(id) => Some(db.query_row(
                 "SELECT coalesce(title,(SELECT title FROM tasks WHERE id=e.task_id),
-                                 (SELECT title FROM habits WHERE id=e.habit_id)),start_on,start_at
+                                 (SELECT title FROM habits WHERE id=e.habit_id),
+                                 (SELECT title FROM projects WHERE id=e.project_id)),start_on,start_at
                  FROM entries e WHERE id=?",
                 [id],
                 |r| {
@@ -366,8 +372,8 @@ impl Resource for Task {
         db.execute(
             "INSERT INTO tasks(id,parent_id,rank,title,notes,url,status,priority,progress,due_on,
                 due_at,deadline_on,deadline_at,event_id,estimate_minutes,rrule,repeat_from,reminders,
-                created_at,updated_at,closed_at,goal_id)
-             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                created_at,updated_at,closed_at,goal_id,project_id)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
              ON CONFLICT(id) DO UPDATE SET
                 parent_id=excluded.parent_id, rank=excluded.rank, title=excluded.title,
                 notes=excluded.notes, url=excluded.url, status=excluded.status,
@@ -377,7 +383,7 @@ impl Resource for Task {
                 estimate_minutes=excluded.estimate_minutes, rrule=excluded.rrule,
                 repeat_from=excluded.repeat_from, reminders=excluded.reminders,
                 updated_at=excluded.updated_at, closed_at=excluded.closed_at,
-                goal_id=excluded.goal_id",
+                goal_id=excluded.goal_id, project_id=excluded.project_id",
             params![
                 self.id,
                 self.parent_id,
@@ -404,6 +410,7 @@ impl Resource for Task {
                 self.updated_at,
                 self.closed_at,
                 self.goal_id,
+                self.project_id,
             ],
         )
         .map_err(|e| tags::unique(e, "another task already has this rank"))?;
@@ -487,6 +494,7 @@ impl Resource for Task {
         p.reminders.apply(&mut t.reminders);
         p.tag_ids.apply(&mut t.tag_ids);
         p.goal_id.apply(&mut t.goal_id);
+        p.project_id.apply(&mut t.project_id);
         if let Field::Set(mut days) = p.focus {
             days.sort();
             days.dedup();
@@ -548,7 +556,7 @@ impl Resource for Task {
             t.closed_at = None;
         } else if !was.closed() || t.closed_at.is_none() {
             t.closed_at = Some(ms);
-            sessions::stop_for(db, events, "task_id", &t.id, ms)?;
+            sessions::stop_for(db, events, Owner::Task, &t.id, ms)?;
             if let Some(mut next) = t.successor(db, clock, ms)? {
                 next.save(db)?;
                 next.hydrate(db)?;
@@ -558,8 +566,8 @@ impl Resource for Task {
         Ok(t)
     }
     fn deleting(&self, db: &Connection, events: &mut Vec<V>) -> Result<()> {
-        sessions::owner_deleted(db, events, "task_id", &self.id)?;
-        entries::owner_deleted(db, events, "task_id", &self.id)?;
+        sessions::owner_deleted(db, events, Owner::Task, &self.id)?;
+        entries::owner_deleted(db, events, Owner::Task, &self.id)?;
         // Subtasks outlive their parent at the top level, after the others.
         for mut child in select::<Self>(db, "WHERE parent_id=? ORDER BY rank", [&self.id])? {
             child.parent_id = None;

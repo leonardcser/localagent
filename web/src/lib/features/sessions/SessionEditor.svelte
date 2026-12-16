@@ -7,7 +7,12 @@ import {
   parseMinutes,
 } from "#lib/domain/calendar.ts";
 import { addDays, duration, localDay } from "#lib/domain/dates.ts";
-import { ownerOf, type SessionOwner, timer } from "#lib/domain/sessions.ts";
+import {
+  isOwned,
+  ownerOf,
+  type SessionOwner,
+  timer,
+} from "#lib/domain/sessions.ts";
 import TaskPicker from "#lib/features/calendar/TaskPicker.svelte";
 import { sessions } from "#lib/stores/sessions.svelte.ts";
 import Button from "#lib/ui/Button.svelte";
@@ -22,9 +27,9 @@ import { sessionUi } from "./sessionUi.svelte.ts";
 const formId = $props.id();
 let draft = $derived(sessionUi.draft);
 let session = $derived(draft?.kind === "edit" ? draft.session : null);
-/** The task, habit or goal it is for; none for a titled session. */
+/** The task, habit, goal or project it is for; none for a titled session. */
 let owner = $state<SessionOwner>({});
-let owned = $derived(!!(owner.taskId || owner.habitId || owner.goalId));
+let owned = $derived(isOwned(owner));
 let running = $derived(!!session && !session.endAt);
 
 let title = $state("");
@@ -48,7 +53,7 @@ $effect.pre(() => {
   if (!d) return;
   const s = d.kind === "edit" ? d.session : null;
   const was = s ?? (d.kind === "log" ? d.owner : {});
-  owner = was.taskId || was.habitId || was.goalId ? ownerOf(was) : {};
+  owner = isOwned(was) ? ownerOf(was) : {};
   const start = s ? s.startAt : d.kind === "log" ? d.startAt : Date.now();
   const end = s ? s.endAt : d.kind === "log" ? d.endAt : undefined;
   title = s?.title ?? (d.kind === "log" ? (d.owner.title ?? "") : "");
@@ -99,6 +104,7 @@ function save(e?: Event) {
     taskId: owner.taskId ?? null,
     habitId: owner.habitId ?? null,
     goalId: owner.goalId ?? null,
+    projectId: owner.projectId ?? null,
     title: owned ? null : title.trim() || null,
     note: note.trim() || null,
   };
@@ -134,7 +140,7 @@ function onkeydown(e: KeyboardEvent) {
           <IconButton icon={X} size="sm" label="Pick something else" onclick={() => { owner = {}; title = ""; }} />
         </div>
       {:else}
-        <TaskPicker bind:query={title} browse={false} placeholder="A task, a habit or anything" onpick={async (o) => { owner = o; await tick(); dayField?.focus(); }} />
+        <TaskPicker bind:query={title} browse={false} placeholder="A task, habit, project or anything" onpick={async (o) => { owner = o; await tick(); dayField?.focus(); }} />
       {/if}
     </Field>
     <Field label="Date">
