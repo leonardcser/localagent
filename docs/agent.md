@@ -65,7 +65,8 @@ in the evening, within the normal notification budget. Run one by hand with
 ## Voice calls
 
 Use the phone button in chat for a hands-free call. The microphone button
-instead dictates a message you can edit before sending. You can talk over the
+instead dictates a message you can edit before sending. A short chime plays
+once the voice engine is ready to listen. You can talk over the
 voice assistant. Interrupting speech stops playback, not the task.
 
 AmphionLive handles conversation and delegates requests to the same agent as

@@ -1,5 +1,6 @@
 // /api/voice streams PCM both ways alongside AmphionLive captions and agent status.
 
+import readyCueUrl from "./ready.mp3";
 import workletUrl from "./worklet.ts?worker&url";
 
 /** `starting`: the voice engine is loading its model (a cold start). */
@@ -37,6 +38,15 @@ const MAX_CAPTIONS = 8;
 // loudspeaker while the microphone is open.
 type AudioSessionNavigator = Navigator & { audioSession?: { type: string } };
 
+async function loadCue(ctx: AudioContext): Promise<AudioBuffer | null> {
+  try {
+    const res = await fetch(readyCueUrl);
+    return await ctx.decodeAudioData(await res.arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
 class Voice {
   state = $state<CallState>("idle");
   error = $state("");
@@ -50,7 +60,9 @@ class Voice {
   private stream: MediaStream | null = null;
   private capture: AudioWorkletNode | null = null;
   private player: AudioWorkletNode | null = null;
+  private output: MediaStreamAudioDestinationNode | null = null;
   private audio: HTMLAudioElement | null = null;
+  private readyCue: Promise<AudioBuffer | null> | null = null;
   private ws: WebSocket | null = null;
   private nextId = 0;
 
@@ -74,6 +86,7 @@ class Voice {
     const ctx = new AudioContext({ latencyHint: "interactive" });
     this.ctx = ctx;
     const unlocked = ctx.resume();
+    this.readyCue = loadCue(ctx);
     const session = (navigator as AudioSessionNavigator).audioSession;
     if (session) session.type = "play-and-record";
 
@@ -143,6 +156,7 @@ class Voice {
     audio.srcObject = out.stream;
     audio.play().catch(() => {});
     this.player = player;
+    this.output = out;
     this.audio = audio;
 
     for (const track of stream.getAudioTracks()) {
@@ -199,6 +213,7 @@ class Voice {
         break;
       case "session.ready":
         this.state = "live";
+        void this.playReadyCue();
         break;
       case "user.text":
         this.userSpeaking = !e.final;
@@ -224,6 +239,17 @@ class Voice {
         this.fail(e.message ?? "Voice call error.");
         break;
     }
+  }
+
+  // Shares the speech output path, so iOS keeps it on the loudspeaker too.
+  private async playReadyCue() {
+    const ctx = this.ctx;
+    const buffer = await this.readyCue;
+    if (!buffer || !ctx || this.ctx !== ctx || !this.output) return;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.output);
+    source.start();
   }
 
   // Both speakers can have an open caption. Finals replace, not append to, partial text.
@@ -261,6 +287,8 @@ class Voice {
     this.capture?.disconnect();
     this.player?.disconnect();
     this.capture = this.player = null;
+    this.output = null;
+    this.readyCue = null;
     if (this.audio) {
       this.audio.srcObject = null;
       this.audio = null;
