@@ -56,7 +56,7 @@ onMount(() => {
       <p class={c.role}>{c.text}</p>
     {:else}
       {#if voice.state === "live"}<p class="hint">Say something</p>
-      {:else if voice.state === "starting"}<p class="hint">Loading the voice model</p>{/if}
+      {:else if voice.state === "starting"}<p class="hint">Getting the call ready</p>{/if}
     {/each}
   </div>
 

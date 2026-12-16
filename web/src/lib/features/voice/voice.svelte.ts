@@ -5,7 +5,7 @@ import { chat } from "#lib/stores/chat.svelte.ts";
 import readyCueUrl from "./ready.mp3";
 import workletUrl from "./worklet.ts?worker&url";
 
-/** `starting`: the voice engine is loading its model (a cold start). */
+/** `starting`: the gateway is waiting for the voice session to be ready. */
 export type CallState = "idle" | "connecting" | "starting" | "live" | "ended";
 
 export interface Caption {
