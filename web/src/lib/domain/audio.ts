@@ -1,17 +1,41 @@
 // Gapless playback of streamed 16-bit mono PCM, shared by message read-aloud
-// (a WAV response body) and voice mode (base64 chunks over a WebSocket).
+// (a WAV response body) and voice calls (chunks over a WebSocket).
+
+interface PlayerOptions {
+  sampleRate?: number;
+  /** Plays into this node of a running context instead of its own. */
+  output?: AudioNode;
+  /** Seconds to wait before playing after a gap, to ride out network jitter. */
+  lead?: number;
+  /** Seconds of audio to hold at most; a longer queue is dropped to catch up. */
+  backlog?: number;
+  onIdle?: () => void;
+}
 
 export class PcmPlayer {
-  private ctx: AudioContext | null = null;
+  private output: AudioNode | null;
+  private sampleRate: number;
+  private lead: number;
+  private backlog: number;
+  private onIdle?: () => void;
   private sources = new Set<AudioBufferSourceNode>();
   private scheduledEnd = 0;
   private fresh = true;
   private carry: number | null = null;
 
-  constructor(
-    public sampleRate = 24000,
-    private onIdle?: () => void,
-  ) {}
+  constructor({
+    sampleRate = 24000,
+    output,
+    lead = 0,
+    backlog = Number.POSITIVE_INFINITY,
+    onIdle,
+  }: PlayerOptions = {}) {
+    this.sampleRate = sampleRate;
+    this.output = output ?? null;
+    this.lead = lead;
+    this.backlog = backlog;
+    this.onIdle = onIdle;
+  }
 
   /** Starts a new utterance: the first chunk fades in to avoid a click. */
   begin(sampleRate = this.sampleRate) {
@@ -19,14 +43,16 @@ export class PcmPlayer {
     this.scheduledEnd = 0;
     this.fresh = true;
     this.carry = null;
-    if (!this.ctx) this.ctx = new AudioContext();
-    if (this.ctx.state === "suspended") void this.ctx.resume();
+    this.output ??= new AudioContext().destination;
+    const ctx = this.output.context as AudioContext;
+    if (ctx.state === "suspended") void ctx.resume();
   }
 
   /** Queues little-endian PCM bytes; odd trailing bytes carry over. */
   push(chunk: Uint8Array) {
-    if (!this.ctx) this.begin();
-    const ctx = this.ctx as AudioContext;
+    if (!this.output) this.begin();
+    const output = this.output as AudioNode;
+    const ctx = output.context;
     let bytes = chunk;
     if (this.carry !== null) {
       bytes = new Uint8Array(chunk.length + 1);
@@ -52,8 +78,10 @@ export class PcmPlayer {
     buffer.getChannelData(0).set(samples);
     const source = ctx.createBufferSource();
     source.buffer = buffer;
-    source.connect(ctx.destination);
-    const start = Math.max(ctx.currentTime, this.scheduledEnd);
+    source.connect(output);
+    const now = ctx.currentTime;
+    if (this.scheduledEnd - now > this.backlog) this.stop();
+    const start = this.scheduledEnd > now ? this.scheduledEnd : now + this.lead;
     source.start(start);
     this.scheduledEnd = start + buffer.duration;
     this.sources.add(source);
@@ -79,19 +107,6 @@ export class PcmPlayer {
     this.sources.clear();
     this.scheduledEnd = 0;
   }
-
-  close() {
-    this.stop();
-    void this.ctx?.close();
-    this.ctx = null;
-  }
-}
-
-export function base64ToBytes(b64: string): Uint8Array {
-  const raw = atob(b64);
-  const bytes = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-  return bytes;
 }
 
 /** Plays a streamed WAV body; resolves when the stream has been read. */

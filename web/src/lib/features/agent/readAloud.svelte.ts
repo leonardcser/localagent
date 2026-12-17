@@ -6,8 +6,10 @@ import { PcmPlayer, playWavStream } from "#lib/domain/audio.ts";
 class ReadAloud {
   current = $state<string | null>(null);
   private abort: AbortController | null = null;
-  private player = new PcmPlayer(24000, () => {
-    if (!this.abort) this.current = null;
+  private player = new PcmPlayer({
+    onIdle: () => {
+      if (!this.abort) this.current = null;
+    },
   });
 
   stop() {

@@ -1,6 +1,7 @@
 // /api/voice streams PCM both ways alongside AmphionLive captions and agent status.
 
 import type { Shown } from "#lib/domain/shown.ts";
+import { PcmPlayer } from "#lib/domain/audio.ts";
 import { chat } from "#lib/stores/chat.svelte.ts";
 import readyCueUrl from "./ready.mp3";
 import workletUrl from "./worklet.ts?worker&url";
@@ -39,6 +40,9 @@ interface ServerEvent {
 
 const MAX_CAPTIONS = 8;
 
+/** The Talker's speech; it can arrive a second ahead of real time. */
+const SPEECH = { sampleRate: 48000, lead: 0.1, backlog: 2 };
+
 // Safari's Audio Session API: "play-and-record" keeps output on the
 // loudspeaker while the microphone is open.
 type AudioSessionNavigator = Navigator & { audioSession?: { type: string } };
@@ -64,8 +68,8 @@ class Voice {
   private ctx: AudioContext | null = null;
   private stream: MediaStream | null = null;
   private capture: AudioWorkletNode | null = null;
-  private player: AudioWorkletNode | null = null;
-  private output: MediaStreamAudioDestinationNode | null = null;
+  private player: PcmPlayer | null = null;
+  private output: GainNode | null = null;
   private audio: HTMLAudioElement | null = null;
   private readyCue: Promise<AudioBuffer | null> | null = null;
   private ws: WebSocket | null = null;
@@ -157,19 +161,17 @@ class Voice {
 
     // Playback goes through an inline <audio> element: on iOS this keeps
     // it on the loudspeaker instead of the earpiece while recording.
-    const player = new AudioWorkletNode(ctx, "voice-player", {
-      numberOfInputs: 0,
-      outputChannelCount: [1],
-    });
+    // One node stays connected, so the stream runs on through silences.
+    const output = ctx.createGain();
     const out = ctx.createMediaStreamDestination();
-    player.connect(out);
+    output.connect(out);
     const audio = new Audio();
     audio.setAttribute("playsinline", "");
     audio.autoplay = true;
     audio.srcObject = out.stream;
     audio.play().catch(() => {});
-    this.player = player;
-    this.output = out;
+    this.player = new PcmPlayer({ output, ...SPEECH });
+    this.output = output;
     this.audio = audio;
 
     for (const track of stream.getAudioTracks()) {
@@ -203,7 +205,7 @@ class Voice {
     ws.onmessage = (e) => {
       if (this.ws !== ws) return;
       if (e.data instanceof ArrayBuffer) {
-        this.player?.port.postMessage(e.data, [e.data]);
+        this.player?.push(new Uint8Array(e.data));
       } else {
         this.handle(JSON.parse(e.data) as ServerEvent);
       }
@@ -249,7 +251,7 @@ class Voice {
         this.caption("assistant", e, !this.assistantSpeaking);
         break;
       case "yield":
-        this.player?.port.postMessage("clear");
+        this.player?.stop();
         this.assistantSpeaking = false;
         break;
       case "agent":
@@ -312,7 +314,7 @@ class Voice {
     for (const t of this.stream?.getTracks() ?? []) t.stop();
     this.stream = null;
     this.capture?.disconnect();
-    this.player?.disconnect();
+    this.player?.stop();
     this.capture = this.player = null;
     this.output = null;
     this.readyCue = null;
