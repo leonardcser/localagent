@@ -10,6 +10,7 @@ import {
 } from "#lib/domain/habits.ts";
 import { compareRanks } from "#lib/domain/ordering.ts";
 import { newId } from "./creates.ts";
+import { Removals } from "./removals.svelte.ts";
 
 /** A routine row: one time of day of a habit. */
 export const slotKey = (id: string, slot: number) => `${id}:${slot}`;
@@ -20,10 +21,17 @@ const byRoutine = (a: Habit, b: Habit) =>
 
 class Habits {
   private raw = $state<Habit[]>([]);
-  daysOff = $state<DayOff[]>([]);
+  private rawDaysOff = $state<DayOff[]>([]);
+  private removals = new Removals();
+  daysOff = $derived(
+    this.rawDaysOff.filter((d) => !d.habitId || !this.removals.has(d.habitId)),
+  );
   /** Habits in routine order, each with the days off that cover it. */
   all: TrackedHabit[] = $derived(
-    tracked(this.raw, this.daysOff).toSorted(byRoutine),
+    tracked(
+      this.raw.filter((h) => !this.removals.has(h.id)),
+      this.daysOff,
+    ).toSorted(byRoutine),
   );
   target = $state(80);
   evening = $state<Evening>({ atStake: "", review: "" });
@@ -54,7 +62,7 @@ class Habits {
       const data = await api.listHabits();
       if (revision !== this.revision) return;
       this.raw = data.habits;
-      this.daysOff = data.daysOff;
+      this.rawDaysOff = data.daysOff;
       this.target = data.target;
       this.evening = data.evening;
       this.loaded = true;
@@ -86,8 +94,18 @@ class Habits {
     return this.change(() => api.habitApi.update(id, patch));
   }
 
+  /** Hides the habit at once; it is deleted with its history unless the
+   * toast's Undo is used. */
   remove(id: string) {
-    return this.change(() => api.habitApi.remove(id));
+    this.removals.remove([id], {
+      message: "Habit deleted",
+      failed: "Couldn't delete the habit",
+      send: (keepalive) => api.habitApi.remove(id, keepalive),
+      drop: () => {
+        this.raw = this.raw.filter((h) => h.id !== id);
+        this.rawDaysOff = this.rawDaysOff.filter((d) => d.habitId !== id);
+      },
+    });
   }
 
   /** Excuses days for one habit, or all without `habitId`. */

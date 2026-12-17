@@ -48,7 +48,8 @@ In **Icon & color**, related icons share a color automatically. Pick a color to
 override it on the habit and its calendar blocks.
 
 The gear sorts completed habits last on this device, sets the target, and
-edits, archives or takes days off for habits.
+edits, archives or takes days off for habits. Deleting a habit also deletes its
+history and time blocks. **Undo** brings it back for a few seconds.
 
 ## Days off
 

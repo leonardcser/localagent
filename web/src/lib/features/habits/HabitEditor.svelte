@@ -19,7 +19,6 @@ import { goals } from "#lib/stores/goals.svelte.ts";
 import { habits } from "#lib/stores/habits.svelte.ts";
 import { clock } from "#lib/stores/clock.svelte.ts";
 import Button from "#lib/ui/Button.svelte";
-import ConfirmDialog from "#lib/ui/ConfirmDialog.svelte";
 import Dialog from "#lib/ui/Dialog.svelte";
 import Field from "#lib/ui/Field.svelte";
 import Input from "#lib/ui/Input.svelte";
@@ -97,7 +96,6 @@ let plannedMask = $state(start.repeat === "weekly" ? start.days : 0);
 let every = $state(start.repeat === "every" ? start.every : 2);
 let startOn = $state(initial?.startOn ?? clock.today);
 let goalId = $state(initial?.goalId ?? "");
-let deleting = $state(false);
 let busy = $state(false);
 let fields = $derived(
   scheduleFields(
@@ -164,6 +162,11 @@ function archive(h: Habit) {
         : { endOn: clock.today },
     ),
   );
+}
+
+function remove(h: Habit) {
+  open = false;
+  habits.remove(h.id);
 }
 </script>
 
@@ -267,18 +270,7 @@ function archive(h: Habit) {
     {/if}
   </form>
   {#snippet footer()}
-    {#if initial}<Button variant="danger" class="mr-auto" disabled={busy} onclick={() => (deleting = true)}>Delete</Button>{/if}
+    {#if initial}<Button variant="danger" class="mr-auto" disabled={busy} onclick={() => remove(initial)}>Delete</Button>{/if}
     <Button type="submit" form={formId} variant="primary" disabled={busy || !title.trim() || (repeat === 'days' && !mask)}>{initial ? 'Save' : 'Add habit'}</Button>
   {/snippet}
 </Dialog>
-
-{#if initial}
-  <ConfirmDialog
-    bind:open={deleting}
-    title="Delete {initial.title}?"
-    message="Its entire history and all its time blocks go too. This can't be undone."
-    action="Delete habit"
-    {busy}
-    onconfirm={() => commit(() => habits.remove(initial.id))}
-  />
-{/if}
