@@ -8,6 +8,7 @@ import {
 } from "#lib/domain/calendar.ts";
 import { addDays, daysBetween, localDay, parseDay } from "#lib/domain/dates.ts";
 import { cn } from "#lib/ui/cn.ts";
+import { dismissFirst } from "#lib/ui/dismissFirst.ts";
 import type { CalendarDraft, Slot, Span } from "./draft.svelte.ts";
 import ItemChip from "./ItemChip.svelte";
 import {
@@ -92,7 +93,8 @@ function dayAt(x: number, y: number): string {
 }
 
 function begin(e: PointerEvent, item: CalendarItem, day: string) {
-  if (e.button !== 0 || drag) return;
+  // Ctrl-click is a right click on a Mac.
+  if (e.button !== 0 || e.ctrlKey || e.defaultPrevented || drag) return;
   if ((e.target as HTMLElement).closest("[role=checkbox]")) return;
   // Touch only taps to select; moving to another day happens in the editor.
   // Items of read-only calendars only open.
@@ -189,7 +191,7 @@ let weekdays = $derived(
 );
 </script>
 
-<div class="flex min-h-0 flex-1 flex-col">
+<div {@attach dismissFirst} class="flex min-h-0 flex-1 flex-col">
   <div class="grid shrink-0 grid-cols-7 border-b border-border">
     {#each weekdays as name (name)}
       <div class="flex h-ctl-md items-center px-2 text-sm text-fg-muted">{name}</div>

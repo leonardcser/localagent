@@ -13,6 +13,7 @@ import { addDays, localDay, parseDay } from "#lib/domain/dates.ts";
 import { sessionLabel } from "#lib/features/sessions/label.ts";
 import { sessionUi } from "#lib/features/sessions/sessionUi.svelte.ts";
 import { cn } from "#lib/ui/cn.ts";
+import { dismissFirst } from "#lib/ui/dismissFirst.ts";
 import { calendar } from "./calendar.svelte.ts";
 import type { CalendarDraft, Slot, Span } from "./draft.svelte.ts";
 import ItemChip from "./ItemChip.svelte";
@@ -143,7 +144,8 @@ function locate(x: number, y: number): { day: number; min: number | null } {
 }
 
 function begin(e: PointerEvent, mode: Mode, item?: CalendarItem) {
-  if (e.button !== 0 || gesture) return;
+  // Ctrl-click is a right click on a Mac.
+  if (e.button !== 0 || e.ctrlKey || e.defaultPrevented || gesture) return;
   if ((e.target as HTMLElement).closest("[role=checkbox]")) return;
   const touch = e.pointerType === "touch";
   // Suppress the synthetic mousedown after a tap: it would blur the editor
@@ -504,7 +506,7 @@ let cols = $derived(
 );
 </script>
 
-<div class="flex flex-col overflow-x-clip [--cal-gutter:3.5rem] [--hour:3rem] touch:[--cal-gutter:3.25rem] touch:[--hour:3.5rem]">
+<div {@attach dismissFirst} class="flex flex-col overflow-x-clip [--cal-gutter:3.5rem] [--hour:3rem] touch:[--cal-gutter:3.25rem] touch:[--hour:3.5rem]">
   <!-- Sticky head: day names and the all-day row share the body's columns. -->
   <div bind:this={headEl} class="sticky top-0 z-20 bg-bg">
     {#if top}{@render top()}{/if}
