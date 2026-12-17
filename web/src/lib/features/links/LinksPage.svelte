@@ -1,9 +1,9 @@
 <script lang="ts">
-import Check from "@lucide/svelte/icons/check";
 import LinkIcon from "@lucide/svelte/icons/link";
 import Plus from "@lucide/svelte/icons/plus";
 import Search from "@lucide/svelte/icons/search";
 import TagIcon from "@lucide/svelte/icons/tag";
+import { DropdownMenu } from "bits-ui";
 import { onMount, tick } from "svelte";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
@@ -19,7 +19,7 @@ import IconButton from "#lib/ui/IconButton.svelte";
 import Input from "#lib/ui/Input.svelte";
 import List from "#lib/ui/List.svelte";
 import Menu from "#lib/ui/Menu.svelte";
-import MenuItem from "#lib/ui/MenuItem.svelte";
+import MenuRadioItem from "#lib/ui/MenuRadioItem.svelte";
 import MenuSeparator from "#lib/ui/MenuSeparator.svelte";
 import Page from "#lib/ui/Page.svelte";
 import Skeleton from "#lib/ui/Skeleton.svelte";
@@ -221,11 +221,11 @@ const tagLabel = (id: string) => tagPath(pathOf(id)).join(" / ");
           {#snippet trigger({ props })}
             <IconButton {...props} icon={TagIcon} label={tag ? `Tag: ${tagLabel(tag)}` : "Filter by tag"} pressed={!!tag} />
           {/snippet}
-          <MenuItem label="All links" icon={tag ? undefined : Check} onSelect={() => setTag("")} />
-          <MenuSeparator />
-          {#each tagOptions as t (t)}
-            <MenuItem label={tagLabel(t)} icon={t === tag ? Check : undefined} onSelect={() => setTag(t)} />
-          {/each}
+          <DropdownMenu.RadioGroup value={tag} onValueChange={setTag}>
+            <MenuRadioItem value="" label="All links" />
+            <MenuSeparator />
+            {#each tagOptions as t (t)}<MenuRadioItem value={t} label={tagLabel(t)} />{/each}
+          </DropdownMenu.RadioGroup>
         </Menu>
       {/if}
     </Toolbar>

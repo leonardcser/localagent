@@ -3,7 +3,7 @@ import ChevronRight from "@lucide/svelte/icons/chevron-right";
 import { DropdownMenu } from "bits-ui";
 import type { Snippet } from "svelte";
 import { cn } from "./cn.ts";
-import { menuContent } from "./menu.ts";
+import { menuContent, menuItem } from "./menu.ts";
 import type { IconComponent } from "./types.ts";
 
 // A submenu for dropdown and context menus (bits-ui shares the Menu parts).
@@ -26,7 +26,7 @@ let {
 
 <DropdownMenu.Sub>
   <DropdownMenu.SubTrigger
-    class="flex h-ctl-sm select-none items-center gap-2 rounded-sm px-2 text-base text-fg outline-none data-[highlighted]:bg-selected data-[state=open]:bg-selected touch:h-ctl-md"
+    class={cn(menuItem, "text-fg data-[state=open]:bg-selected")}
   >
     {#if Icon}<Icon class="size-icon text-fg-muted" strokeWidth={1.75} />{/if}
     <span class="flex-1">{label}</span>

@@ -4,6 +4,7 @@ import Minus from "@lucide/svelte/icons/minus";
 import { DropdownMenu } from "bits-ui";
 import { cn } from "./cn.ts";
 import Kbd from "./Kbd.svelte";
+import { menuItem } from "./menu.ts";
 
 // A checkable item for dropdown and context menus. Indeterminate: some of
 // the selected tasks have it.
@@ -28,12 +29,13 @@ let {
 } = $props();
 </script>
 
+<!-- The caller owns `checked`: bits-ui must not flip it as well. -->
 <DropdownMenu.CheckboxItem
-  {checked}
+  bind:checked={() => checked, () => {}}
   {indeterminate}
   {closeOnSelect}
   {onSelect}
-  class="flex h-ctl-sm select-none items-center gap-2 rounded-sm px-2 text-base text-fg outline-none data-[highlighted]:bg-selected touch:h-ctl-md"
+  class={cn(menuItem, "text-fg")}
 >
   {#if indeterminate}
     <Minus class="size-icon shrink-0 text-accent" strokeWidth={2} />

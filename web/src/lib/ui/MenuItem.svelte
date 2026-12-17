@@ -2,6 +2,7 @@
 import { DropdownMenu } from "bits-ui";
 import { cn } from "./cn.ts";
 import Kbd from "./Kbd.svelte";
+import { menuItem } from "./menu.ts";
 import type { IconComponent } from "./types.ts";
 
 // One item for dropdown and context menus (bits-ui shares the Menu item).
@@ -26,10 +27,8 @@ let {
   {disabled}
   {onSelect}
   class={cn(
-    "flex h-ctl-sm select-none items-center gap-2 rounded-sm px-2 text-base outline-none data-[disabled]:opacity-40 touch:h-ctl-md",
-    danger
-      ? "text-danger data-[highlighted]:bg-danger/12"
-      : "text-fg data-[highlighted]:bg-selected",
+    menuItem,
+    danger ? "text-danger data-[highlighted]:bg-danger/12" : "text-fg",
   )}
 >
   {#if Icon}
