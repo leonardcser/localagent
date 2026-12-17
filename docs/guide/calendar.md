@@ -28,6 +28,29 @@ blocks, habit blocks (hidden by default, since the habits page holds the
 routine), time worked, and done or cancelled items. It also narrows tasks to
 high priority or one area, and shows or hides each calendar.
 
+## Looks
+
+The more fixed something is, the more solid it looks:
+
+- **Events** are solid. Tentative ones are striped until confirmed.
+- **Blocks**, the time you planned, have a soft fill and an icon for the task,
+  habit or project they are for.
+- **Tasks** due at a time are outlined, with a checkbox.
+
+Done and cancelled items turn gray. The selected one gets a ring.
+
+## Colors
+
+Events take their calendar's color, and habit and project blocks their own.
+The settings button next to the filter chooses what colors tasks and their
+blocks:
+
+- **Priority** (default): red for high, amber for medium, blue for low.
+- **Area**: the color of the task's area.
+- **Project**: the color of the task's project.
+
+Tasks without one stay gray. The choice is remembered on this device.
+
 ## Week start
 
 Weeks start on Monday by default. Choose Sunday or your browser's preference

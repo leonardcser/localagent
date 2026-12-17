@@ -24,6 +24,7 @@ import { taskUi } from "#lib/features/tasks/taskUi.svelte.ts";
 import { entries } from "#lib/stores/entries.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import { toasts } from "#lib/ui/toast.svelte.ts";
+import { parseColoring, type TaskColoring } from "./calendarColor.ts";
 import { CalendarDraft, type Slot, type Span } from "./draft.svelte.ts";
 import {
   type CalendarFilter,
@@ -47,6 +48,7 @@ export type Scope = "this" | "all";
 const VIEW_KEY = "calendar-view";
 const ALL_DAY_KEY = "calendar-all-day-rows";
 const FILTER_KEY = "calendar-filter";
+const COLORING_KEY = "calendar-coloring";
 
 function storedView(): CalendarView {
   const v =
@@ -64,8 +66,8 @@ function storedAllDayRows(): number {
 
 /**
  * Calendar UI state. It lives for the whole session, so coming back to the
- * calendar shows the same period. The desktop view, the filter and the height
- * of the all-day section are remembered.
+ * calendar shows the same period. The desktop view, the filter, the coloring
+ * and the height of the all-day section are remembered.
  */
 class CalendarState {
   #view = $state<CalendarView>(storedView());
@@ -74,6 +76,13 @@ class CalendarState {
     typeof localStorage === "undefined"
       ? { ...defaultFilter }
       : parseFilter(localStorage.getItem(FILTER_KEY)),
+  );
+  #coloring = $state<TaskColoring>(
+    parseColoring(
+      typeof localStorage === "undefined"
+        ? null
+        : localStorage.getItem(COLORING_KEY),
+    ),
   );
   anchor = $state(localDay());
   selection = $state<Selection | null>(null);
@@ -110,6 +119,16 @@ class CalendarState {
     this.#filter = f;
     if (isDefaultFilter(f)) localStorage.removeItem(FILTER_KEY);
     else localStorage.setItem(FILTER_KEY, JSON.stringify(f));
+  }
+
+  /** What gives tasks and their blocks their color. */
+  get coloring() {
+    return this.#coloring;
+  }
+
+  set coloring(c: TaskColoring) {
+    this.#coloring = c;
+    localStorage.setItem(COLORING_KEY, c);
   }
 
   selectTask(id: string) {

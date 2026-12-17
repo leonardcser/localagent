@@ -101,6 +101,17 @@ export function periodTitle(
   return `${a} ${first.slice(0, 4)} – ${b} ${last.slice(0, 4)}`;
 }
 
+/** A short title for a month: "Dec", or "Dec 2025" outside this year. */
+export function shortMonthTitle(
+  day: string,
+  today: string,
+  locale = "en-GB",
+): string {
+  const month = monthName(day, "short", locale);
+  const year = day.slice(0, 4);
+  return year === today.slice(0, 4) ? month : `${month} ${year}`;
+}
+
 /** Epoch ms of local `minutes` past midnight on `day` (1440 is the next midnight). */
 export function atMinutes(day: string, minutes: number): number {
   const d = parseDay(day);

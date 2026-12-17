@@ -13,6 +13,7 @@ import {
   monthGrid,
   periodTitle,
   shiftAnchor,
+  shortMonthTitle,
   viewDays,
 } from "#lib/domain/calendar.ts";
 import { addDays } from "#lib/domain/dates.ts";
@@ -45,6 +46,7 @@ import {
   removeOccurrence,
   type Selection,
 } from "./calendar.svelte.ts";
+import ColorMenu from "./ColorMenu.svelte";
 import { filterTasks, shows } from "./filter.ts";
 import Inspector from "./Inspector.svelte";
 import {
@@ -92,8 +94,11 @@ let days = $derived(
 let weeks = $derived(
   view === "month" ? monthGrid(calendar.anchor, weekStart) : [],
 );
+// The phone's title shares its row with the toolbar, so it is short.
 let title = $derived(
-  periodTitle(wide.current ? view : "month", calendar.anchor, weekStart),
+  wide.current
+    ? periodTitle(view, calendar.anchor, weekStart)
+    : shortMonthTitle(calendar.anchor, today),
 );
 
 let selection = $derived(calendar.selection);
@@ -384,6 +389,7 @@ showPageDetail(() =>
     {#if wide.current}
       <Toolbar label="Calendar">
         <CalendarFilter {areas} />
+        <ColorMenu />
         <SegmentedControl label="View" options={views} bind:value={() => view, setView} class="mr-2 w-52" />
         <IconButton icon={ChevronLeft} variant="secondary" label="Previous {view}" shortcut="left" onclick={() => go(-1)} />
         <Button onclick={goToday}>Today</Button>
@@ -393,6 +399,7 @@ showPageDetail(() =>
       <Toolbar label="Calendar">
         <Button onclick={goToday} class="mr-1">Today</Button>
         <CalendarFilter {areas} />
+        <ColorMenu />
         <IconButton icon={CalendarIcon} label="Choose a day" onclick={() => (monthOpen = true)} />
         <IconButton icon={Plus} label="New calendar entry" onclick={newEntry} />
       </Toolbar>

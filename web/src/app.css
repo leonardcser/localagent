@@ -175,18 +175,23 @@
   padding-right: env(safe-area-inset-right, 0px);
 }
 
-/* Area colors: each area picks a hue (lib/ui/areaColor.ts) and these set
-   the lightness and chroma per theme: the mark (the accent's weight) and the
-   quiet fill of a time block. */
+/* Area colors: each area picks a hue (lib/features/areas/areaColor.ts) and
+   these set the lightness and chroma per theme: the mark (the accent's
+   weight), the solid of an event, on which accent text stays readable in any
+   hue, and the quiet fill of a time block. */
 :root {
   --area-l: 0.72;
   --area-c: 0.13;
+  --area-solid-l: 0.66;
+  --area-solid-c: 0.12;
   --area-fill-l: 0.32;
   --area-fill-c: 0.055;
 }
 :root.light {
   --area-l: 0.56;
   --area-c: 0.16;
+  --area-solid-l: 0.52;
+  --area-solid-c: 0.15;
   --area-fill-l: 0.91;
   --area-fill-c: 0.045;
 }
