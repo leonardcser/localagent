@@ -21,7 +21,15 @@ let running = $derived(sessions.isRunning({ projectId: project.id }));
 let meta = $derived(
   [
     running && { text: "Working", tone: "font-medium text-focus" },
-    { text: open === 1 ? "1 open task" : `${open} open tasks`, tone: "" },
+    (open > 0 || project.status === "active") && {
+      text:
+        open === 0
+          ? "No open tasks"
+          : open === 1
+            ? "1 open task"
+            : `${open} open tasks`,
+      tone: "",
+    },
     noted > 0 && {
       text: noted === 1 ? "1 note" : `${noted} notes`,
       tone: "",
@@ -34,14 +42,14 @@ let meta = $derived(
 
 {#snippet leading()}<ProjectMark {project} badge />{/snippet}
 
-<div class={cn("group/row grid rounded-lg pl-2 transition-colors duration-100 hover:bg-hover [@media(min-width:900px)_and_(pointer:fine)]:pr-3", project.status === "done" && "opacity-60")}>
+<div class={cn("group/row rounded-lg pl-2 transition-colors duration-100 hover:bg-hover [@media(min-width:900px)_and_(pointer:fine)]:pr-3", project.status === "done" && "opacity-60")}>
   <RowMenu name={project.title} {leading} actions={projectActions(project)}>
     <a href={projectHref(project.id)} class="flex min-h-15 min-w-0 items-center gap-3 py-2" aria-describedby="meta-{uid}">
       <ProjectMark {project} badge />
       <span class="min-w-0 flex-1">
         <span class="block font-medium [overflow-wrap:anywhere]">{project.title}</span>
         <span id="meta-{uid}" class="mt-0.5 block text-sm text-fg-muted tabular-nums">
-          {#each meta as part, i (part.text)}{#if i}{' · '}{/if}<span class={cn('whitespace-nowrap', part.tone)}>{part.text}</span>{/each}
+          {#each meta as part, i (part.text)}{#if i}{'\u00a0· '}{/if}<span class={cn('whitespace-nowrap', part.tone)}>{part.text}</span>{/each}
         </span>
       </span>
     </a>

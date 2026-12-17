@@ -295,9 +295,11 @@
     background-color: var(--color-fg-subtle);
   }
   /* Dialogs grow and shrink as their content changes, so a scrollbar coming
-     and going must not reflow it. */
-  [role="dialog"] .overflow-y-auto {
-    scrollbar-gutter: stable;
+     and going must not reflow it. On touch screens it takes no room. */
+  @media (pointer: fine) {
+    [role="dialog"] .overflow-y-auto {
+      scrollbar-gutter: stable;
+    }
   }
 }
 

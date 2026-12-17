@@ -60,11 +60,13 @@ let sheet = $derived(actions.filter((a) => !a.menuOnly));
     </div>
   </div>
 {:else}
-  {@render children()}
-  <button type="button" aria-label="Options for {name}" aria-haspopup="dialog" onclick={() => (open = true)}
-    class="group ml-1 grid size-11 shrink-0 place-items-center text-fg-muted">
-    <Ellipsis class="size-9 rounded-full p-1.5 transition-colors group-active:bg-fill" strokeWidth={2.5} />
-  </button>
+  <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center">
+    {@render children()}
+    <button type="button" aria-label="Options for {name}" aria-haspopup="dialog" onclick={() => (open = true)}
+      class="group ml-1 grid size-11 shrink-0 place-items-center text-fg-muted">
+      <Ellipsis class="size-9 rounded-full p-1.5 transition-colors group-active:bg-fill" strokeWidth={2.5} />
+    </button>
+  </div>
   {#if open}
     <Dialog bind:open title={name} {subtitle} {leading} size="sm">
       {#if panel}<div class="pb-4">{@render panel()}</div>{/if}

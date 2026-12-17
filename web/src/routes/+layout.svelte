@@ -36,6 +36,7 @@ import {
 import SessionEditor from "#lib/features/sessions/SessionEditor.svelte";
 import GoalEditor from "#lib/features/goals/GoalEditor.svelte";
 import { goalUi } from "#lib/features/goals/goalUi.svelte.ts";
+import AddLink from "#lib/features/projects/AddLink.svelte";
 import ProjectEditor from "#lib/features/projects/ProjectEditor.svelte";
 import { projectUi } from "#lib/features/projects/projectUi.svelte.ts";
 import SessionPill from "#lib/features/sessions/SessionPill.svelte";
@@ -215,6 +216,9 @@ onMount(() => {
       {#key projectUi.draft}
         <ProjectEditor bind:open={() => true, (v) => { if (!v) projectUi.close(); }} project={projectUi.draft.project} />
       {/key}
+    {/if}
+    {#if projectUi.linking}
+      <AddLink bind:open={() => true, (v) => { if (!v) projectUi.linking = null; }} project={projectUi.linking} />
     {/if}
     <!-- Level with the add button: above the tab bar, and the session pill. -->
     <Toaster class={["md:bottom-6", sessions.current ? "bottom-[calc(var(--tabbar-height)+var(--spacing-ctl-md)+1.875rem)]" : "bottom-[calc(var(--tabbar-height)+1.375rem)]"]} />

@@ -1,5 +1,6 @@
 import CalendarClock from "@lucide/svelte/icons/calendar-clock";
 import Check from "@lucide/svelte/icons/check";
+import LinkIcon from "@lucide/svelte/icons/link";
 import Pause from "@lucide/svelte/icons/pause";
 import Pencil from "@lucide/svelte/icons/pencil";
 import Play from "@lucide/svelte/icons/play";
@@ -40,6 +41,12 @@ export function projectActions(p: Project): RowAction[] {
       icon: CalendarClock,
       visible: active,
       run: () => void addBlockFor(owner),
+    },
+    {
+      label: "Add link",
+      icon: LinkIcon,
+      visible: true,
+      run: () => (projectUi.linking = p),
     },
     {
       label: "Edit project",

@@ -155,7 +155,7 @@ let action = $derived(
 );
 </script>
 
-<div style:--tint={lookColor(habit)} class="group/row grid grid-cols-[minmax(0,1fr)_auto] items-center rounded-lg pl-2 [@media(min-width:900px)_and_(pointer:fine)]:pr-3 transition-colors duration-100 hover:bg-hover active:bg-(--tint)/10">
+<div style:--tint={lookColor(habit)} class="group/row rounded-lg pl-2 [@media(min-width:900px)_and_(pointer:fine)]:pr-3 transition-colors duration-100 hover:bg-hover active:bg-(--tint)/10">
   <HabitActions {habit} {day} {select} {times} {stacking} miss={habit.negative || (done && !missed) ? undefined : { missed, run: miss }}>
     <button type="button" role={checkbox ? 'checkbox' : 'button'} aria-checked={checkbox ? done : undefined} aria-expanded={kind === 'rating' ? rating : undefined}
       aria-label="{action} {name}" aria-describedby="status-{uid}{times.length ? ` schedule-${uid}` : ''}"
@@ -219,7 +219,7 @@ let action = $derived(
     </button>
   </HabitActions>
   {#if rating}
-    <div class="col-span-full pb-3 pl-13">
+    <div class="pb-3 pl-13">
       <RatingPicker {habit} {day} onrate={rated} />
     </div>
   {/if}

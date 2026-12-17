@@ -14,7 +14,8 @@ uploaded image or the icon of one of the project's links. A GitHub link gives
 the owner's avatar.
 
 Links sit under the description, such as the repository, the website or docs.
-Add one with **+ Link**, or reuse a saved link by pasting its URL. Right-click
+Add one with **Add link** in the `⋯` menu, or the `+` after the last link.
+Pasting the URL of a saved link reuses it. Right-click
 or long-press a link to edit it, use its icon as the picture, or remove it from
 the project. A link can also be put in a project from the **Links** page,
 where each link shows its site's icon, or its first letter when the site has

@@ -179,7 +179,7 @@ let actions = $derived<RowAction[]>(
   {#if ring >= 1}<Check class="size-5" strokeWidth={3} />{:else if loggable}<Plus class="size-4" strokeWidth={2.5} />{/if}
 {/snippet}
 
-<div style:--tint={lookColor(goal)} class={cn("group/row grid grid-cols-[minmax(0,1fr)_auto] items-center rounded-lg pl-2 transition-colors duration-100 hover:bg-hover [@media(min-width:900px)_and_(pointer:fine)]:pr-3", !active && !achieved && "opacity-60")}>
+<div style:--tint={lookColor(goal)} class={cn("group/row rounded-lg pl-2 transition-colors duration-100 hover:bg-hover [@media(min-width:900px)_and_(pointer:fine)]:pr-3", !active && !achieved && "opacity-60")}>
   <RowMenu name={goal.title} subtitle="{horizonLabels[goal.horizon]} · {periodLabel(goal.horizon, goal.startOn, goal.endOn, today)}" {leading} {actions}>
     <div class="flex min-h-15 items-center gap-3">
       <button type="button" class="flex min-w-0 flex-1 items-center gap-3 self-stretch py-2 text-left" aria-describedby="meta-{uid}" onclick={() => goalUi.edit(goal)}>

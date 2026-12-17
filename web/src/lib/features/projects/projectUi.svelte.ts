@@ -1,8 +1,10 @@
 import type { Project } from "#lib/api/types.ts";
 
-/** The project being edited, or a new one. */
 class ProjectUi {
+  /** The project being edited, or a new one. */
   draft = $state<{ project?: Project } | null>(null);
+  /** The project a link is being added to. */
+  linking = $state<Project | null>(null);
 
   edit(project: Project) {
     this.draft = { project };
