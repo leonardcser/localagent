@@ -44,9 +44,13 @@ import { session } from "#lib/stores/session.svelte.ts";
 import { sessions } from "#lib/stores/sessions.svelte.ts";
 import { clock } from "#lib/stores/clock.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
+import BackButton from "#lib/features/shell/BackButton.svelte";
+import { setPageBack } from "#lib/ui/pageBack.ts";
 import Toaster from "#lib/ui/Toaster.svelte";
 
 let { children } = $props();
+
+setPageBack(BackButton);
 
 let ready = $derived(session.status === "ok");
 

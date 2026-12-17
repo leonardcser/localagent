@@ -1,5 +1,4 @@
 <script lang="ts">
-import ArrowLeft from "@lucide/svelte/icons/arrow-left";
 import CalendarPlus from "@lucide/svelte/icons/calendar-plus";
 import Cloud from "@lucide/svelte/icons/cloud";
 import Ellipsis from "@lucide/svelte/icons/ellipsis";
@@ -85,9 +84,6 @@ async function confirm() {
 {/snippet}
 
 <Page title="Calendars">
-  {#snippet leading()}
-    <a href="/settings" aria-label="Back to settings" class="-ml-2 flex size-10 items-center justify-center rounded-lg hover:bg-hover"><ArrowLeft class="size-5" /></a>
-  {/snippet}
   {#snippet actions()}
     <Menu>
       {#snippet trigger({ props })}

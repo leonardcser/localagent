@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
 import { cn } from "./cn.ts";
+import { getPageBack } from "./pageBack.ts";
 
 let {
   title,
@@ -38,7 +39,7 @@ let {
   onscroll?: (e: Event) => void;
   /** Toolbar on the right of the header. */
   actions?: Snippet;
-  /** Before the title (a back button on iPhone). */
+  /** Before the title (a project's picture). */
   leading?: Snippet;
   /** Pinned under the scroll area (a composer). */
   footer?: Snippet;
@@ -46,6 +47,7 @@ let {
   children: Snippet;
 } = $props();
 
+const Back = getPageBack();
 const widths = { column: "max-w-column", full: "" };
 </script>
 
@@ -55,6 +57,7 @@ const widths = { column: "max-w-column", full: "" };
        with the task detail header and the sidebar edge. -->
   <header class="shrink-0 border-b border-border">
     <div class="flex h-13 items-center gap-2 px-gutter touch:h-14">
+      <Back />
       {#if leading}{@render leading()}{/if}
       <div class="flex min-w-0 items-baseline gap-2">
         <h1 class="max-w-full shrink-0 truncate text-lg font-semibold">{title}</h1>

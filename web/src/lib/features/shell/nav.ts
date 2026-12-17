@@ -121,12 +121,20 @@ export const settingsItem: NavItem = {
   key: ",",
 };
 
+const moreItem: NavItem = {
+  id: "more",
+  label: "More",
+  href: "/more",
+  icon: Ellipsis,
+  key: "",
+};
+
 export const tabItems: NavItem[] = [
   todayItem,
   calendarItem,
   habitItem,
   agentItem,
-  { id: "more", label: "More", href: "/more", icon: Ellipsis, key: "" },
+  moreItem,
 ];
 
 export const allNav = [
@@ -144,4 +152,22 @@ const exact = new Set(["/", "/review"]);
 export function isActive(href: string, pathname: string): boolean {
   if (exact.has(href)) return pathname === href;
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/**
+ * The page above this one: the list a project is in, the tag a nested tag is
+ * under. Pages the tab bar has no room for sit under More, and the tabs
+ * under nothing.
+ */
+export function parentOf(
+  pathname: string,
+): { href: string; label: string } | undefined {
+  if (tabItems.some((i) => i.href === pathname)) return;
+  const up = pathname.slice(0, pathname.lastIndexOf("/"));
+  const top = !up || up === "/area" || allNav.some((i) => i.href === pathname);
+  if (top) return moreItem;
+  const label =
+    allNav.find((i) => i.href === up)?.label ??
+    decodeURIComponent(up.slice(up.lastIndexOf("/") + 1));
+  return { href: up, label };
 }

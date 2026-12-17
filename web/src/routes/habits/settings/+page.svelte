@@ -3,7 +3,6 @@ import ListSection from "#lib/ui/ListSection.svelte";
 import List from "#lib/ui/List.svelte";
 import ListRow from "#lib/ui/ListRow.svelte";
 import IconBadge from "#lib/features/icons/IconBadge.svelte";
-import ArrowLeft from "@lucide/svelte/icons/arrow-left";
 import ChevronRight from "@lucide/svelte/icons/chevron-right";
 import CirclePlay from "@lucide/svelte/icons/circle-play";
 import Plus from "@lucide/svelte/icons/plus";
@@ -119,9 +118,6 @@ onMount(() => {
 {/snippet}
 
 <Page title="Habit settings">
-  {#snippet leading()}
-    <a href="/habits" aria-label="Back to habits" class="-ml-2 flex size-10 items-center justify-center rounded-lg hover:bg-hover"><ArrowLeft class="size-5" /></a>
-  {/snippet}
   {#snippet actions()}
     <Button icon={Plus} variant="primary" aria-label="New habit" onclick={() => edit()}><span class="max-sm:hidden">New habit</span></Button>
   {/snippet}
