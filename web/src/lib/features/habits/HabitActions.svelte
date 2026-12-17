@@ -88,12 +88,7 @@ let actions = $derived<RowAction[]>(
       run: () => (amount = true),
     },
     {
-      // Skipping a planned day of a weekly goal is no miss: the week counts.
-      label: miss?.missed
-        ? "Back on for today"
-        : habit.weeklyGoal
-          ? "Skip"
-          : "Not today",
+      label: miss?.missed ? "Undo skip" : "Skip",
       icon: miss?.missed ? Undo2 : SkipForward,
       visible: !!miss && day <= clock.today,
       run: () => miss?.run(),

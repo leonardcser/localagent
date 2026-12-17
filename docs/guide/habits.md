@@ -16,8 +16,7 @@ was last done, and stays due until done.
 
 Weekly goals count distinct days from Monday to Sunday, separately from the
 daily target. Plan the days you usually do one to see it in the **Daily** list
-on those days. **Skip** a planned day without a miss, since only the week
-counts.
+on those days. Skipping a planned day is no miss, since only the week counts.
 
 The daily target starts at 80% and can be changed. Open the history calendar
 to review or correct previous days.
@@ -53,12 +52,12 @@ history and time blocks. **Undo** brings it back for a few seconds.
 
 ## Days off
 
-**Not today** lets a habit go for the day: it counts as missed but stops
-asking. **Days off** excuse days for one habit or all of them, for example a
-hackathon or a trip, with an optional note. They can be open-ended until you
-resume. Days off are excluded from scores and streaks. An interrupted week can
-still earn a win but won't break a weekly streak. A habit's history shows the
-day's calendar events for context.
+**Skip** in a habit's menu lets it go for the day: it counts as missed but
+stops asking. **Days off** excuse days for one habit or all of them, for
+example a hackathon or a trip, with an optional note. They can be open-ended
+until you resume. Days off are excluded from scores and streaks. An interrupted
+week can still earn a win but won't break a weekly streak. A habit's history
+shows the day's calendar events for context.
 
 ## Time blocks
 

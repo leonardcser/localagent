@@ -257,7 +257,7 @@ export function sameDay(a: HabitDay, b: HabitDay): boolean {
   );
 }
 
-/** The day with one time of day let go ("Not today"), or taken back. */
+/** The day with one time of day let go ("Skip"), or taken back. */
 export function letGo(entry: HabitDay, slot: number, miss: boolean) {
   const missed = miss
     ? (entry.missed ?? 0) | bit(slot)

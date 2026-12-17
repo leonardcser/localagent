@@ -137,7 +137,7 @@ function activate() {
   );
 }
 
-/** Lets this time go for the day ("Not today", a miss), or takes it back. */
+/** Lets this time go for the day ("Skip"), or takes it back. */
 function miss() {
   commit(letGo(entry, slot, !missed), missed ? "Back on" : "Skipped");
 }
@@ -174,7 +174,7 @@ let action = $derived(
         </span>
         <span id="status-{uid}" class="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-fg-muted">
           {#if next}<span class="font-medium text-(--tint)">Up next</span>{/if}
-          {#if missed}<span>{habit.weeklyGoal ? 'Skipped' : 'Not today'}</span>{/if}
+          {#if missed}<span>Skipped</span>{/if}
           {#if kind === 'times'}<span class="tabular-nums">{entry.amount}/{entry.goal} today</span>{/if}
           {#if run.count}<span class="sr-only">{run.count}-{habit.weeklyGoal ? 'week' : 'day'} streak</span>{/if}
           {#if risk && run.fragile}

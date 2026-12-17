@@ -87,7 +87,7 @@ async function remove() {
 
 <Dialog bind:open title={dayOff ? 'Edit day off' : 'Take days off'}>
   <form id={formId} class="flex flex-col gap-4" onsubmit={(e) => { e.preventDefault(); if (valid) void save(); }}>
-    <p class="text-fg-muted">Days off don't count toward your score or break a streak. To let a habit go for one day as a miss, use Not today.</p>
+    <p class="text-fg-muted">Days off don't count toward your score or break a streak. To let a habit go for one day and count it as missed, use Skip.</p>
     <Field label="For">
       <Select bind:value={who} disabled={!!dayOff}>
         <option value="">All habits</option>
