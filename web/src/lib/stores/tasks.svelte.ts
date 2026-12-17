@@ -1,3 +1,5 @@
+import Check from "@lucide/svelte/icons/check";
+import Trash from "@lucide/svelte/icons/trash-2";
 import { withoutNulls } from "#lib/api/resource.ts";
 import { reportError } from "#lib/api/client.ts";
 import {
@@ -241,9 +243,12 @@ class Tasks {
     }
     toasts.show(
       list.length === 1
-        ? `Completed "${truncate(before.find((t) => t.id === list[0])?.title ?? "")}"`
-        : `Completed ${plural(list.length, "task")}`,
+        ? (before.find((t) => t.id === list[0])?.title ?? "")
+        : plural(list.length, "task"),
       {
+        detail: "Done",
+        icon: Check,
+        color: "var(--color-accent)",
         action: {
           label: "Undo",
           run: () => this.undoComplete(list, recurring, at),
@@ -304,12 +309,13 @@ class Tasks {
     };
     this.pending.add(pending);
 
-    const title = removed.find((t) => t.id === list[0])?.title ?? "";
     toasts.show(
       list.length === 1
-        ? `Deleted "${truncate(title)}"`
-        : `Deleted ${plural(list.length, "task")}`,
+        ? (removed.find((t) => t.id === list[0])?.title ?? "")
+        : plural(list.length, "task"),
       {
+        detail: "Deleted",
+        icon: Trash,
         action: {
           label: "Undo",
           run: () => {
@@ -363,10 +369,6 @@ class Tasks {
       this.all = [...this.all, task];
     }
   }
-}
-
-function truncate(s: string, n = 32): string {
-  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 }
 
 /** A tag and the tags it is nested in, for counts that include nested tags. */

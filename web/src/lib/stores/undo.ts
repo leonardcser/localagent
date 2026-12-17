@@ -1,3 +1,4 @@
+import Trash from "@lucide/svelte/icons/trash-2";
 import { toasts } from "#lib/ui/toast.svelte.ts";
 
 const pending = new Set<() => void>();
@@ -33,6 +34,7 @@ export function undoable(
   const timer = setTimeout(run, 5000);
   pending.add(run);
   toasts.show(message, {
+    icon: Trash,
     action: {
       label: "Undo",
       run: () => {

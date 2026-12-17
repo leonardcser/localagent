@@ -101,6 +101,6 @@ async function send<T>(
 /** Shows a failed call as an error toast, with an optional retry action. */
 export function reportError(err: unknown, action: string, retry?: () => void) {
   if (err instanceof DOMException && err.name === "AbortError") return;
-  const reason = err instanceof Error ? err.message : String(err);
-  toasts.error(`${action}: ${reason}`, retry);
+  const detail = err instanceof Error ? err.message : String(err);
+  toasts.error(action, { detail, retry });
 }

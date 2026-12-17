@@ -170,7 +170,7 @@ class Images {
         continue;
       finished = true;
       if (job.status === "error")
-        toasts.error(`Image failed: ${job.error ?? "unknown error"}`);
+        toasts.error("Image failed", { detail: job.error ?? "Unknown error" });
       else if (!this.viewing)
         toasts.show(job.image_count > 1 ? "Images ready" : "Image ready", {
           action: { label: "View", run: () => void goto("/images") },

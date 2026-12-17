@@ -4,7 +4,7 @@ import Minus from "@lucide/svelte/icons/minus";
 import ShieldCheck from "@lucide/svelte/icons/shield-check";
 import ShieldX from "@lucide/svelte/icons/shield-x";
 import Clock from "@lucide/svelte/icons/clock";
-import { lookColor } from "#lib/features/icons/icons.ts";
+import { lookColor, lookIcon } from "#lib/features/icons/icons.ts";
 import HabitActions from "./HabitActions.svelte";
 import IconBadge from "#lib/features/icons/IconBadge.svelte";
 import HabitRing from "./HabitRing.svelte";
@@ -93,27 +93,26 @@ function rated(value: number) {
 
 let undo: number | undefined;
 /** Saves the day, offering Undo when the row finishes, reopens or is let go. */
-function commit(after: HabitDay, message: string) {
+function commit(after: HabitDay, change: string) {
   const { id } = habit;
   const date = day;
   const before = entry;
   if (undo) toasts.dismiss(undo);
   void habits.save(habit, date, after);
-  if (!message) return;
-  const still = clock.stillOn(date);
-  undo = toasts.show(
-    `${name}: ${message}${still ? `, counted for ${still}` : ""}`,
-    {
-      action: {
-        label: "Undo",
-        run: () => {
-          const current = habits.all.find((h) => h.id === id);
-          if (current && sameDay(progress(current, date), after))
-            void habits.save(current, date, before);
-        },
+  if (!change) return;
+  undo = toasts.show(name, {
+    detail: change,
+    icon: lookIcon(habit.icon),
+    color: lookColor(habit),
+    action: {
+      label: "Undo",
+      run: () => {
+        const current = habits.all.find((h) => h.id === id);
+        if (current && sameDay(progress(current, date), after))
+          void habits.save(current, date, before);
       },
     },
-  );
+  });
 }
 
 function activate() {
@@ -132,15 +131,15 @@ function activate() {
       ? ""
       : done
         ? habit.negative
-          ? "slip logged"
-          : "reopened"
-        : "complete",
+          ? "Slip logged"
+          : "Reopened"
+        : "Done",
   );
 }
 
 /** Lets this time go for the day ("Not today", a miss), or takes it back. */
 function miss() {
-  commit(letGo(entry, slot, !missed), missed ? "back on" : "not today");
+  commit(letGo(entry, slot, !missed), missed ? "Back on" : "Skipped");
 }
 
 let slip = $derived(slipped(habit, entry));

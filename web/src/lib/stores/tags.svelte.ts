@@ -170,7 +170,7 @@ class Tags {
     this.all = this.all.filter((t) => !gone.has(t.id));
     const restore = untag(gone);
     undoable(
-      `Deleted "${name}"`,
+      `${name} deleted`,
       async () => {
         if (!(await this.creates.ready(id))) return;
         try {

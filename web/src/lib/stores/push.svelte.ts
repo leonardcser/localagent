@@ -28,9 +28,9 @@ class Push {
   async enable() {
     if (!this.supported) return;
     if (Notification.permission === "denied") {
-      toasts.error(
-        "Notifications are blocked. Allow them in the browser or system settings.",
-      );
+      toasts.error("Notifications are blocked", {
+        detail: "Allow them in the browser or system settings.",
+      });
       return;
     }
     try {

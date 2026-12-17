@@ -1,9 +1,17 @@
+import type { IconComponent } from "./types.ts";
+
 export type ToastKind = "info" | "error";
 
 export interface Toast {
   id: number;
   kind: ToastKind;
+  /** What it is about, such as a task's title. */
   message: string;
+  /** What happened to it ("Done"), or why it failed. */
+  detail?: string;
+  icon?: IconComponent;
+  /** The icon's color. */
+  color?: string;
   action?: { label: string; run: () => void };
 }
 
@@ -23,9 +31,13 @@ class Toasts {
     return id;
   }
 
-  error(message: string, retry?: () => void) {
+  error(
+    message: string,
+    { detail, retry }: { detail?: string; retry?: () => void } = {},
+  ) {
     return this.show(message, {
       kind: "error",
+      detail,
       action: retry ? { label: "Retry", run: retry } : undefined,
     });
   }

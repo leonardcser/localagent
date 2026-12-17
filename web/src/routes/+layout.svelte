@@ -41,6 +41,7 @@ import { projectUi } from "#lib/features/projects/projectUi.svelte.ts";
 import SessionPill from "#lib/features/sessions/SessionPill.svelte";
 import { live } from "#lib/stores/live.svelte.ts";
 import { session } from "#lib/stores/session.svelte.ts";
+import { sessions } from "#lib/stores/sessions.svelte.ts";
 import { clock } from "#lib/stores/clock.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import Toaster from "#lib/ui/Toaster.svelte";
@@ -211,7 +212,8 @@ onMount(() => {
         <ProjectEditor bind:open={() => true, (v) => { if (!v) projectUi.close(); }} project={projectUi.draft.project} />
       {/key}
     {/if}
-    <Toaster class="bottom-[calc(var(--tabbar-height)+1.375rem)] md:bottom-6" />
+    <!-- Level with the add button: above the tab bar, and the session pill. -->
+    <Toaster class={["md:bottom-6", sessions.current ? "bottom-[calc(var(--tabbar-height)+var(--spacing-ctl-md)+1.875rem)]" : "bottom-[calc(var(--tabbar-height)+1.375rem)]"]} />
     {#if voice.active}<VoiceOverlay />{/if}
   {/if}
 </Tooltip.Provider>

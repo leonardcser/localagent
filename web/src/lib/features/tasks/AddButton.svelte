@@ -10,6 +10,7 @@ import { taskUi } from "./taskUi.svelte.ts";
 {#if taskUi.selected.size < 2}
 <button
   type="button"
+  data-fab
   aria-label="New task"
   class={cn(
     "fixed right-4 z-20 flex size-14 items-center justify-center rounded-full bg-accent text-accent-fg shadow-float transition-transform active:scale-95 md:hidden",

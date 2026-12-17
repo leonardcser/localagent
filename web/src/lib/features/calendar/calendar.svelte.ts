@@ -1,3 +1,4 @@
+import Trash from "@lucide/svelte/icons/trash-2";
 import { goto } from "$app/navigation";
 import type {
   Entry,
@@ -329,7 +330,9 @@ export async function removeOccurrence(
       }))
     )
       return;
-    toasts.show(`${label} deleted`, {
+    toasts.show(label, {
+      detail: "Deleted",
+      icon: Trash,
       action: {
         label: "Undo",
         run: () =>
@@ -343,7 +346,9 @@ export async function removeOccurrence(
     return;
   }
   if (!(await entries.remove(entry.id))) return;
-  toasts.show(`${label} deleted`, {
+  toasts.show(label, {
+    detail: "Deleted",
+    icon: Trash,
     action: { label: "Undo", run: () => void restore(entry) },
   });
 }

@@ -6,7 +6,6 @@ import {
   countedDay,
   DEFAULT_DAY_END,
   localDay,
-  parseDay,
   setDayEnd,
 } from "#lib/domain/dates.ts";
 
@@ -39,12 +38,6 @@ class Clock {
     if (this.date !== date) this.date = date;
     const hour = now.getHours();
     if (this.hour !== hour) this.hour = hour;
-  }
-
-  /** The weekday a late night still counts for, when `day` is that day. */
-  stillOn(day: string): string | undefined {
-    if (!this.lateNight || day !== this.today) return;
-    return parseDay(day).toLocaleDateString("en-GB", { weekday: "long" });
   }
 
   /** When `day` starts and ends, from day end to day end. */
