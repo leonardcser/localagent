@@ -63,6 +63,9 @@ async function changeDayEnd(at: string) {
 {#snippet calendarsControl()}
   <Button href="/settings/calendars">Manage</Button>
 {/snippet}
+{#snippet habitsControl()}
+  <Button href="/habits/settings">Manage</Button>
+{/snippet}
 {#snippet dayEndControl()}
   <Select aria-label="Day ends at" size="sm" class="w-32 shrink-0" bind:value={() => dayEnd, (v) => void changeDayEnd(v)}>
     {#each dayEnds as at (at)}<option value={at}>{at === "00:00" ? "Midnight" : at}</option>{/each}
@@ -81,6 +84,7 @@ async function changeDayEnd(at: string) {
       "Until then, late nights still count for the day before.",
       dayEndControl,
     )}
+    {@render row("Habits", "Daily targets, evening nudges and days off.", habitsControl)}
   </ListSection>
 
   <ListSection title="Calendar">

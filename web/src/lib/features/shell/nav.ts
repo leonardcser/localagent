@@ -154,14 +154,20 @@ export function isActive(href: string, pathname: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+/** Pages of another section that Settings links to as well. */
+const inSettings = new Set(["/habits/settings"]);
+
 /**
- * The page above this one: the list a project is in, the tag a nested tag is
+ * The page above this one: the list a project is in, the area a nested one is
  * under. Pages the tab bar has no room for sit under More, and the tabs
- * under nothing.
+ * under nothing. `from` is the page before, for those with two ways in.
  */
 export function parentOf(
   pathname: string,
+  from?: string,
 ): { href: string; label: string } | undefined {
+  if (from === settingsItem.href && inSettings.has(pathname))
+    return settingsItem;
   if (tabItems.some((i) => i.href === pathname)) return;
   const up = pathname.slice(0, pathname.lastIndexOf("/"));
   const top = !up || up === "/area" || allNav.some((i) => i.href === pathname);
