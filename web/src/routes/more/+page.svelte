@@ -1,7 +1,9 @@
 <script lang="ts">
 import ChevronRight from "@lucide/svelte/icons/chevron-right";
 import Hash from "@lucide/svelte/icons/hash";
+import { projectHref } from "#lib/domain/projects.ts";
 import { areaHref, type TagNode } from "#lib/domain/tags.ts";
+import ProjectMark from "#lib/features/projects/ProjectMark.svelte";
 import {
   libraryItems,
   planItems,
@@ -9,6 +11,7 @@ import {
   settingsItem,
   tabItems,
 } from "#lib/features/shell/nav.ts";
+import { projects } from "#lib/stores/projects.svelte.ts";
 import { tags } from "#lib/stores/tags.svelte.ts";
 import List from "#lib/ui/List.svelte";
 import ListRow from "#lib/ui/ListRow.svelte";
@@ -53,6 +56,18 @@ let areas = $derived.by(() => {
       </List>
     </ListSection>
   {/each}
+  {#if projects.active.length > 0}
+    <ListSection title="Projects">
+      <List>
+        {#each projects.active as p (p.id)}
+          <ListRow href={projectHref(p.id)} trailing={chevron}>
+            {#snippet leading()}<ProjectMark project={p} />{/snippet}
+            {p.title}
+          </ListRow>
+        {/each}
+      </List>
+    </ListSection>
+  {/if}
   {#if areas.length > 0}
     <ListSection title="Areas">
       <List>
