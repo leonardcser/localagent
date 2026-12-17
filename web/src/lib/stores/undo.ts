@@ -1,48 +1,59 @@
 import Trash from "@lucide/svelte/icons/trash-2";
 import { toasts } from "#lib/ui/toast.svelte.ts";
 
-const pending = new Set<() => void>();
+type Commit = (keepalive: boolean) => Promise<unknown>;
+
+const UNDO_MS = 5000;
+const pending = new Set<(keepalive: boolean) => void>();
 let listening = false;
 
-/** Runs every pending commit now (the page is going away). */
+/** Runs every pending commit now: the page may not come back. */
 function flush() {
-  for (const commit of [...pending]) commit();
+  for (const run of [...pending]) run(true);
+}
+
+function listen() {
+  if (listening) return;
+  listening = true;
+  addEventListener("pagehide", flush);
+  // Phones often drop a background app without a pagehide.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flush();
+  });
 }
 
 /**
  * A destructive change with an Undo toast. The caller has already applied it
  * locally; `commit` makes it permanent once the toast has had its chance,
- * `revert` restores the local state on Undo. Closing the tab commits at once.
+ * `revert` restores the local state on Undo or when the commit fails. Leaving
+ * the page commits at once, with `keepalive` so the request outlives it.
  */
 export function undoable(
   message: string,
-  commit: () => Promise<unknown>,
+  commit: Commit,
   revert: () => void,
+  detail?: string,
 ) {
-  if (!listening) {
-    addEventListener("pagehide", flush);
-    listening = true;
-  }
-  let done = false;
-  const run = () => {
-    if (done) return;
-    done = true;
+  listen();
+  /** Ends the wait; false when it is over already. */
+  const settle = () => {
     clearTimeout(timer);
-    pending.delete(run);
-    void commit().catch(revert);
+    return pending.delete(run);
   };
-  const timer = setTimeout(run, 5000);
+  const run = (keepalive: boolean) => {
+    if (!settle()) return;
+    toasts.dismiss(toast);
+    void commit(keepalive).catch(revert);
+  };
+  const timer = setTimeout(() => run(false), UNDO_MS);
   pending.add(run);
-  toasts.show(message, {
+  const toast = toasts.show(message, {
+    detail,
     icon: Trash,
     action: {
       label: "Undo",
       run: () => {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        pending.delete(run);
-        revert();
+        if (settle()) revert();
       },
     },
   });

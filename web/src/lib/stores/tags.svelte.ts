@@ -171,10 +171,10 @@ class Tags {
     const restore = untag(gone);
     undoable(
       `${name} deleted`,
-      async () => {
+      async (keepalive) => {
         if (!(await this.creates.ready(id))) return;
         try {
-          await tagApi.remove(id);
+          await tagApi.remove(id, keepalive);
         } catch (err) {
           reportError(err, "Couldn't delete the tag");
           throw err;

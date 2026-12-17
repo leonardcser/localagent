@@ -1,5 +1,4 @@
 import Check from "@lucide/svelte/icons/check";
-import Trash from "@lucide/svelte/icons/trash-2";
 import { withoutNulls } from "#lib/api/resource.ts";
 import { reportError } from "#lib/api/client.ts";
 import {
@@ -18,12 +17,11 @@ import { toasts } from "#lib/ui/toast.svelte.ts";
 import { clock } from "./clock.svelte.ts";
 import { Creates, newId } from "./creates.ts";
 import { projects } from "./projects.svelte.ts";
+import { Removals } from "./removals.svelte.ts";
 import { tags } from "./tags.svelte.ts";
 
 /** How long a completed task stays in place before it leaves the list. */
 const LINGER_MS = 1200;
-/** How long a delete can be undone before it is sent. */
-const UNDO_MS = 5000;
 
 const plural = (n: number, word: string) =>
   n === 1 ? `1 ${word}` : `${n} ${word}s`;
@@ -35,7 +33,9 @@ const plural = (n: number, word: string) =>
  * the start; changes to it wait until the server has it.
  */
 class Tasks {
-  all = $state<Task[]>([]);
+  private stored = $state<Task[]>([]);
+  private removals = new Removals();
+  all = $derived(this.stored.filter((t) => !this.removals.has(t.id)));
   loaded = $state(false);
   /** How many of a day's focus tasks win it; with fewer set, all of them. */
   focusTarget = $state(2);
@@ -45,12 +45,6 @@ class Tasks {
   private loading: Promise<void> | null = null;
   /** Tasks being created; changes to them wait (see Creates). */
   readonly creates = new Creates();
-  /** Deleted ids whose server call waits for the undo window. */
-  private hidden = new Set<string>();
-  private pending = new Set<{
-    timer: ReturnType<typeof setTimeout>;
-    send: (keepalive: boolean) => void;
-  }>();
 
   byId = $derived(new Map(this.all.map((t) => [t.id, t])));
 
@@ -102,9 +96,8 @@ class Tasks {
 
   async refresh() {
     try {
-      const { tasks: list, focusTarget } = await listTasks();
-      // Deletes waiting for their undo window stay hidden.
-      this.all = list.filter((t) => !this.hidden.has(t.id));
+      const { tasks, focusTarget } = await listTasks();
+      this.stored = tasks;
       this.focusTarget = focusTarget;
       this.loaded = true;
     } catch (err) {
@@ -114,12 +107,12 @@ class Tasks {
   }
 
   private patchLocal(ids: Set<string>, fn: (t: Task) => Task) {
-    this.all = this.all.map((t) => (ids.has(t.id) ? fn(t) : t));
+    this.stored = this.stored.map((t) => (ids.has(t.id) ? fn(t) : t));
   }
 
   private merge(updated: Task[]) {
     const map = new Map(updated.map((t) => [t.id, t]));
-    this.all = this.all.map((t) => map.get(t.id) ?? t);
+    this.stored = this.stored.map((t) => map.get(t.id) ?? t);
   }
 
   /**
@@ -145,7 +138,7 @@ class Tasks {
       createdAt: now,
       updatedAt: now,
     };
-    this.all = [...this.all, draft];
+    this.stored = [...this.stored, draft];
     void this.creates.track(id, async () => {
       const parent = patch.parentId;
       if (
@@ -153,15 +146,14 @@ class Tasks {
         !(await tags.creates.allReady(patch.tagIds ?? [])) ||
         (patch.projectId && !(await projects.creates.ready(patch.projectId)))
       ) {
-        this.drop(id);
+        this.drop([id]);
         return false;
       }
       try {
-        const created = await taskApi.create({ ...patch, id, rank });
-        if (this.byId.has(id)) this.merge([created]);
+        this.merge([await taskApi.create({ ...patch, id, rank })]);
         return true;
       } catch (err) {
-        this.drop(id);
+        this.drop([id]);
         reportError(err, "Couldn't add the task", () => this.add(patch));
         return false;
       }
@@ -169,16 +161,19 @@ class Tasks {
     return draft;
   }
 
-  /** Forgets a task that never reached the server, with its subtasks. */
-  private drop(id: string) {
-    this.all = this.all.filter((t) => t.id !== id && t.parentId !== id);
+  /** Forgets tasks that are not on the server, with their subtasks. */
+  private drop(ids: string[]) {
+    const gone = new Set(ids);
+    this.stored = this.stored.filter(
+      (t) => !gone.has(t.id) && !gone.has(t.parentId ?? ""),
+    );
   }
 
   /** Changes one or more tasks at once. */
   async update(ids: string | string[], patch: TaskPatch): Promise<void> {
     const list = typeof ids === "string" ? [ids] : ids;
     const set = new Set(list);
-    const before = this.all;
+    const before = this.stored;
     this.patchLocal(set, (t) => applyPatch(t, patch));
     if (
       !(await this.creates.allReady(list)) ||
@@ -189,7 +184,7 @@ class Tasks {
     try {
       await this.send(list, patch);
     } catch (err) {
-      this.all = before;
+      this.stored = before;
       reportError(err, "Couldn't save", () => this.update(list, patch));
     }
   }
@@ -228,7 +223,7 @@ class Tasks {
   async complete(ids: string | string[]): Promise<void> {
     const list = typeof ids === "string" ? [ids] : ids;
     const set = new Set(list);
-    const before = this.all;
+    const before = this.stored;
     const at = Date.now();
     const recurring = this.all.filter((t) => set.has(t.id) && t.rrule);
     this.patchLocal(set, (t) => applyPatch(t, { status: "done" }, at));
@@ -237,7 +232,7 @@ class Tasks {
     try {
       await this.send(list, { status: "done" });
     } catch (err) {
-      this.all = before;
+      this.stored = before;
       reportError(err, "Couldn't complete", () => this.complete(list));
       return;
     }
@@ -270,7 +265,14 @@ class Tasks {
       ),
     );
     await this.setStatus(ids, "todo");
-    if (spawned.length) await this.removeNow(spawned.map((t) => t.id));
+    if (!spawned.length) return;
+    const extra = spawned.map((t) => t.id);
+    this.drop(extra);
+    try {
+      await sendDelete(extra);
+    } catch (err) {
+      reportError(err, "Couldn't delete");
+    }
   }
 
   async setStatus(ids: string | string[], status: TaskStatus) {
@@ -287,88 +289,38 @@ class Tasks {
     }, LINGER_MS);
   }
 
-  /** Removes tasks (and their subtasks) now; the server call waits for Undo. */
+  /** Hides tasks and their subtasks at once; they are deleted unless the
+   * toast's Undo is used. */
   remove(ids: string | string[]) {
     const list = typeof ids === "string" ? [ids] : ids;
     const set = new Set(list);
-    const removed = this.all.filter(
-      (t) => set.has(t.id) || (t.parentId && set.has(t.parentId)),
-    );
-    for (const t of removed) this.hidden.add(t.id);
-    const gone = new Set(removed.map((t) => t.id));
-    this.all = this.all.filter((t) => !gone.has(t.id));
-
-    const pending = {
-      timer: setTimeout(() => send(), UNDO_MS),
-      send: (keepalive: boolean) => send(keepalive),
-    };
-    const send = (keepalive = false) => {
-      clearTimeout(pending.timer);
-      this.pending.delete(pending);
-      void this.removeNow(list, removed, keepalive);
-    };
-    this.pending.add(pending);
-
-    toasts.show(
-      list.length === 1
-        ? (removed.find((t) => t.id === list[0])?.title ?? "")
-        : plural(list.length, "task"),
-      {
-        detail: "Deleted",
-        icon: Trash,
-        action: {
-          label: "Undo",
-          run: () => {
-            clearTimeout(pending.timer);
-            this.pending.delete(pending);
-            for (const id of gone) this.hidden.delete(id);
-            this.all = [...this.all, ...removed];
-          },
-        },
-      },
-    );
-  }
-
-  /** Sends deletes still inside their undo window (the page is going away). */
-  flushDeletes() {
-    for (const p of [...this.pending]) p.send(true);
-  }
-
-  private async removeNow(
-    ids: string[],
-    restore: Task[] = [],
-    keepalive = false,
-  ) {
-    const gone = new Set(ids);
-    this.all = this.all.filter(
-      (t) => !gone.has(t.id) && !gone.has(t.parentId ?? ""),
-    );
-    try {
-      // A task whose create failed is gone already.
-      if (!(await this.creates.allReady(ids))) return;
-      if (ids.length === 1) await taskApi.remove(ids[0], keepalive);
-      else await batchDeleteTasks(ids, keepalive);
-    } catch (err) {
-      if (restore.length) this.all = [...this.all, ...restore];
-      reportError(err, "Couldn't delete");
-    } finally {
-      for (const t of restore) this.hidden.delete(t.id);
-    }
+    const gone = this.all
+      .filter((t) => set.has(t.id) || set.has(t.parentId ?? ""))
+      .map((t) => t.id);
+    this.removals.remove(gone, {
+      message:
+        list.length === 1
+          ? (this.byId.get(list[0])?.title ?? "")
+          : plural(list.length, "task"),
+      detail: "Deleted",
+      failed: "Couldn't delete",
+      ready: () => this.creates.allReady(list),
+      send: (keepalive) => sendDelete(list, keepalive),
+      drop: () => this.drop(list),
+    });
   }
 
   applyEvent(action: "created" | "updated" | "deleted", task: Task) {
-    if (action === "deleted") {
-      this.all = this.all.filter(
-        (t) => t.id !== task.id && t.parentId !== task.id,
-      );
-    } else if (this.hidden.has(task.id)) {
-      return;
-    } else if (this.byId.has(task.id)) {
-      this.merge([task]);
-    } else {
-      this.all = [...this.all, task];
-    }
+    if (action === "deleted") this.drop([task.id]);
+    else if (this.stored.some((t) => t.id === task.id)) this.merge([task]);
+    else this.stored = [...this.stored, task];
   }
+}
+
+function sendDelete(ids: string[], keepalive = false) {
+  return ids.length === 1
+    ? taskApi.remove(ids[0], keepalive)
+    : batchDeleteTasks(ids, keepalive);
 }
 
 /** A tag and the tags it is nested in, for counts that include nested tags. */

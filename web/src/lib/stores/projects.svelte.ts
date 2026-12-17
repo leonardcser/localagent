@@ -1,4 +1,4 @@
-import { ApiError, reportError } from "#lib/api/client.ts";
+import { reportError } from "#lib/api/client.ts";
 import {
   listProjects,
   type Picture,
@@ -10,20 +10,21 @@ import type { Project, ProjectPatch } from "#lib/api/types.ts";
 import { byTitle } from "#lib/domain/projects.ts";
 import { Creates, newId } from "./creates.ts";
 import { tags } from "./tags.svelte.ts";
-import { undoable } from "./undo.ts";
+import { Removals } from "./removals.svelte.ts";
 
 /** Projects, cached for the app and kept live by the shell. Changes show at
  * once and roll back if the server refuses them. */
 class Projects {
   all = $state<Project[]>([]);
   loaded = $state(false);
-  /** Deleted locally, waiting for the Undo toast to expire. */
-  private hidden = $state(new Set<string>());
+  private removals = new Removals();
   private loading: Promise<void> | null = null;
   readonly creates = new Creates();
 
   /** Visible projects by title. */
-  list = $derived(this.all.filter((p) => !this.hidden.has(p.id)).sort(byTitle));
+  list = $derived(
+    this.all.filter((p) => !this.removals.has(p.id)).sort(byTitle),
+  );
   byId = $derived(new Map(this.list.map((p) => [p.id, p])));
   active = $derived(this.list.filter((p) => p.status === "active"));
 
@@ -122,31 +123,13 @@ class Projects {
 
   /** Hides the project at once; it is deleted unless the toast's Undo is used. */
   remove(id: string) {
-    this.setHidden(id, true);
-    undoable(
-      "Project deleted",
-      async () => {
-        if (!(await this.creates.ready(id))) return;
-        try {
-          await projectApi.remove(id);
-        } catch (err) {
-          if (!(err instanceof ApiError && err.status === 404)) {
-            reportError(err, "Couldn't delete the project");
-            throw err;
-          }
-        }
-        this.drop(id);
-        this.setHidden(id, false);
-      },
-      () => this.setHidden(id, false),
-    );
-  }
-
-  private setHidden(id: string, on: boolean) {
-    const next = new Set(this.hidden);
-    if (on) next.add(id);
-    else next.delete(id);
-    this.hidden = next;
+    this.removals.remove([id], {
+      message: "Project deleted",
+      failed: "Couldn't delete the project",
+      ready: () => this.creates.ready(id),
+      send: (keepalive) => projectApi.remove(id, keepalive),
+      drop: () => this.drop(id),
+    });
   }
 
   applyEvent(action: "created" | "updated" | "deleted", project: Project) {

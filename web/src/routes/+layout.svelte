@@ -142,13 +142,6 @@ onMount(() => {
   const tick = () => clock.tick();
   const timer = setInterval(tick, 60_000);
   document.addEventListener("visibilitychange", tick);
-  // Deletes wait for their Undo; send them before the page goes away.
-  const flush = (e: Event) => {
-    if (e.type === "pagehide" || document.visibilityState === "hidden")
-      tasks.flushDeletes();
-  };
-  document.addEventListener("visibilitychange", flush);
-  window.addEventListener("pagehide", flush);
   return () => {
     stopSession();
     stopShortcuts();
@@ -156,8 +149,6 @@ onMount(() => {
     stopUpdates();
     clearInterval(timer);
     document.removeEventListener("visibilitychange", tick);
-    document.removeEventListener("visibilitychange", flush);
-    window.removeEventListener("pagehide", flush);
   };
 });
 </script>

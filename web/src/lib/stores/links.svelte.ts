@@ -1,11 +1,11 @@
 import { withoutNulls } from "#lib/api/resource.ts";
-import { ApiError, reportError } from "#lib/api/client.ts";
+import { reportError } from "#lib/api/client.ts";
 import { linkApi, listLinks } from "#lib/api/links.ts";
 import type { Link, LinkPatch } from "#lib/api/types.ts";
 import { Creates, newId } from "./creates.ts";
 import { projects } from "./projects.svelte.ts";
 import { tags } from "./tags.svelte.ts";
-import { undoable } from "./undo.ts";
+import { Removals } from "./removals.svelte.ts";
 
 const newestFirst = (a: Link, b: Link) => b.createdAt - a.createdAt;
 
@@ -13,14 +13,13 @@ const newestFirst = (a: Link, b: Link) => b.createdAt - a.createdAt;
 class Links {
   all = $state<Link[]>([]);
   loaded = $state(false);
-  /** Deleted locally, waiting for the Undo toast to expire. */
-  private hidden = $state(new Set<string>());
+  private removals = new Removals();
   private loading: Promise<void> | null = null;
   private creates = new Creates();
 
   /** Visible links, newest first. */
   list = $derived(
-    this.all.filter((l) => !this.hidden.has(l.id)).sort(newestFirst),
+    this.all.filter((l) => !this.removals.has(l.id)).sort(newestFirst),
   );
 
   /** Tags in use on visible links. */
@@ -107,31 +106,15 @@ class Links {
 
   /** Hides the link at once; it is deleted unless the toast's Undo is used. */
   remove(id: string) {
-    this.setHidden(id, true);
-    undoable(
-      "Link deleted",
-      async () => {
-        if (!(await this.creates.ready(id))) return;
-        try {
-          await linkApi.remove(id);
-        } catch (err) {
-          if (!(err instanceof ApiError && err.status === 404)) {
-            reportError(err, "Couldn't delete the link");
-            throw err;
-          }
-        }
+    this.removals.remove([id], {
+      message: "Link deleted",
+      failed: "Couldn't delete the link",
+      ready: () => this.creates.ready(id),
+      send: (keepalive) => linkApi.remove(id, keepalive),
+      drop: () => {
         this.all = this.all.filter((l) => l.id !== id);
-        this.setHidden(id, false);
       },
-      () => this.setHidden(id, false),
-    );
-  }
-
-  private setHidden(id: string, on: boolean) {
-    const next = new Set(this.hidden);
-    if (on) next.add(id);
-    else next.delete(id);
-    this.hidden = next;
+    });
   }
 
   applyEvent(action: "created" | "updated" | "deleted", link: Link) {

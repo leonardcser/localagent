@@ -1,24 +1,23 @@
-import { ApiError, reportError } from "#lib/api/client.ts";
+import { reportError } from "#lib/api/client.ts";
 import { goalApi, listGoals, logGoal, nextPeriod } from "#lib/api/goals.ts";
 import { withoutNulls } from "#lib/api/resource.ts";
 import type { Goal, GoalPatch } from "#lib/api/types.ts";
 import { lastRank } from "#lib/domain/ordering.ts";
 import { Creates, newId } from "./creates.ts";
 import { tags } from "./tags.svelte.ts";
-import { undoable } from "./undo.ts";
+import { Removals } from "./removals.svelte.ts";
 
 /** Goals, cached for the app and kept live by the shell. Changes show at
  * once and roll back if the server refuses them. */
 class Goals {
   all = $state<Goal[]>([]);
   loaded = $state(false);
-  /** Deleted locally, waiting for the Undo toast to expire. */
-  private hidden = $state(new Set<string>());
+  private removals = new Removals();
   private loading: Promise<void> | null = null;
   readonly creates = new Creates();
 
   /** Visible goals in order. */
-  list = $derived(this.all.filter((g) => !this.hidden.has(g.id)));
+  list = $derived(this.all.filter((g) => !this.removals.has(g.id)));
   byId = $derived(new Map(this.list.map((g) => [g.id, g])));
   active = $derived(this.list.filter((g) => g.status === "active"));
 
@@ -134,31 +133,13 @@ class Goals {
 
   /** Hides the goal at once; it is deleted unless the toast's Undo is used. */
   remove(id: string) {
-    this.setHidden(id, true);
-    undoable(
-      "Goal deleted",
-      async () => {
-        if (!(await this.creates.ready(id))) return;
-        try {
-          await goalApi.remove(id);
-        } catch (err) {
-          if (!(err instanceof ApiError && err.status === 404)) {
-            reportError(err, "Couldn't delete the goal");
-            throw err;
-          }
-        }
-        this.drop(id);
-        this.setHidden(id, false);
-      },
-      () => this.setHidden(id, false),
-    );
-  }
-
-  private setHidden(id: string, on: boolean) {
-    const next = new Set(this.hidden);
-    if (on) next.add(id);
-    else next.delete(id);
-    this.hidden = next;
+    this.removals.remove([id], {
+      message: "Goal deleted",
+      failed: "Couldn't delete the goal",
+      ready: () => this.creates.ready(id),
+      send: (keepalive) => goalApi.remove(id, keepalive),
+      drop: () => this.drop(id),
+    });
   }
 
   applyEvent(action: "created" | "updated" | "deleted", goal: Goal) {

@@ -1,11 +1,11 @@
-import { ApiError, reportError } from "#lib/api/client.ts";
+import { reportError } from "#lib/api/client.ts";
 import { listNotes, noteApi, noteToTask } from "#lib/api/notes.ts";
 import { withoutNulls } from "#lib/api/resource.ts";
 import type { Note, NotePatch, Task } from "#lib/api/types.ts";
 import { Creates, newId } from "./creates.ts";
 import { projects } from "./projects.svelte.ts";
 import { tasks } from "./tasks.svelte.ts";
-import { undoable } from "./undo.ts";
+import { Removals } from "./removals.svelte.ts";
 
 const newestFirst = (a: Note, b: Note) => b.createdAt - a.createdAt;
 
@@ -14,14 +14,13 @@ const newestFirst = (a: Note, b: Note) => b.createdAt - a.createdAt;
 class Notes {
   all = $state<Note[]>([]);
   loaded = $state(false);
-  /** Deleted or turned into a task locally, waiting for the server. */
-  private hidden = $state(new Set<string>());
+  private removals = new Removals();
   private loading: Promise<void> | null = null;
   private creates = new Creates();
 
   /** Visible notes, newest first. */
   list = $derived(
-    this.all.filter((n) => !this.hidden.has(n.id)).sort(newestFirst),
+    this.all.filter((n) => !this.removals.has(n.id)).sort(newestFirst),
   );
 
   /** Notes per project id; "" holds those without a project. */
@@ -106,29 +105,18 @@ class Notes {
 
   /** Hides the note at once; it is deleted unless the toast's Undo is used. */
   remove(id: string) {
-    this.setHidden(id, true);
-    undoable(
-      "Note deleted",
-      async () => {
-        if (!(await this.creates.ready(id))) return;
-        try {
-          await noteApi.remove(id);
-        } catch (err) {
-          if (!(err instanceof ApiError && err.status === 404)) {
-            reportError(err, "Couldn't delete the note");
-            throw err;
-          }
-        }
-        this.drop(id);
-        this.setHidden(id, false);
-      },
-      () => this.setHidden(id, false),
-    );
+    this.removals.remove([id], {
+      message: "Note deleted",
+      failed: "Couldn't delete the note",
+      ready: () => this.creates.ready(id),
+      send: (keepalive) => noteApi.remove(id, keepalive),
+      drop: () => this.drop(id),
+    });
   }
 
   /** Turns a note into a task in its project; the note leaves at once. */
   async toTask(id: string): Promise<Task | null> {
-    this.setHidden(id, true);
+    this.removals.hide([id]);
     if (!(await this.creates.ready(id))) return null;
     try {
       const task = await noteToTask(id);
@@ -139,15 +127,8 @@ class Notes {
       reportError(err, "Couldn't make a task of the note");
       return null;
     } finally {
-      this.setHidden(id, false);
+      this.removals.show([id]);
     }
-  }
-
-  private setHidden(id: string, on: boolean) {
-    const next = new Set(this.hidden);
-    if (on) next.add(id);
-    else next.delete(id);
-    this.hidden = next;
   }
 
   applyEvent(action: "created" | "updated" | "deleted", note: Note) {

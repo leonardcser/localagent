@@ -23,7 +23,7 @@ import { clock } from "./clock.svelte.ts";
 import { habits } from "./habits.svelte.ts";
 import { tasks } from "./tasks.svelte.ts";
 import { Creates, newId } from "./creates.ts";
-import { undoable } from "./undo.ts";
+import { Removals } from "./removals.svelte.ts";
 
 /** Sessions stopped sooner than this are dropped, with an Undo. */
 const SHORTEST = 60_000;
@@ -56,12 +56,12 @@ class Sessions {
   private fetching: Promise<void> | null = null;
   private stale = false;
   private timer: ReturnType<typeof setInterval> | undefined;
-  private hidden = $state(new Set<string>());
+  private removals = new Removals();
   readonly creates = new Creates();
   /** What was paused today, to resume; remembered on this device. */
   paused = $state<SessionOwner | null>(loadPaused());
 
-  list = $derived(this.all.filter((s) => !this.hidden.has(s.id)));
+  list = $derived(this.all.filter((s) => !this.removals.has(s.id)));
   /** The time: to the second while a session runs, else to the minute. */
   get time(): number {
     return this.running ? this.now : clock.now;
@@ -327,29 +327,15 @@ class Sessions {
 
   /** Hides the session at once; it is deleted unless Undo is used. */
   remove(id: string, message = "Session deleted") {
-    this.setHidden(id, true);
-    undoable(
+    this.removals.remove([id], {
       message,
-      async () => {
-        if (!(await this.creates.ready(id))) return;
-        try {
-          await sessionApi.remove(id);
-        } catch (err) {
-          reportError(err, "Couldn't delete the session");
-          throw err;
-        }
+      failed: "Couldn't delete the session",
+      ready: () => this.creates.ready(id),
+      send: (keepalive) => sessionApi.remove(id, keepalive),
+      drop: () => {
         this.all = this.all.filter((s) => s.id !== id);
-        this.setHidden(id, false);
       },
-      () => this.setHidden(id, false),
-    );
-  }
-
-  private setHidden(id: string, on: boolean) {
-    const next = new Set(this.hidden);
-    if (on) next.add(id);
-    else next.delete(id);
-    this.hidden = next;
+    });
   }
 
   applyEvent(action: "created" | "updated" | "deleted", session: Session) {
