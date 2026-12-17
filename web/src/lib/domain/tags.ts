@@ -11,6 +11,11 @@ export function tagPath(path: string): string[] {
   return path.split(SEPARATOR).map((s) => s.trim());
 }
 
+/** A path to show: "Work / Design". */
+export function displayPath(path: string): string {
+  return tagPath(path).join(" / ");
+}
+
 /** What views need to know about tags; the tags store provides it. */
 export interface TagLookup {
   /** The area (top-level tag) of a tag. */

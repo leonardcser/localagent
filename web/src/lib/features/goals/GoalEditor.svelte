@@ -16,10 +16,10 @@ import {
   shiftPeriod,
   smart,
 } from "#lib/domain/goals.ts";
+import AreaSelect from "#lib/features/areas/AreaSelect.svelte";
 import { clock } from "#lib/stores/clock.svelte.ts";
 import { goals } from "#lib/stores/goals.svelte.ts";
 import { habits } from "#lib/stores/habits.svelte.ts";
-import { tags } from "#lib/stores/tags.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import Button from "#lib/ui/Button.svelte";
 import Dialog from "#lib/ui/Dialog.svelte";
@@ -27,7 +27,6 @@ import Field from "#lib/ui/Field.svelte";
 import IconButton from "#lib/ui/IconButton.svelte";
 import Input from "#lib/ui/Input.svelte";
 import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
-import Select from "#lib/ui/Select.svelte";
 import Textarea from "#lib/ui/Textarea.svelte";
 import LookPicker from "#lib/features/icons/LookPicker.svelte";
 import { sharpen } from "./agent.ts";
@@ -149,11 +148,6 @@ let parents = $derived(
         horizons.indexOf(g.horizon) < horizons.indexOf(horizon)),
   ),
 );
-let areas = $derived(
-  tags.all
-    .map((t) => ({ id: t.id, path: tags.path(t.id) }))
-    .sort((a, b) => a.path.localeCompare(b.path)),
-);
 
 function save(e?: Event) {
   e?.preventDefault();
@@ -234,14 +228,7 @@ function onkeydown(e: KeyboardEvent) {
           <GoalPicker bind:value={parentId} goals={parents} none="No bigger goal" />
         </Field>
       {/if}
-      {#if areas.length}
-        <Field label="Area">
-          <Select bind:value={tagId}>
-            <option value="">No area</option>
-            {#each areas as a (a.id)}<option value={a.id}>{a.path}</option>{/each}
-          </Select>
-        </Field>
-      {/if}
+      <AreaSelect bind:value={tagId} />
     </div>
 
     <div class="flex flex-col gap-3 rounded-lg bg-fill/60 p-3">

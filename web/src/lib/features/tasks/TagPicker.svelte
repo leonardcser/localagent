@@ -1,7 +1,7 @@
 <script lang="ts">
 import Plus from "@lucide/svelte/icons/plus";
 import Search from "@lucide/svelte/icons/search";
-import { SEPARATOR } from "#lib/domain/tags.ts";
+import { displayPath, SEPARATOR } from "#lib/domain/tags.ts";
 import { tags } from "#lib/stores/tags.svelte.ts";
 import Input from "#lib/ui/Input.svelte";
 import OptionItem from "#lib/ui/OptionItem.svelte";
@@ -75,7 +75,7 @@ function onkeydown(e: KeyboardEvent) {
   <div class="flex max-h-64 flex-col overflow-y-auto overscroll-contain pt-1" role="menu">
     {#each options as tag, i (tag.id)}
       <OptionItem
-        label={tag.path.replaceAll(SEPARATOR, " / ")}
+        label={displayPath(tag.path)}
         checked={selected.includes(tag.id)}
         class={i === active ? "bg-selected" : ""}
         onclick={() => choose(i)}
@@ -84,7 +84,7 @@ function onkeydown(e: KeyboardEvent) {
     {#if canCreate}
       <OptionItem
         icon={Plus}
-        label={`Create "${typed.replaceAll(SEPARATOR, " / ")}"`}
+        label={`Create "${displayPath(typed)}"`}
         class={active === options.length ? "bg-selected" : ""}
         onclick={() => choose(options.length)}
       />

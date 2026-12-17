@@ -7,7 +7,7 @@ import Trash from "@lucide/svelte/icons/trash-2";
 import { DropdownMenu } from "bits-ui";
 import type { Snippet } from "svelte";
 import type { Tag } from "#lib/api/types.ts";
-import { SEPARATOR } from "#lib/domain/tags.ts";
+import { displayPath } from "#lib/domain/tags.ts";
 import { tags } from "#lib/stores/tags.svelte.ts";
 import { cn } from "#lib/ui/cn.ts";
 import ContextMenu from "#lib/ui/ContextMenu.svelte";
@@ -84,7 +84,7 @@ function pick(hue: number) {
         {#if parents.length}<MenuSeparator />{/if}
       {/if}
       {#each parents as parent (parent.id)}
-        <MenuItem label={tags.path(parent.id).replaceAll(SEPARATOR, " / ")} onSelect={() => nest(tag, parent.id)} />
+        <MenuItem label={displayPath(tags.path(parent.id))} onSelect={() => nest(tag, parent.id)} />
       {/each}
     </MenuSub>
   {/if}

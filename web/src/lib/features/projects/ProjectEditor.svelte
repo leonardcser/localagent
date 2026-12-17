@@ -9,15 +9,14 @@ import {
   statusLabels,
 } from "#lib/domain/projects.ts";
 import LookPicker from "#lib/features/icons/LookPicker.svelte";
+import AreaSelect from "#lib/features/areas/AreaSelect.svelte";
 import { links } from "#lib/stores/links.svelte.ts";
 import { projects } from "#lib/stores/projects.svelte.ts";
-import { tags } from "#lib/stores/tags.svelte.ts";
 import Button from "#lib/ui/Button.svelte";
 import Dialog from "#lib/ui/Dialog.svelte";
 import Field from "#lib/ui/Field.svelte";
 import Input from "#lib/ui/Input.svelte";
 import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
-import Select from "#lib/ui/Select.svelte";
 import AboutField from "./AboutField.svelte";
 import PicturePicker from "./PicturePicker.svelte";
 
@@ -37,12 +36,6 @@ let picture = $state<Picture>();
 onMount(() => void links.load());
 let projectLinks = $derived(
   initial ? links.list.filter((l) => l.projectId === initial.id) : [],
-);
-
-let areas = $derived(
-  tags.all
-    .map((t) => ({ id: t.id, path: tags.path(t.id) }))
-    .sort((a, b) => a.path.localeCompare(b.path)),
 );
 
 let patch = $derived<ProjectPatch & { title: string }>({
@@ -86,14 +79,7 @@ function onkeydown(e: KeyboardEvent) {
       <LookPicker bind:icon bind:hue />
     </div>
     <AboutField bind:value={description} />
-    {#if areas.length}
-      <Field label="Area">
-        <Select bind:value={tagId}>
-          <option value="">No area</option>
-          {#each areas as a (a.id)}<option value={a.id}>{a.path}</option>{/each}
-        </Select>
-      </Field>
-    {/if}
+    <AreaSelect bind:value={tagId} />
     {#if initial}
       <Field label="Status" hint={status === "paused" ? "On hold: it leaves the sidebar until you resume it." : undefined}>
         <SegmentedControl label="Status" bind:value={status} options={projectStatuses.map((s) => ({ value: s, label: statusLabels[s] }))} />

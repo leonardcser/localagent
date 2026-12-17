@@ -25,7 +25,7 @@ import FolderKanban from "@lucide/svelte/icons/folder-kanban";
 import type { Task, TaskStatus } from "#lib/api/types.ts";
 import { dateShortcuts, dueDay, dueLabel } from "#lib/domain/dates.ts";
 import { deadlineOf, dueOf } from "#lib/domain/taskDates.ts";
-import { SEPARATOR } from "#lib/domain/tags.ts";
+import { displayPath } from "#lib/domain/tags.ts";
 import { isOpen, searchTasks } from "#lib/domain/taskQuery.ts";
 import { sessionUi } from "#lib/features/sessions/sessionUi.svelte.ts";
 import { clock } from "#lib/stores/clock.svelte.ts";
@@ -216,7 +216,7 @@ let tagCount = (id: string) => list.filter((t) => t.tagIds.includes(id)).length;
   {#each tagOptions as tag (tag.id)}
     {@const n = tagCount(tag.id)}
     <MenuCheckItem
-      label={tag.path.replaceAll(SEPARATOR, " / ")}
+      label={displayPath(tag.path)}
       checked={n === list.length}
       indeterminate={n > 0 && n < list.length}
       closeOnSelect={false}

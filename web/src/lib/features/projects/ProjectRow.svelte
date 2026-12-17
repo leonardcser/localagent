@@ -2,6 +2,7 @@
 import type { Project } from "#lib/api/types.ts";
 import { roughDuration } from "#lib/domain/dates.ts";
 import { projectHref } from "#lib/domain/projects.ts";
+import { displayPath } from "#lib/domain/tags.ts";
 import { notes } from "#lib/stores/notes.svelte.ts";
 import { sessions } from "#lib/stores/sessions.svelte.ts";
 import { tags } from "#lib/stores/tags.svelte.ts";
@@ -34,7 +35,7 @@ let meta = $derived(
       text: noted === 1 ? "1 note" : `${noted} notes`,
       tone: "",
     },
-    project.tagId && { text: tags.path(project.tagId), tone: "" },
+    project.tagId && { text: displayPath(tags.path(project.tagId)), tone: "" },
     spent >= 60_000 && { text: `${roughDuration(spent)} spent`, tone: "" },
   ].filter((part) => !!part),
 );

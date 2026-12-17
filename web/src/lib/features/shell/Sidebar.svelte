@@ -127,7 +127,7 @@ function rename(node: TagNode, name: string) {
           <Hash class="size-icon shrink-0" style="color: {color}" strokeWidth={1.75} />
           <input
             {@attach focusSelect}
-            aria-label="Tag name"
+            aria-label="Area name"
             value={node.tag.name}
             class="min-w-0 flex-1 bg-transparent text-base text-fg outline-none"
             onkeydown={(e) => {

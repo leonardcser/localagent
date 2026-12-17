@@ -2,7 +2,7 @@
 import Hash from "@lucide/svelte/icons/hash";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
-import { areaHref, SEPARATOR } from "#lib/domain/tags.ts";
+import { areaHref, displayPath, SEPARATOR } from "#lib/domain/tags.ts";
 import TaskList from "#lib/features/tasks/TaskList.svelte";
 import { tags } from "#lib/stores/tags.svelte.ts";
 import EmptyState from "#lib/ui/EmptyState.svelte";
@@ -25,9 +25,9 @@ $effect(() => {
 
 <svelte:head><title>{tag?.name ?? path} · localagent</title></svelte:head>
 {#if tag}
-  <TaskList title={tags.path(tag.id).split(SEPARATOR).join(" / ")} scope={{ area: tag.id, within }} />
+  <TaskList title={displayPath(tags.path(tag.id))} scope={{ area: tag.id, within }} />
 {:else if tags.loaded}
-  <Page title={path.split(SEPARATOR).join(" / ")} empty>
-    <EmptyState icon={Hash} title="No such tag" description="It may have been renamed or deleted." />
+  <Page title={displayPath(path)} empty>
+    <EmptyState icon={Hash} title="No such area" description="It may have been renamed or deleted." />
   </Page>
 {/if}

@@ -16,7 +16,7 @@ import { mode, setMode } from "mode-watcher";
 import { goto } from "$app/navigation";
 import { hostname, linkTitle, searchLinks } from "#lib/domain/links.ts";
 import { projectHref } from "#lib/domain/projects.ts";
-import { areaHref, SEPARATOR } from "#lib/domain/tags.ts";
+import { areaHref, displayPath } from "#lib/domain/tags.ts";
 import { searchTasks } from "#lib/domain/taskQuery.ts";
 import { taskUi } from "#lib/features/tasks/taskUi.svelte.ts";
 import { voice } from "#lib/features/voice/voice.svelte.ts";
@@ -139,7 +139,7 @@ let places = $derived<Entry[]>([
     return {
       id: `area-${tag.id}`,
       icon: Hash,
-      label: path.replaceAll(SEPARATOR, " / "),
+      label: displayPath(path),
       run: () => goto(areaHref(path)),
       keywords: [path],
     };
