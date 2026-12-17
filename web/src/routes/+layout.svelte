@@ -174,7 +174,8 @@ onMount(() => {
         </main>
         {#if !focusMode.on && keyboard.visible === null}
           <div class="md:hidden">
-            <SessionPill class="mx-3 mb-2 shadow-float" />
+            <!-- Today shows the session on its own card. -->
+            {#if page.url.pathname !== "/"}<SessionPill class="mx-3 mb-2 shadow-float" />{/if}
             <TabBar />
           </div>
         {/if}

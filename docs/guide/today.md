@@ -37,8 +37,8 @@ sidebar.
 
 A session records time spent on a task, habit or goal, or on anything with a
 title. Start one from Today, a task, a habit's menu or a goal card. Only one
-runs at a time. It shows at the top of the sidebar (above the tab bar on
-mobile) with a stop button. Completing a task stops its session.
+runs at a time. It shows at the top of the sidebar with a stop button. On
+mobile it shows above the tab bar, except on Today, which has the **Now** card. Completing a task stops its session.
 
 **Pause** ends the session but keeps it ready to **Resume**, on this device,
 for the rest of the day. The timer counts the day's time on the same task,

@@ -46,6 +46,9 @@ let running = $derived(sessions.running);
 let working = $derived(sessions.current);
 let title = $state("");
 
+const round = "rounded-full [&_svg]:fill-current";
+const filled = "bg-focus text-bg hover:bg-focus/90 hover:text-bg";
+
 function startFree(e: Event) {
   e.preventDefault();
   void sessions.start({ title: title.trim() || undefined });
@@ -56,29 +59,28 @@ function startFree(e: Event) {
 <!-- What runs or is paused, else the block on now, else a way to start when
      nothing is next. The timer counts the day's time on it, across pauses. -->
 {#if working || block || idle}
-<section aria-label="Now" class={cn("rounded-xl py-4 pr-4 pl-5", working ? "bg-focus/14" : "bg-fill/60")}>
+<section aria-label={working ? (running ? "Working on" : "Paused") : "Now"} class={cn("rounded-xl py-4 pr-4 pl-5", working ? "bg-focus/14" : "bg-fill/60")}>
   {#if working}
-    <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <div class="min-w-0 basis-full sm:flex-1 sm:basis-0">
-        <p class="text-sm font-medium {running ? 'text-focus' : 'text-fg-muted'}">{running ? "Working on" : "Paused"}</p>
+    <div class="flex items-center gap-2">
+      <div class="min-w-0 flex-1">
         {#if running}
-          <button type="button" class="block max-w-full truncate text-left text-lg font-semibold hover:underline" onclick={() => sessionUi.edit(running)}>
+          <button type="button" class="line-clamp-2 max-w-full text-left font-medium [overflow-wrap:anywhere] hover:underline" onclick={() => sessionUi.edit(running)}>
             {sessionLabel(running)}
           </button>
         {:else}
-          <p class="truncate text-lg font-semibold">{sessionLabel(working)}</p>
+          <p class="line-clamp-2 font-medium [overflow-wrap:anywhere]">{sessionLabel(working)}</p>
         {/if}
+        <p class="flex items-baseline gap-2 {running ? 'text-focus' : 'text-fg-muted'}">
+          <span class="text-2xl font-semibold tabular-nums" role="timer">{timer(sessions.today(working))}</span>
+          {#if !running}<span class="text-sm">Paused</span>{/if}
+        </p>
       </div>
-      <span class="flex items-baseline gap-1.5 max-sm:mr-auto {running ? 'text-focus' : 'text-fg-muted'}">
-        <span class="text-2xl font-semibold tabular-nums" role="timer">{timer(sessions.today(working))}</span>
-        <span class="text-sm">today</span>
-      </span>
       {#if running}
-        <IconButton icon={Pause} label="Pause" class="rounded-full text-focus hover:bg-focus/14 [&_svg]:fill-current" onclick={() => sessions.pause()} />
-        <Button variant="focus" icon={Square} class="rounded-full font-semibold [&_svg]:fill-current" onclick={() => sessions.stop()}>Stop</Button>
+        <IconButton icon={Pause} label="Pause" size="lg" class="{round} text-focus hover:bg-focus/14 hover:text-focus" onclick={() => sessions.pause()} />
+        <IconButton icon={Square} label="Stop" size="lg" class="{round} {filled}" onclick={() => sessions.stop()} />
       {:else}
-        <IconButton icon={Square} label="Stop" class="rounded-full text-fg-muted [&_svg]:fill-current" onclick={() => sessions.stop()} />
-        <Button variant="focus" icon={Play} class="rounded-full font-semibold [&_svg]:fill-current" onclick={() => sessions.resume()}>Resume</Button>
+        <IconButton icon={Square} label="Stop" size="lg" class={round} onclick={() => sessions.stop()} />
+        <IconButton icon={Play} label="Resume" size="lg" class="{round} {filled}" onclick={() => sessions.resume()} />
       {/if}
     </div>
   {:else if block && owner}
