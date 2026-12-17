@@ -39,6 +39,7 @@ import IconButton from "#lib/ui/IconButton.svelte";
 import Page from "#lib/ui/Page.svelte";
 import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
 import Toolbar from "#lib/ui/Toolbar.svelte";
+import CalendarContextMenu from "./CalendarContextMenu.svelte";
 import CalendarFilter from "./CalendarFilter.svelte";
 import {
   calendar,
@@ -406,6 +407,7 @@ showPageDetail(() =>
     {/if}
   {/snippet}
 
+  <CalendarContextMenu {items}>
   {#if view === "month"}
     <MonthGrid
       {weeks}
@@ -446,6 +448,7 @@ showPageDetail(() =>
       />
     </div>
   {/if}
+  </CalendarContextMenu>
 </Page>
 
 {#snippet inspector()}

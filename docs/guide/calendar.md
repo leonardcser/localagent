@@ -21,6 +21,13 @@ Events can repeat (RFC 5545 rules), and have a location, reminders and a
 status. They can also show as free time. Changing an occurrence of a repeating
 event asks whether to change only that one or the whole series.
 
+## Right-click menu
+
+Right-click an item in any view for its actions. Tasks get the same menu as in
+task lists. Events and blocks can be opened, duplicated or deleted, and a block
+also leads to its task, habit or project. A duplicate takes the same time and
+doesn't repeat. On touch screens, tap the item to open it instead.
+
 ## Filters
 
 The filter button chooses what the calendar draws: events, tasks and their

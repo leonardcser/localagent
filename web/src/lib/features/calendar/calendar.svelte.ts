@@ -283,6 +283,28 @@ export function moveOccurrence(item: EntryItem, to: Span) {
   return changeOccurrence(item, "Move", spanChange(to), series);
 }
 
+/** Copies an occurrence to the same time, on its own, and opens the copy. */
+export function duplicateOccurrence({
+  entry,
+  occurrence: o,
+}: Pick<EntryItem, "entry" | "occurrence">) {
+  const copy = entries.add({
+    ...spanOf(o),
+    calendarId: entry.calendarId,
+    taskId: entry.taskId,
+    habitId: entry.habitId,
+    projectId: entry.projectId,
+    title: entry.title && o.title,
+    notes: o.notes,
+    location: o.location,
+    status: entry.status,
+    busy: entry.busy,
+    reminders: entry.reminders,
+    tagIds: entry.tagIds,
+  });
+  calendar.selectEntry({ entryId: copy.id });
+}
+
 /** Deletes an entry or one occurrence of a series, with Undo in the toast. */
 export async function removeOccurrence(
   item: Pick<EntryItem, "entry" | "occurrence">,

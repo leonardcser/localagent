@@ -10,7 +10,7 @@ import { cn } from "#lib/ui/cn.ts";
 import { calendar } from "./calendar.svelte.ts";
 import { itemHue } from "./calendarColor.ts";
 import { itemLook, type Surface } from "./itemLook.ts";
-import type { CalendarItem, Segment } from "./items.ts";
+import { type CalendarItem, key, type Segment } from "./items.ts";
 
 /** The more fixed an item is, the more solid it looks. `--muted` is its time. */
 const surfaces: Record<Surface, string> = {
@@ -84,7 +84,7 @@ function onkeydown(e: KeyboardEvent) {
   tabindex="0"
   aria-label={label}
   aria-pressed={selected}
-  data-item
+  data-item={key(item)}
   class={cn(
     "@container group flex min-w-0 cursor-default [--muted:var(--color-fg-muted)] overflow-hidden rounded-sm px-1.5 text-sm outline-offset-1 [-webkit-touch-callout:none]",
     segment ? "absolute z-[1] touch-manipulation" : "h-5.5 shrink-0 touch:h-6",
