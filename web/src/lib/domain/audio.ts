@@ -7,8 +7,6 @@ interface PlayerOptions {
   output?: AudioNode;
   /** Seconds to wait before playing after a gap, to ride out network jitter. */
   lead?: number;
-  /** Seconds of audio to hold at most; a longer queue is dropped to catch up. */
-  backlog?: number;
   onIdle?: () => void;
 }
 
@@ -16,7 +14,6 @@ export class PcmPlayer {
   private output: AudioNode | null;
   private sampleRate: number;
   private lead: number;
-  private backlog: number;
   private onIdle?: () => void;
   private sources = new Set<AudioBufferSourceNode>();
   private scheduledEnd = 0;
@@ -27,13 +24,11 @@ export class PcmPlayer {
     sampleRate = 24000,
     output,
     lead = 0,
-    backlog = Number.POSITIVE_INFINITY,
     onIdle,
   }: PlayerOptions = {}) {
     this.sampleRate = sampleRate;
     this.output = output ?? null;
     this.lead = lead;
-    this.backlog = backlog;
     this.onIdle = onIdle;
   }
 
@@ -80,7 +75,7 @@ export class PcmPlayer {
     source.buffer = buffer;
     source.connect(output);
     const now = ctx.currentTime;
-    if (this.scheduledEnd - now > this.backlog) this.stop();
+    // A burst may contain whole words. Only an explicit interruption cuts playback.
     const start = this.scheduledEnd > now ? this.scheduledEnd : now + this.lead;
     source.start(start);
     this.scheduledEnd = start + buffer.duration;
@@ -106,6 +101,8 @@ export class PcmPlayer {
     }
     this.sources.clear();
     this.scheduledEnd = 0;
+    this.carry = null;
+    this.fresh = true;
   }
 }
 

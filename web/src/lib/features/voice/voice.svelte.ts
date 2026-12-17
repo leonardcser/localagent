@@ -40,9 +40,6 @@ interface ServerEvent {
 
 const MAX_CAPTIONS = 8;
 
-/** The Talker's speech; it can arrive a second ahead of real time. */
-const SPEECH = { sampleRate: 48000, lead: 0.1, backlog: 2 };
-
 // Safari's Audio Session API: "play-and-record" keeps output on the
 // loudspeaker while the microphone is open.
 type AudioSessionNavigator = Navigator & { audioSession?: { type: string } };
@@ -170,7 +167,7 @@ class Voice {
     audio.autoplay = true;
     audio.srcObject = out.stream;
     audio.play().catch(() => {});
-    this.player = new PcmPlayer({ output, ...SPEECH });
+    this.player = new PcmPlayer({ output, sampleRate: 48000, lead: 0.1 });
     this.output = output;
     this.audio = audio;
 
