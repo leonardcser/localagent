@@ -1,9 +1,7 @@
 <script lang="ts">
 import type { Snippet } from "svelte";
 import type { Task, TaskPatch } from "#lib/api/types.ts";
-import { withDay } from "#lib/domain/dates.ts";
 import { byRules, clampSlot, type RuleCompare } from "#lib/domain/ordering.ts";
-import { dueFields, dueOf } from "#lib/domain/taskDates.ts";
 import { flatten, type TaskGroup } from "#lib/domain/taskQuery.ts";
 import { cn } from "#lib/ui/cn.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
@@ -12,7 +10,7 @@ import List from "#lib/ui/List.svelte";
 import ListSection from "#lib/ui/ListSection.svelte";
 import { sortable } from "#lib/ui/sortable.ts";
 import BatchBar from "./BatchBar.svelte";
-import { moveTo, patched, setDue } from "./actions.ts";
+import { moveTo, patched } from "./actions.ts";
 import { listKeys } from "./keys.ts";
 import TaskContextMenu from "./TaskContextMenu.svelte";
 import TaskRow from "./TaskRow.svelte";
@@ -74,16 +72,14 @@ let windowed = $derived.by(() => {
 
 /**
  * The change a row takes when it moves to `group`: none within its own group,
- * the group's day for a day group (keeping a time of day), null when the
- * group does not take it.
+ * null when the group does not take it.
  */
 function change(task: Task, group: TaskGroup): TaskPatch | null {
   if (group.tasks.some((t) => t.id === task.id)) return {};
-  if (!group.dropDay) return null;
-  return dueFields(withDay(dueOf(task), group.dropDay));
+  return group.drop?.(task) ?? null;
 }
 
-/** Where a dragged row may go: among its equals, in its group or a day's. */
+/** Where a dragged row may go: among its equals, in its group or one that takes it. */
 function place(id: string, key: string, index: number): number | null {
   const group = windowed.find((g) => g.key === key);
   const task = tasks.byId.get(id);
@@ -94,7 +90,7 @@ function place(id: string, key: string, index: number): number | null {
   return clampSlot(others, patched(task, patch), index, rules);
 }
 
-/** A row dropped on another day takes the selection along. */
+/** A row dropped on another group takes the selection along. */
 function drop(id: string, key: string, index: number) {
   const group = windowed.find((g) => g.key === key);
   const task = tasks.byId.get(id);
@@ -103,9 +99,12 @@ function drop(id: string, key: string, index: number) {
   if (!patch) return;
   const others = group.tasks.filter((t) => t.id !== id);
   moveTo(others, id, index, rules, patch);
-  const moved = Object.keys(patch).length > 0;
-  const rest = moved ? taskUi.targets(id).filter((t) => t !== id) : [];
-  if (rest.length && group.dropDay) void setDue(rest, group.dropDay);
+  if (!Object.keys(patch).length) return;
+  for (const other of taskUi.targets(id)) {
+    const t = other === id ? undefined : tasks.byId.get(other);
+    const rest = t && change(t, group);
+    if (rest && Object.keys(rest).length) void tasks.update(other, rest);
+  }
 }
 
 /** Keyboard reorder: one step up or down among the row's equals. */
@@ -127,17 +126,17 @@ function onmenu(task: Task) {
 <svelte:window onkeydown={(e) => listKeys(e, rows, reorderable ? nudge : undefined)} />
 
 {#snippet groupRows(group: TaskGroup)}
-  <!-- Empty day groups keep a slim list, so a row can be dropped on the day. -->
+  <!-- Empty groups that take rows keep a slim list to drop them on. -->
   <List
     label={group.title || label}
     data-sort-list={reorderable ? group.key : undefined}
     class={cn(
       "relative isolate before:absolute before:inset-y-0 before:inset-x-[calc(var(--spacing-gutter)-0.5rem)] before:-z-1 before:rounded-md before:bg-selected before:opacity-0 before:transition-opacity data-sort-over:before:opacity-100",
-      reorderable && group.dropDay && group.tasks.length === 0 && "min-h-2 data-sort-over:min-h-row",
+      reorderable && group.drop && group.tasks.length === 0 && "min-h-2 data-sort-over:min-h-row",
     )}
   >
     {#each group.tasks as task (task.id)}
-      <TaskRow {task} {rows} showDate={group.showDate ?? showDate} hideTag={group.area ?? hideTag} {hideProject} triage={group.triage} />
+      <TaskRow {task} {rows} showDate={group.showDate ?? showDate} hideTag={group.area ?? hideTag} hideProject={group.project ?? hideProject} triage={group.triage} />
     {/each}
   </List>
 {/snippet}
@@ -152,7 +151,7 @@ function onmenu(task: Task) {
           count={group.tasks.length || undefined}
           tone={group.tasks.length ? group.tone : "muted"}
         >
-          {#if group.tasks.length || (reorderable && group.dropDay)}
+          {#if group.tasks.length || (reorderable && group.drop)}
             {@render groupRows(group)}
           {/if}
           {#if !group.tasks.length && empty}

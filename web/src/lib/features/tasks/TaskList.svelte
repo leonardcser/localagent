@@ -12,17 +12,21 @@ import {
   flatten,
   scopeGroups,
   searchScore,
+  type TaskGrouping,
   type TaskScope,
 } from "#lib/domain/taskQuery.ts";
 import {
   areasOf,
   defaultView,
-  isDefaultView,
+  isFiltered,
   matchesFilter,
   sortRules,
+  type ViewOptions,
 } from "#lib/domain/taskView.ts";
 import { dueFields } from "#lib/domain/taskDates.ts";
+import { projectOf } from "#lib/domain/projects.ts";
 import { clock } from "#lib/stores/clock.svelte.ts";
+import { projects } from "#lib/stores/projects.svelte.ts";
 import { tags } from "#lib/stores/tags.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
 import EmptyState from "#lib/ui/EmptyState.svelte";
@@ -82,12 +86,23 @@ $effect(() => {
   localStorage.setItem(`tasks-view:${key}`, view);
 });
 
+/** Anytime holds every open task, so it starts out grouped. */
+let defaultOptions = $derived<ViewOptions>(
+  key === "anytime" ? { ...defaultView, group: "area" } : defaultView,
+);
 let options = $state({ ...defaultView });
 $effect.pre(() => {
-  options = loadView(key);
+  options = loadView(key, defaultOptions);
 });
 $effect(() => {
-  saveView(key, options);
+  saveView(key, options, defaultOptions);
+});
+/** A page of one area or project does not group by it; boards have columns. */
+let groupings = $derived.by((): TaskGrouping[] => {
+  if (logbook || view === "board") return [];
+  if ("area" in scope) return ["none", "priority", "project"];
+  if ("project" in scope) return ["none", "priority", "area"];
+  return ["none", "priority", "area", "project"];
 });
 let rules = $derived(sortRules[options.sort]);
 let filtered = $derived(
@@ -113,7 +128,9 @@ let groups = $derived.by(() => {
   const all = scopeGroups(filtered, scope, clock.today, {
     keep: tasks.lingering,
     rules,
+    group: options.group,
     tags,
+    projectOf: (t) => projects.byId.get(projectOf(t, tasks.byId) ?? ""),
   });
   const q = search.trim();
   if (!q) return all;
@@ -179,7 +196,7 @@ const empties = {
   },
 };
 let empty = $derived(
-  search || !isDefaultView(options)
+  search || isFiltered(options)
     ? {
         icon: Search,
         title: "No matching tasks",
@@ -222,7 +239,7 @@ let empty = $derived(
       {:else}
         <IconButton icon={Search} label="Search" shortcut="/" onclick={() => { searching = true; queueMicrotask(() => searchEl?.focus()); }} />
       {/if}
-      <ViewMenu bind:value={options} {areas} sorts={!logbook} />
+      <ViewMenu bind:value={options} defaults={defaultOptions} {areas} {groupings} sorts={!logbook} />
       {#if !logbook}
         <SegmentedControl
           label="View"
@@ -247,7 +264,7 @@ let empty = $derived(
   {:else if view === "board"}
     <TaskBoard {columns} {rules} />
   {:else if !visible.length}
-    {#if !children || search || !isDefaultView(options)}
+    {#if !children || search || isFiltered(options)}
       <EmptyState icon={empty.icon} title={empty.title} description={empty.description} fill={!children} />
     {/if}
   {:else}

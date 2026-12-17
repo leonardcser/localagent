@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Tag, Task } from "#lib/api/types.ts";
+import type { Project, Tag, Task } from "#lib/api/types.ts";
 import {
   agenda,
   boardColumns,
@@ -107,9 +107,58 @@ describe("scopeGroups", () => {
     ]);
   });
 
-  test("anytime groups by area, untagged first", () => {
-    const groups = scopeGroups(all, { list: "anytime" }, today, { tags });
+  test("groups by area, untagged first", () => {
+    const groups = scopeGroups(all, { list: "anytime" }, today, {
+      group: "area",
+      tags,
+    });
     expect(groups.map((g) => g.title)).toEqual(["", "heig"]);
+  });
+
+  test("groups by priority, highest first, each sorted by the view", () => {
+    const low = task({ title: "Low", priority: "low" });
+    const groups = scopeGroups(
+      [parent, due, low, urgent],
+      { list: "anytime" },
+      today,
+      { group: "priority" },
+    );
+    expect(groups.map((g) => [g.title, g.tasks.map((t) => t.title)])).toEqual([
+      ["High priority", ["Urgent"]],
+      ["Low priority", ["Low"]],
+      ["No priority", ["Now", "Parent"]],
+    ]);
+    expect(groups[0].drop?.(low)).toEqual({ priority: "high" });
+  });
+
+  test("groups by project title, tasks without one first", () => {
+    const project = (id: string, title: string): Project => ({
+      id,
+      title,
+      icon: "work",
+      status: "active",
+      createdAt: 0,
+      updatedAt: 0,
+    });
+    const byId = new Map(
+      [project("p1", "Website"), project("p2", "garden")].map((p) => [p.id, p]),
+    );
+    const groups = scopeGroups(
+      [
+        task({ title: "Deploy", projectId: "p1" }),
+        task({ title: "Plant", projectId: "p2" }),
+        task({ title: "Loose" }),
+      ],
+      { list: "anytime" },
+      today,
+      { group: "project", projectOf: (t) => byId.get(t.projectId ?? "") },
+    );
+    expect(groups.map((g) => [g.title, g.tasks.map((t) => t.title)])).toEqual([
+      ["", ["Loose"]],
+      ["garden", ["Plant"]],
+      ["Website", ["Deploy"]],
+    ]);
+    expect(groups[0].drop?.(groups[1].tasks[0])).toEqual({ projectId: null });
   });
 
   test("areas include nested tags", () => {

@@ -5,11 +5,13 @@ import { DropdownMenu } from "bits-ui";
 import type { Tag } from "#lib/api/types.ts";
 import {
   defaultView,
+  groupingLabels,
   isDefaultView,
   sortLabels,
   type TaskSort,
   type ViewOptions,
 } from "#lib/domain/taskView.ts";
+import type { TaskGrouping } from "#lib/domain/taskQuery.ts";
 import { areaHue, markColor } from "#lib/features/areas/areaColor.ts";
 import IconButton from "#lib/ui/IconButton.svelte";
 import Menu from "#lib/ui/Menu.svelte";
@@ -19,12 +21,18 @@ import MenuSub from "#lib/ui/MenuSub.svelte";
 
 let {
   value = $bindable(),
+  defaults = defaultView,
   areas = [],
+  groupings = [],
   sorts = true,
 }: {
   value: ViewOptions;
+  /** What the page shows before any choice, and after Reset. */
+  defaults?: ViewOptions;
   /** Areas to filter by; none hides the area filter (an area page). */
   areas?: Tag[];
+  /** Groupings to choose from; none where the groups are fixed (days). */
+  groupings?: TaskGrouping[];
   /** Offers the sort (not where the order is fixed, such as the Logbook). */
   sorts?: boolean;
 } = $props();
@@ -50,6 +58,15 @@ function set(patch: Partial<ViewOptions>) {
   <Check class={["size-icon shrink-0 text-accent", !checked && "invisible"]} strokeWidth={2} />
 {/snippet}
 
+{#snippet choice(value: string, label: string)}
+  <DropdownMenu.RadioItem {value} class={item}>
+    {#snippet children({ checked })}
+      {@render mark(checked)}
+      <span class="flex-1">{label}</span>
+    {/snippet}
+  </DropdownMenu.RadioItem>
+{/snippet}
+
 {#snippet areaItem(area: Tag | string | null, label: string)}
   <DropdownMenu.RadioItem value={area === null ? "*" : typeof area === "string" ? area : area.id} class={item}>
     {#snippet children({ checked })}
@@ -62,20 +79,21 @@ function set(patch: Partial<ViewOptions>) {
 
 <Menu>
   {#snippet trigger({ props })}
-    <IconButton {...props} icon={ListFilter} label="Sort and filter" pressed={!isDefaultView(value)} />
+    <IconButton {...props} icon={ListFilter} label="Group, sort and filter" pressed={!isDefaultView(value, defaults)} />
   {/snippet}
+  {#if groupings.length}
+    <MenuSub label="Group by" hint={groupingLabels[value.group]}>
+      <DropdownMenu.RadioGroup value={value.group} onValueChange={(v) => set({ group: v as TaskGrouping })}>
+        {#each groupings as group (group)}{@render choice(group, groupingLabels[group])}{/each}
+      </DropdownMenu.RadioGroup>
+    </MenuSub>
+  {/if}
   {#if sorts}
-    <DropdownMenu.RadioGroup value={value.sort} onValueChange={(v) => set({ sort: v as TaskSort })}>
-      <DropdownMenu.GroupHeading class={heading}>Sort by</DropdownMenu.GroupHeading>
-      {#each Object.entries(sortLabels) as [sort, label] (sort)}
-        <DropdownMenu.RadioItem value={sort} class={item}>
-          {#snippet children({ checked })}
-            {@render mark(checked)}
-            <span class="flex-1">{label}</span>
-          {/snippet}
-        </DropdownMenu.RadioItem>
-      {/each}
-    </DropdownMenu.RadioGroup>
+    <MenuSub label="Sort by" hint={sortLabels[value.sort]}>
+      <DropdownMenu.RadioGroup value={value.sort} onValueChange={(v) => set({ sort: v as TaskSort })}>
+        {#each Object.entries(sortLabels) as [sort, label] (sort)}{@render choice(sort, label)}{/each}
+      </DropdownMenu.RadioGroup>
+    </MenuSub>
     <MenuSeparator />
   {/if}
   <DropdownMenu.Group>
@@ -87,8 +105,8 @@ function set(patch: Partial<ViewOptions>) {
       class={item}
     >
       {#snippet children({ checked })}
-        {@render mark(checked)}
         <span class="flex-1">High priority only</span>
+        {@render mark(checked)}
       {/snippet}
     </DropdownMenu.CheckboxItem>
     {#if areas.length}
@@ -106,8 +124,8 @@ function set(patch: Partial<ViewOptions>) {
       </MenuSub>
     {/if}
   </DropdownMenu.Group>
-  {#if !isDefaultView(value)}
+  {#if !isDefaultView(value, defaults)}
     <MenuSeparator />
-    <MenuItem label="Reset" onSelect={() => (value = { ...defaultView })} />
+    <MenuItem label="Reset" onSelect={() => (value = { ...defaults })} />
   {/if}
 </Menu>

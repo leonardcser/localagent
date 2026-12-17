@@ -9,7 +9,12 @@ import {
   type TaskGroup,
 } from "#lib/domain/taskQuery.ts";
 import { dueFields, dueOf } from "#lib/domain/taskDates.ts";
-import { areasOf, matchesFilter, sortRules } from "#lib/domain/taskView.ts";
+import {
+  areasOf,
+  defaultView,
+  matchesFilter,
+  sortRules,
+} from "#lib/domain/taskView.ts";
 import { clock } from "#lib/stores/clock.svelte.ts";
 import { tags } from "#lib/stores/tags.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
@@ -25,9 +30,9 @@ import TaskGroups from "./TaskGroups.svelte";
 import ViewMenu from "./ViewMenu.svelte";
 import { loadView, saveView } from "./viewStore.ts";
 
-let options = $state(loadView("upcoming"));
+let options = $state(loadView("upcoming", defaultView));
 $effect(() => {
-  saveView("upcoming", options);
+  saveView("upcoming", options, defaultView);
 });
 let rules = $derived(sortRules[options.sort]);
 let planned = $derived(tasks.all.filter((t) => isOpen(t) && dueOf(t)));

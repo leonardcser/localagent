@@ -1,7 +1,7 @@
 // Pure queries over the task list: which tasks a view shows, in which order
 // and in which groups. Views render these; nothing here touches the network.
 
-import type { Task, TaskStatus } from "#lib/api/types.ts";
+import type { Project, Task, TaskPatch, TaskStatus } from "#lib/api/types.ts";
 import {
   addDays,
   dayHeading,
@@ -9,9 +9,12 @@ import {
   daysBetween,
   dueDay,
   parseDay,
+  withDay,
 } from "./dates.ts";
 import { byRank, byRules, type RuleCompare } from "./ordering.ts";
-import { deadlineOf, dueOf } from "./taskDates.ts";
+import { priorityLabels, priorityRank } from "./priority.ts";
+import { byTitle } from "./projects.ts";
+import { deadlineOf, dueFields, dueOf } from "./taskDates.ts";
 import type { TagLookup } from "./tags.ts";
 
 /**
@@ -30,19 +33,28 @@ export interface TaskGroup {
   tone?: "default" | "danger" | "accent";
   /** First day of the group (agenda days and months), for jumping. */
   day?: string;
-  /** The area (tag id) of an Anytime group; its rows do not repeat this tag. */
+  /** The area (tag id) of an area group; its rows do not repeat this tag. */
   area?: string;
+  /** The project of a project group; its rows do not repeat it. */
+  project?: string;
   /**
    * Whether rows show their date chip, over the view's default: month groups
    * need it (the heading is not a day), triage rows do without.
    */
   showDate?: boolean;
-  /** A day group: a task dropped here gets this due day. */
-  dropDay?: string;
+  /** What a task dropped here changes to; without it, the group takes none. */
+  drop?: (t: Task) => TaskPatch;
   /** Tasks whose day passed: each needs a decision, not a silent rollover. */
   triage?: boolean;
   tasks: Task[];
 }
+
+/** What a list's rows are grouped by. */
+export type TaskGrouping = "none" | "priority" | "area" | "project";
+
+/** A task dropped on a day moves there, keeping its time of day. */
+const dropOnDay = (day: string) => (t: Task) =>
+  dueFields(withDay(dueOf(t), day));
 
 export const isOpen = (t: Task) =>
   t.status !== "done" && t.status !== "cancelled";
@@ -118,8 +130,12 @@ export interface GroupOptions {
   keep?: ReadonlySet<string>;
   /** The view's sort; ties keep the user's order. */
   rules?: RuleCompare;
-  /** Areas of tags, for grouping Anytime by area. */
+  /** Not for Today and the Logbook, which have their own groups. */
+  group?: TaskGrouping;
+  /** Areas of tags, for grouping by area. */
   tags?: TagLookup;
+  /** The project of a task, for grouping by project. */
+  projectOf?: (t: Task) => Project | undefined;
 }
 
 /** Grouped rows of a list page, each group sorted by the view's rules. */
@@ -127,7 +143,13 @@ export function scopeGroups(
   all: Task[],
   scope: TaskScope,
   today: string,
-  { keep = new Set(), rules = byRules, tags }: GroupOptions = {},
+  {
+    keep = new Set(),
+    rules = byRules,
+    group = "none",
+    tags,
+    projectOf,
+  }: GroupOptions = {},
 ): TaskGroup[] {
   const matches = all.filter(
     (t) =>
@@ -165,7 +187,7 @@ export function scopeGroups(
     groups.push({
       key: "today",
       title: "Today",
-      dropDay: today,
+      drop: dropOnDay(today),
       tasks: list.filter((t) => planned(t) === today),
     });
     const deadlines = list
@@ -176,30 +198,59 @@ export function scopeGroups(
     return groups;
   }
 
-  if ("list" in scope && scope.list === "anytime") {
-    // Grouped by area (of the first tag) in the user's order, untagged first.
-    const rank = new Map<string, string>();
-    const groups = groupBy(list, (t) => {
-      const area = t.tagIds[0] ? tags?.area(t.tagIds[0]) : undefined;
-      if (!area) return { key: "-", title: "" };
-      rank.set(area.id, area.rank);
-      return { key: area.id, title: area.name, area: area.id };
-    });
-    const rankOf = (g: TaskGroup) => rank.get(g.key) ?? "";
-    return groups.sort((a, b) =>
-      a.key === "-"
-        ? -1
-        : b.key === "-"
-          ? 1
-          : rankOf(a) < rankOf(b)
-            ? -1
-            : rankOf(a) > rankOf(b)
-              ? 1
-              : 0,
-    );
+  switch (group) {
+    case "none":
+      return [{ key: "all", title: "", tasks: list }];
+    case "priority":
+      return groupBy(
+        list.sort(
+          (a, b) => priorityRank[b.priority] - priorityRank[a.priority],
+        ),
+        ({ priority }) => ({
+          key: priority,
+          title:
+            priority === "none"
+              ? priorityLabels.none
+              : `${priorityLabels[priority]} priority`,
+          drop: () => ({ priority }),
+        }),
+      );
+    case "area": {
+      const areaOf = (t: Task) =>
+        t.tagIds[0] ? tags?.area(t.tagIds[0]) : undefined;
+      return groupBy(list.sort(withoutFirst(areaOf, byRank)), (t) => {
+        const area = areaOf(t);
+        return {
+          key: area?.id ?? "-",
+          title: area?.name ?? "",
+          area: area?.id,
+        };
+      });
+    }
+    case "project": {
+      const of = (t: Task) => projectOf?.(t);
+      return groupBy(list.sort(withoutFirst(of, byTitle)), (t) => {
+        const project = of(t);
+        return {
+          key: project?.id ?? "-",
+          title: project?.title ?? "",
+          project: project?.id,
+          drop: () => ({ projectId: project?.id ?? null }),
+        };
+      });
+    }
   }
+}
 
-  return [{ key: "all", title: "", tasks: list }];
+/** Orders tasks by what they belong to, those without one first. */
+function withoutFirst<T>(
+  of: (t: Task) => T | undefined,
+  compare: (a: T, b: T) => number,
+) {
+  return (a: Task, b: Task) => {
+    const [x, y] = [of(a), of(b)];
+    return x && y ? compare(x, y) : Number(!!x) - Number(!!y);
+  };
 }
 
 /** Rows in display order, for keyboard navigation and range selection. */
@@ -207,6 +258,7 @@ export function flatten(groups: TaskGroup[]): Task[] {
   return groups.flatMap((g) => g.tasks);
 }
 
+/** Groups in the order their first task comes. */
 function groupBy(
   tasks: Task[],
   keyOf: (t: Task) => Omit<TaskGroup, "tasks">,
@@ -267,7 +319,7 @@ export function agenda(
       key: day,
       title: dayHeading(day, today),
       day,
-      dropDay: day,
+      drop: dropOnDay(day),
       tasks: byDay.get(day) ?? [],
     });
   }

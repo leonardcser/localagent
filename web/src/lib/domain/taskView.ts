@@ -1,9 +1,11 @@
-// How the user narrows and orders a page: a sort and a filter, kept per page.
+// How the user narrows and orders a page: a grouping, a sort and a filter, kept
+// per page.
 
 import type { Tag, Task } from "#lib/api/types.ts";
-import { byRank, byRules, type RuleCompare } from "./ordering.ts";
+import { byRank, byRules, noRules, type RuleCompare } from "./ordering.ts";
 import { deadlineOf, dueOf } from "./taskDates.ts";
 import type { TagLookup } from "./tags.ts";
+import type { TaskGrouping } from "./taskQuery.ts";
 
 /** Dated first, by date; undated tasks tie. */
 const byDate =
@@ -14,10 +16,24 @@ const byDate =
     return x && y ? x.localeCompare(y) : 0;
   };
 
-export type TaskSort = "default" | "due" | "deadline" | "added" | "title";
+export const groupingLabels: Record<TaskGrouping, string> = {
+  none: "None",
+  priority: "Priority",
+  area: "Area",
+  project: "Project",
+};
+
+export type TaskSort =
+  | "priority"
+  | "manual"
+  | "due"
+  | "deadline"
+  | "added"
+  | "title";
 
 export const sortLabels: Record<TaskSort, string> = {
-  default: "Default",
+  priority: "Priority",
+  manual: "Manual",
   due: "Planned date",
   deadline: "Deadline",
   added: "Newest",
@@ -29,7 +45,8 @@ export const sortLabels: Record<TaskSort, string> = {
  * so dragging works in every sort among its ties.
  */
 export const sortRules: Record<TaskSort, RuleCompare> = {
-  default: byRules,
+  priority: byRules,
+  manual: noRules,
   due: byDate(dueOf),
   deadline: byDate(deadlineOf),
   added: (a, b) => b.createdAt - a.createdAt,
@@ -48,18 +65,26 @@ export interface TaskFilter {
 }
 
 export interface ViewOptions extends TaskFilter {
+  group: TaskGrouping;
   sort: TaskSort;
 }
 
 export const defaultView: ViewOptions = {
-  sort: "default",
+  group: "none",
+  sort: "priority",
   area: null,
   high: false,
 };
 
-export function isDefaultView(v: ViewOptions): boolean {
-  return v.sort === "default" && v.area === null && !v.high;
+/** Whether a page shows what it does by default. */
+export function isDefaultView(v: ViewOptions, defaults: ViewOptions): boolean {
+  return (
+    v.group === defaults.group && v.sort === defaults.sort && !isFiltered(v)
+  );
 }
+
+/** Whether a filter may hide tasks. */
+export const isFiltered = (f: TaskFilter) => f.area !== null || f.high;
 
 export function matchesFilter(
   t: Task,
@@ -83,16 +108,20 @@ export function areasOf(tasks: Task[], tags: TagLookup): Tag[] {
   return [...areas.values()].sort(byRank);
 }
 
-/** Reads stored options, falling back to the defaults for anything unknown. */
-export function parseView(raw: string | null): ViewOptions {
+/** Reads stored options, falling back to the page's defaults for anything unknown. */
+export function parseView(
+  raw: string | null,
+  defaults: ViewOptions,
+): ViewOptions {
   try {
     const v = JSON.parse(raw ?? "{}") as Partial<ViewOptions>;
     return {
-      sort: v.sort && v.sort in sortRules ? v.sort : "default",
+      group: v.group && v.group in groupingLabels ? v.group : defaults.group,
+      sort: v.sort && v.sort in sortRules ? v.sort : defaults.sort,
       area: typeof v.area === "string" ? v.area : null,
       high: v.high === true,
     };
   } catch {
-    return { ...defaultView };
+    return { ...defaults };
   }
 }

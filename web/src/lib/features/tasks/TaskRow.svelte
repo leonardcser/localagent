@@ -50,7 +50,7 @@ let {
   showDate?: boolean;
   /** A tag id the context already says (the area of the page or group). */
   hideTag?: string;
-  /** A project id the context already says (the project page). */
+  /** A project id the context already says (the project of the page or group). */
   hideProject?: string;
   /** Board card: meta under the title, raised background. */
   card?: boolean;

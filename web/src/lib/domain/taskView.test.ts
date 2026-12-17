@@ -87,12 +87,12 @@ test("sorts keep the user's order among ties", () => {
   ]);
 });
 
-test("stored options fall back to defaults", () => {
-  expect(parseView(null)).toEqual(defaultView);
-  expect(parseView("not json")).toEqual(defaultView);
-  expect(parseView('{"sort":"bogus","area":"heig","high":true}')).toEqual({
-    sort: "default",
-    area: "heig",
-    high: true,
-  });
+test("stored options fall back to the page's defaults", () => {
+  const defaults = { ...defaultView, group: "area" as const };
+  expect(parseView(null, defaults)).toEqual(defaults);
+  expect(parseView("not json", defaults)).toEqual(defaults);
+  expect(
+    parseView('{"sort":"bogus","area":"heig","high":true}', defaults),
+  ).toEqual({ group: "area", sort: "priority", area: "heig", high: true });
+  expect(parseView('{"group":"none"}', defaults).group).toBe("none");
 });

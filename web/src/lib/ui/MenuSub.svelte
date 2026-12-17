@@ -34,7 +34,8 @@ let {
     <ChevronRight class="size-3.5 text-fg-subtle" strokeWidth={2} />
   </DropdownMenu.SubTrigger>
   <DropdownMenu.Portal>
-    <DropdownMenu.SubContent sideOffset={6} collisionPadding={8} class={cn(menuContent, className)}>
+    <!-- Narrower than its menu, so both fit side by side on a phone. -->
+    <DropdownMenu.SubContent sideOffset={6} collisionPadding={8} class={cn(menuContent, "min-w-36", className)}>
       {@render children()}
     </DropdownMenu.SubContent>
   </DropdownMenu.Portal>
