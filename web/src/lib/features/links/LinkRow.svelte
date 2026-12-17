@@ -1,6 +1,5 @@
 <script lang="ts">
 import Copy from "@lucide/svelte/icons/copy";
-import Ellipsis from "@lucide/svelte/icons/ellipsis";
 import ExternalLink from "@lucide/svelte/icons/external-link";
 import Pencil from "@lucide/svelte/icons/pencil";
 import Trash from "@lucide/svelte/icons/trash-2";
@@ -8,12 +7,12 @@ import type { Link } from "#lib/api/types.ts";
 import { cn } from "#lib/ui/cn.ts";
 import { dueLabel, localDay } from "#lib/domain/dates.ts";
 import { hostname, linkTitle } from "#lib/domain/links.ts";
+import ActionItems from "#lib/ui/ActionItems.svelte";
+import ActionsButton from "#lib/ui/ActionsButton.svelte";
 import ContextMenu from "#lib/ui/ContextMenu.svelte";
-import IconButton from "#lib/ui/IconButton.svelte";
 import ListRow from "#lib/ui/ListRow.svelte";
-import Menu from "#lib/ui/Menu.svelte";
-import MenuItem from "#lib/ui/MenuItem.svelte";
-import MenuSeparator from "#lib/ui/MenuSeparator.svelte";
+import { mouse } from "#lib/ui/mouse.ts";
+import type { RowAction } from "#lib/ui/types.ts";
 import { projectHref } from "#lib/domain/projects.ts";
 import ProjectMark from "#lib/features/projects/ProjectMark.svelte";
 import { projects } from "#lib/stores/projects.svelte.ts";
@@ -57,24 +56,32 @@ async function copy() {
     toasts.error("Couldn't copy the link");
   }
 }
+
+let actions = $derived<RowAction[]>([
+  { label: "Open", icon: ExternalLink, shortcut: "enter", run: onopen },
+  { label: "Copy link", icon: Copy, run: copy },
+  { label: "Edit", icon: Pencil, shortcut: "e", run: onedit },
+  {
+    label: "Delete",
+    icon: Trash,
+    shortcut: "backspace",
+    danger: true,
+    run: ondelete,
+  },
+]);
 </script>
 
-{#snippet items()}
-  <MenuItem icon={ExternalLink} label="Open" shortcut="enter" onSelect={onopen} />
-  <MenuItem icon={Copy} label="Copy link" onSelect={copy} />
-  <MenuItem icon={Pencil} label="Edit" shortcut="e" onSelect={onedit} />
-  <MenuSeparator />
-  <MenuItem icon={Trash} label="Delete" shortcut="backspace" danger onSelect={ondelete} />
-{/snippet}
+{#snippet menu()}<ActionItems {actions} />{/snippet}
+{#snippet badge()}<SiteIcon url={link.url} />{/snippet}
 
-<ContextMenu menu={items}>
+<ContextMenu {menu} disabled={!mouse.current}>
   <ListRow href={link.url} external {selected} onclick={onselect}>
     {#snippet leading()}<SiteIcon url={link.url} />{/snippet}
     {linkTitle(link)}
     {#snippet meta()}
       <span class="shrink-0">{host}</span>
       {#if project}
-        <a href={projectHref(project.id)} class="inline-flex min-w-0 shrink-0 items-center gap-1 hover:text-fg">
+        <a href={projectHref(project.id)} class="inline-flex min-w-0 items-center gap-1 hover:text-fg">
           <ProjectMark {project} class="size-3.5" /><span class="truncate">{project.title}</span>
         </a>
       {/if}
@@ -85,22 +92,18 @@ async function copy() {
       <!-- With a mouse, the actions button takes the date's place on hover,
            so the date stays flush with the column edge and nothing shifts. -->
       <span class="relative flex items-center gap-2">
-        <span class={cn("tabular-nums", menuOpen ? "invisible" : "group-hover:invisible group-focus-within:invisible", "touch:visible")}>{saved}</span>
-        <Menu bind:open={menuOpen}>
-          {#snippet trigger({ props })}
-            <IconButton
-              {...props}
-              icon={Ellipsis}
-              label="Link actions"
-              size="sm"
-              class={cn(
-                "absolute top-1/2 right-0 -translate-y-1/2 touch:static touch:translate-y-0",
-                !menuOpen && "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 touch:opacity-100",
-              )}
-            />
-          {/snippet}
-          {@render items()}
-        </Menu>
+        <span class={cn("tabular-nums", mouse.current && (menuOpen ? "invisible" : "group-hover:invisible group-focus-within:invisible"))}>{saved}</span>
+        <ActionsButton
+          name={linkTitle(link)}
+          subtitle={host}
+          leading={badge}
+          {actions}
+          bind:open={menuOpen}
+          size="sm"
+          class={mouse.current
+            ? cn("absolute top-1/2 right-0 -translate-y-1/2", !menuOpen && "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100")
+            : "-mr-2"}
+        />
       </span>
     {/snippet}
   </ListRow>

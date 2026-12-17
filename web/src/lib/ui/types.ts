@@ -23,8 +23,15 @@ export const controlSquare: Record<ControlSize, string> = {
 export interface RowAction {
   label: string;
   icon: IconComponent;
-  run: () => void;
+  /** What it does; an action with `choices` leaves it out. */
+  run?: () => void;
+  /** Opens a second step to pick one of these. */
+  choices?: { id: string; label: string; checked: boolean; run: () => void }[];
+  /** Muted text on the right: the current choice. */
+  hint?: string;
+  shortcut?: string;
   danger?: boolean;
+  disabled?: boolean;
   /** Only in the desktop menu: on touch screens the sheet's panel covers it. */
   menuOnly?: boolean;
 }

@@ -1,5 +1,4 @@
 <script lang="ts">
-import Ellipsis from "@lucide/svelte/icons/ellipsis";
 import { onMount } from "svelte";
 import type { Project } from "#lib/api/types.ts";
 import { roughDuration } from "#lib/domain/dates.ts";
@@ -13,10 +12,8 @@ import { links } from "#lib/stores/links.svelte.ts";
 import { notes } from "#lib/stores/notes.svelte.ts";
 import { sessions } from "#lib/stores/sessions.svelte.ts";
 import { tags } from "#lib/stores/tags.svelte.ts";
-import IconButton from "#lib/ui/IconButton.svelte";
+import ActionsButton from "#lib/ui/ActionsButton.svelte";
 import ListSection from "#lib/ui/ListSection.svelte";
-import Menu from "#lib/ui/Menu.svelte";
-import MenuItem from "#lib/ui/MenuItem.svelte";
 import Tag from "#lib/ui/Tag.svelte";
 import { projectActions } from "./actions.ts";
 import ProjectLinks from "./ProjectLinks.svelte";
@@ -61,15 +58,10 @@ onMount(() => {
 
 {#snippet leading()}<ProjectMark {project} class="size-5" />{/snippet}
 
+{#snippet badge()}<ProjectMark {project} badge />{/snippet}
+
 {#snippet menu()}
-  <Menu>
-    {#snippet trigger({ props })}
-      <IconButton {...props} icon={Ellipsis} label="Project actions" />
-    {/snippet}
-    {#each projectActions(project) as a (a.label)}
-      <MenuItem icon={a.icon} label={a.label} danger={a.danger} onSelect={a.run} />
-    {/each}
-  </Menu>
+  <ActionsButton name={project.title} leading={badge} actions={projectActions(project)} />
 {/snippet}
 
 <TaskList title={project.title} scope={{ project: project.id }} {leading} intro={facts || project.description || linked.length ? intro : undefined} {menu}>

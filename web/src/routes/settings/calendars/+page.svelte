@@ -1,7 +1,6 @@
 <script lang="ts">
 import CalendarPlus from "@lucide/svelte/icons/calendar-plus";
 import Cloud from "@lucide/svelte/icons/cloud";
-import Ellipsis from "@lucide/svelte/icons/ellipsis";
 import FileDown from "@lucide/svelte/icons/file-down";
 import LogOut from "@lucide/svelte/icons/log-out";
 import Plus from "@lucide/svelte/icons/plus";
@@ -16,9 +15,9 @@ import SubscribeDialog from "#lib/features/calendar/settings/SubscribeDialog.sve
 import { hostOf } from "#lib/features/calendar/settings/sync.ts";
 import { calendars } from "#lib/stores/calendars.svelte.ts";
 import { entries } from "#lib/stores/entries.svelte.ts";
+import ActionsButton from "#lib/ui/ActionsButton.svelte";
 import Button from "#lib/ui/Button.svelte";
 import ConfirmDialog from "#lib/ui/ConfirmDialog.svelte";
-import IconButton from "#lib/ui/IconButton.svelte";
 import List from "#lib/ui/List.svelte";
 import ListSection from "#lib/ui/ListSection.svelte";
 import Menu from "#lib/ui/Menu.svelte";
@@ -106,10 +105,12 @@ async function confirm() {
       <ListSection title="{accountName(a)} · {a.username}" count={list.length || undefined}>
         {#snippet actions()}
           <Button size="sm" onclick={() => (dialog = { kind: "connect", account: a })}>Add calendars</Button>
-          <Menu>
-            {#snippet trigger({ props })}<IconButton {...props} size="sm" icon={Ellipsis} label="More for {a.username}" />{/snippet}
-            <MenuItem icon={LogOut} label="Remove account" danger onSelect={() => (dialog = { kind: "disconnect", account: a })} />
-          </Menu>
+          <ActionsButton
+            name={accountName(a)}
+            subtitle={a.username}
+            size="sm"
+            actions={[{ label: "Remove account", icon: LogOut, danger: true, run: () => (dialog = { kind: "disconnect", account: a }) }]}
+          />
         {/snippet}
         {#if list.length}
           {@render rows(list)}
