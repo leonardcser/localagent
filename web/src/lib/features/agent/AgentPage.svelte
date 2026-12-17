@@ -19,7 +19,8 @@ let scrollEl = $state<HTMLElement>();
 let limit = $state(STEP);
 let pinned = $state(true);
 let dragging = $state(false);
-let lastTop = 0;
+/** The scroll area as last seen, to tell the user's scrolling from layout. */
+let seen = { top: 0, content: 0, view: 0 };
 
 let visible = $derived.by(() => {
   const list = chat.entries.filter((e) => !(e.kind === "card" && e.dismissed));
@@ -43,13 +44,19 @@ let windowed = $derived.by(() => {
 let hasMore = $derived(visible.length > limit || chat.hasMore);
 let thinking = $derived(chat.processing && visible.at(-1)?.kind !== "trace");
 
-function toBottom(smooth = false) {
+function look(el: HTMLElement) {
+  return {
+    top: el.scrollTop,
+    content: el.scrollHeight,
+    view: el.clientHeight,
+  };
+}
+
+function toBottom() {
   if (!scrollEl) return;
-  scrollEl.scrollTo({
-    top: scrollEl.scrollHeight,
-    behavior: smooth ? "smooth" : "instant",
-  });
+  scrollEl.scrollTop = scrollEl.scrollHeight;
   pinned = true;
+  seen = look(scrollEl);
 }
 
 async function showEarlier() {
@@ -61,25 +68,28 @@ async function showEarlier() {
   scrollEl.scrollTop = scrollEl.scrollHeight - fromBottom;
 }
 
-// Only the user scrolling up unpins: a smooth scroll down to the latest
-// message passes through positions far from the bottom on its way.
+// Only the user scrolling up unpins. The browser also moves the position up
+// when the content shrinks or the view grows, as when the keyboard closes.
 function onscroll() {
   if (!scrollEl) return;
-  const top = scrollEl.scrollTop;
-  if (scrollEl.scrollHeight - top - scrollEl.clientHeight < 48) pinned = true;
-  else if (top < lastTop) pinned = false;
-  lastTop = top;
-  if (top < 300) void showEarlier();
+  const now = look(scrollEl);
+  const resized = now.content !== seen.content || now.view !== seen.view;
+  if (now.content - now.top - now.view < 48) pinned = true;
+  else if (!resized && now.top < seen.top) pinned = false;
+  seen = now;
+  if (now.top < 300) void showEarlier();
 }
 
-// Stay at the bottom while content grows (new messages, late markdown).
+// Stay at the bottom while the content grows (new messages, late markdown)
+// or the view changes (the keyboard, a taller composer).
 $effect(() => {
   const content = scrollEl?.firstElementChild;
-  if (!content) return;
+  if (!scrollEl || !content) return;
   const ro = new ResizeObserver(() => {
     if (pinned) toBottom();
   });
   ro.observe(content);
+  ro.observe(scrollEl);
   return () => ro.disconnect();
 });
 
@@ -88,7 +98,7 @@ $effect(() => {
   const last = chat.items.at(-1);
   if (last?.type === "message" && last.role === "user") {
     pinned = true;
-    void tick().then(() => toBottom(true));
+    void tick().then(toBottom);
   }
 });
 
@@ -98,7 +108,7 @@ onMount(() => {
   void chat
     .load()
     .then(() => tick())
-    .then(() => toBottom());
+    .then(toBottom);
   return () => {
     chat.viewing = false;
   };
@@ -175,7 +185,7 @@ function ondrop(e: DragEvent) {
               label="Jump to latest"
               variant="secondary"
               class="rounded-full bg-raised shadow-float"
-              onclick={() => toBottom(true)}
+              onclick={toBottom}
             />
           </div>
         {/if}
