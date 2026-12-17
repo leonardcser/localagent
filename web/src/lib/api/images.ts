@@ -81,10 +81,13 @@ export function deleteImageJob(id: string): Promise<void> {
 export async function deleteImageResult(
   id: string,
   index: number,
+  keepalive = false,
 ): Promise<number> {
   const res = await request<{ image_count: number }>(
     "DELETE",
     `/api/image/result/${encodeURIComponent(id)}/${index}`,
+    undefined,
+    { keepalive },
   );
   return res.image_count;
 }

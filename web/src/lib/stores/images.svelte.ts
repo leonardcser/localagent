@@ -358,22 +358,40 @@ class Images {
     this.setHidden(entry, true);
     undoable(
       "Image deleted",
-      async () => {
-        try {
-          const remaining = await deleteImageResult(job, entry.index);
-          this.committed(entry, remaining);
-        } catch (err) {
-          if (err instanceof ApiError && err.status === 404) {
-            this.setHidden(entry, false);
-            void this.fetchJobs();
-            return;
-          }
-          reportError(err, "Couldn't delete the image");
-          throw err;
-        }
-      },
+      (keepalive) => this.commitRemoval(entry, keepalive),
       () => this.setHidden(entry, false),
     );
+  }
+
+  /** The last delete sent. Each shifts the images after it, so the next one
+   * waits for it to know its index. */
+  private lastRemoval: Promise<unknown> = Promise.resolve();
+
+  private commitRemoval(
+    entry: { job: string; index: number },
+    keepalive: boolean,
+  ) {
+    const send = async () => {
+      try {
+        const remaining = await deleteImageResult(
+          entry.job,
+          entry.index,
+          keepalive,
+        );
+        this.committed(entry, remaining);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          this.setHidden(entry, false);
+          void this.fetchJobs();
+          return;
+        }
+        reportError(err, "Couldn't delete the image");
+        throw err;
+      }
+    };
+    const sent = this.lastRemoval.then(send, send);
+    this.lastRemoval = sent;
+    return sent;
   }
 
   private pendingEntries: { job: string; index: number }[] = [];
