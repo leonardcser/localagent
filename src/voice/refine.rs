@@ -1,12 +1,15 @@
 //! Second-pass user captions. The live call never waits for transcription.
-use crate::{Shared, text};
+use crate::{
+    Shared,
+    media::{PCM_SECOND as SECOND, wav},
+    text,
+};
 use anyhow::{Result, bail, ensure};
 use reqwest::multipart::{Form, Part};
 use serde_json::Value;
 use std::{collections::VecDeque, time::Duration};
 use tokio::task::JoinSet;
 
-const SECOND: usize = 16_000 * 2; // mono PCM16
 const PRE_ROLL: usize = 2 * SECOND;
 const MAX_AUDIO: usize = 60 * SECOND;
 
@@ -66,25 +69,6 @@ impl Refiner {
             }
         });
     }
-}
-
-fn wav(samples: impl ExactSizeIterator<Item = u8>) -> Vec<u8> {
-    let len = samples.len() as u32;
-    let mut buf = Vec::with_capacity(44 + samples.len());
-    buf.extend(b"RIFF");
-    buf.extend((36 + len).to_le_bytes());
-    buf.extend(b"WAVEfmt ");
-    buf.extend(16u32.to_le_bytes());
-    buf.extend(1u16.to_le_bytes()); // PCM
-    buf.extend(1u16.to_le_bytes());
-    buf.extend(16_000u32.to_le_bytes());
-    buf.extend((SECOND as u32).to_le_bytes());
-    buf.extend(2u16.to_le_bytes());
-    buf.extend(16u16.to_le_bytes());
-    buf.extend(b"data");
-    buf.extend(len.to_le_bytes());
-    buf.extend(samples);
-    buf
 }
 
 async fn transcribe(app: &Shared, clip: Vec<u8>) -> Result<String> {

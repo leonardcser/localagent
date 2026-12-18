@@ -4,7 +4,7 @@ import type { Shown } from "#lib/domain/shown.ts";
 import { PcmPlayer } from "#lib/domain/audio.ts";
 import { chat } from "#lib/stores/chat.svelte.ts";
 import readyCueUrl from "./ready.mp3";
-import workletUrl from "./worklet.ts?worker&url";
+import { captureMicrophone, prepareCapture } from "#lib/domain/microphone.ts";
 
 /** `starting`: the gateway is waiting for the voice session to be ready. */
 export type CallState = "idle" | "connecting" | "starting" | "live" | "ended";
@@ -64,7 +64,7 @@ class Voice {
 
   private ctx: AudioContext | null = null;
   private stream: MediaStream | null = null;
-  private capture: AudioWorkletNode | null = null;
+  private capture: ReturnType<typeof captureMicrophone> | null = null;
   private player: PcmPlayer | null = null;
   private output: GainNode | null = null;
   private audio: HTMLAudioElement | null = null;
@@ -99,7 +99,7 @@ class Voice {
     // Created synchronously inside the gesture, before any await.
     const ctx = new AudioContext({ latencyHint: "interactive" });
     this.ctx = ctx;
-    const unlocked = ctx.resume();
+    const prepared = prepareCapture(ctx);
     this.readyCue = loadCue(ctx);
     const session = (navigator as AudioSessionNavigator).audioSession;
     if (session) session.type = "play-and-record";
@@ -114,8 +114,7 @@ class Voice {
             channelCount: 1,
           },
         }),
-        ctx.audioWorklet.addModule(workletUrl),
-        unlocked,
+        prepared,
       ]);
       if (this.ctx !== ctx) {
         for (const t of stream.getTracks()) t.stop();
@@ -141,20 +140,20 @@ class Voice {
 
   toggleMute() {
     this.muted = !this.muted;
-    this.capture?.port.postMessage({ muted: this.muted });
+    this.capture?.mute(this.muted);
   }
 
   private setupAudio(ctx: AudioContext, stream: MediaStream) {
-    const capture = new AudioWorkletNode(ctx, "voice-capture", {
-      numberOfOutputs: 0,
-    });
-    capture.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
-      if (this.state === "live" && this.ws?.readyState === WebSocket.OPEN) {
-        this.ws.send(e.data);
-      }
-    };
-    ctx.createMediaStreamSource(stream).connect(capture);
-    this.capture = capture;
+    this.capture = captureMicrophone(
+      ctx,
+      stream,
+      (pcm) => {
+        if (this.state === "live" && this.ws?.readyState === WebSocket.OPEN) {
+          this.ws.send(pcm);
+        }
+      },
+      () => this.fail("The microphone was disconnected."),
+    );
 
     // Playback goes through an inline <audio> element: on iOS this keeps
     // it on the loudspeaker instead of the earpiece while recording.

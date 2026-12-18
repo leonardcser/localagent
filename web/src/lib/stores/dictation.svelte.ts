@@ -1,33 +1,57 @@
 import { transcribe } from "#lib/api/chat.ts";
 import { reportError } from "#lib/api/client.ts";
+import { LiveDictation } from "#lib/api/dictation.ts";
+import { Recording } from "#lib/domain/recording.ts";
 import { chat } from "./chat.svelte.ts";
 
-/** Push-to-talk dictation into the composer: record, transcribe, insert. */
+/** Live text stays out of the draft until the complete recording is accounted for. */
 class Dictation {
-  state = $state<"idle" | "recording" | "transcribing">("idle");
-  stream = $state<MediaStream | null>(null);
-  private recorder: MediaRecorder | null = null;
+  state = $state<"idle" | "starting" | "recording" | "transcribing" | "failed">(
+    "idle",
+  );
+  frame = $state.raw<ArrayBuffer | null>(null);
+  text = $state("");
+  preview = $state("");
+  local = $state(false);
+  private backup: Recording | null = null;
   private sendWhenDone = false;
 
   async start() {
     if (this.state !== "idle") return;
+    this.state = "starting";
+    const live = new LiveDictation(
+      (text, preview) => {
+        this.text = text;
+        this.preview = preview;
+      },
+      () => {
+        this.local = true;
+        this.text = this.preview = "";
+      },
+    );
+    let mic: MediaStream | undefined;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const chunks: Blob[] = [];
-      const recorder = new MediaRecorder(stream);
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) chunks.push(e.data);
-      };
-      recorder.onstop = () => {
+      const [stream] = await Promise.all([
+        navigator.mediaDevices.getUserMedia({ audio: true }),
+        live.prepare(),
+      ]);
+      mic = stream;
+      this.backup = new Recording(stream, async () => {
+        this.state = "transcribing";
+        const result = live.finish();
         for (const t of stream.getTracks()) t.stop();
-        this.stream = null;
-        void this.finish(new Blob(chunks, { type: recorder.mimeType }));
-      };
-      recorder.start();
-      this.recorder = recorder;
-      this.stream = stream;
+        const text = await result;
+        if (text === null) await this.recover();
+        else await this.insert(text);
+      });
       this.state = "recording";
+      live.start(stream, (frame) => {
+        this.frame = frame;
+      });
     } catch (err) {
+      live.close();
+      for (const t of mic?.getTracks() ?? []) t.stop();
+      this.reset();
       reportError(err, "Microphone unavailable");
     }
   }
@@ -37,25 +61,38 @@ class Dictation {
     if (this.state !== "recording") return;
     this.sendWhenDone = send;
     this.state = "transcribing";
-    this.recorder?.stop();
-    this.recorder = null;
+    this.backup?.stop();
   }
 
-  private async finish(blob: Blob) {
-    const ext = blob.type.includes("mp4") ? "m4a" : "webm";
+  retry() {
+    if (this.state === "failed") void this.recover();
+  }
+
+  private async recover() {
+    if (!this.backup) return;
+    this.state = "transcribing";
     try {
-      const text = await transcribe(
-        new File([blob], `voice.${ext}`, { type: blob.type }),
-      );
-      if (text)
-        chat.draft = chat.draft.trim() ? `${chat.draft.trim()} ${text}` : text;
-      if (this.sendWhenDone) await chat.send();
-    } catch (err) {
-      reportError(err, "Couldn't transcribe");
-    } finally {
-      this.state = "idle";
+      await this.insert(await this.backup.recover(transcribe));
+    } catch {
       this.sendWhenDone = false;
+      this.state = "failed";
     }
+  }
+
+  private async insert(text: string) {
+    const send = this.sendWhenDone;
+    this.reset();
+    if (!text) return;
+    chat.draft = chat.draft.trim() ? `${chat.draft.trim()} ${text}` : text;
+    if (send) await chat.send();
+  }
+
+  reset() {
+    this.state = "idle";
+    this.backup = null;
+    this.frame = null;
+    this.sendWhenDone = this.local = false;
+    this.text = this.preview = "";
   }
 }
 

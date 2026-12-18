@@ -1,3 +1,5 @@
+mod dictation;
+
 use crate::{Shared, gateway::Api, store, text};
 use anyhow::{Context, Result, bail, ensure};
 use axum::{
@@ -18,7 +20,7 @@ pub fn routes() -> Router<Shared> {
     Router::new()
         .route("/upload", post(upload))
         .route("/media/{name}", get(download))
-        .route("/transcribe", post(transcribe))
+        .route("/transcribe", post(transcribe).get(dictation::connect))
         .route("/tts", post(tts))
         .route("/image/models", get(models))
         .route("/image/unload", post(unload))
@@ -145,6 +147,27 @@ async fn extract_bytes(a: &Shared, tool: &str, name: &str, bytes: Vec<u8>) -> Re
 pub async fn extract(app: &Shared, tool: &str, name: &str) -> Result<V> {
     extract_bytes(app, tool, name, tokio::fs::read(path(app, name)?).await?).await
 }
+pub const PCM_SECOND: usize = 16_000 * 2; // 16 kHz mono PCM16
+
+pub fn wav(samples: impl ExactSizeIterator<Item = u8>) -> Vec<u8> {
+    let len = samples.len() as u32;
+    let mut buf = Vec::with_capacity(44 + samples.len());
+    buf.extend(b"RIFF");
+    buf.extend((36 + len).to_le_bytes());
+    buf.extend(b"WAVEfmt ");
+    buf.extend(16u32.to_le_bytes());
+    buf.extend(1u16.to_le_bytes()); // PCM
+    buf.extend(1u16.to_le_bytes());
+    buf.extend(16_000u32.to_le_bytes());
+    buf.extend((PCM_SECOND as u32).to_le_bytes());
+    buf.extend(2u16.to_le_bytes());
+    buf.extend(16u16.to_le_bytes());
+    buf.extend(b"data");
+    buf.extend(len.to_le_bytes());
+    buf.extend(samples);
+    buf
+}
+
 async fn transcribe(State(a): State<Shared>, m: Multipart) -> Api {
     let (name, b) = file(m).await?;
     Ok(Json(extract_bytes(&a, "stt", &name, b).await?))

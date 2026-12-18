@@ -1,4 +1,4 @@
-// AmphionLive takes 80 ms microphone frames at 16 kHz, resampled linearly
+// Calls and dictation take 80 ms microphone frames at 16 kHz, resampled linearly
 // from the browser's context rate.
 
 declare const sampleRate: number;
@@ -25,7 +25,15 @@ class Capture extends AudioWorkletProcessor {
   constructor() {
     super();
     this.port.onmessage = (e) => {
-      this.muted = Boolean(e.data?.muted);
+      if (e.data === "finish") {
+        // The final syllable may occupy only part of a frame.
+        if (this.n) this.port.postMessage(this.frame.slice(0, this.n).buffer);
+        this.n = 0;
+        this.muted = true;
+        this.port.postMessage("finished");
+      } else {
+        this.muted = Boolean(e.data?.muted);
+      }
     };
   }
 

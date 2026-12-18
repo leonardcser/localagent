@@ -69,10 +69,22 @@ fetch Hacker News and Hugging Face stories and can suggest a nearby habit goal
 in the evening, within the normal notification budget. Run one by hand with
 `localagent checkin`.
 
+## Dictation
+
+Use the microphone button to dictate a message. Audio streams to the server
+as you speak. Lighter words are provisional and can change as you continue.
+**Stop and edit** adds the finished text to your draft. **Send** waits for
+the final words before sending. Live text is never sent to the agent.
+
+The browser also keeps a recording in memory. If streaming fails, keep
+talking. When you stop, the browser uploads the recording in order, in
+smaller files for long messages. If an upload fails, **Retry** resumes at
+that file and returns the text for review without sending it. Retry before
+closing or reloading the page, or discard the recording.
+
 ## Voice calls
 
-Use the phone button in chat for a hands-free call. The microphone button
-instead dictates a message you can edit before sending. Each call starts a
+Use the phone button in chat for a hands-free call. Each call starts a
 new session, even when the model is already loaded. A short chime plays
 once the voice engine is ready to listen. If speech arrives in a burst, it
 plays in order. You can talk over the assistant to interrupt playback

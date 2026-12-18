@@ -18,6 +18,13 @@ let { onVoice }: { onVoice?: () => void } = $props();
 
 let textarea = $state<HTMLTextAreaElement>();
 let fileInput = $state<HTMLInputElement>();
+let transcript = $state<HTMLDivElement>();
+
+$effect(() => {
+  if (transcript && dictation.text + dictation.preview) {
+    transcript.scrollTop = transcript.scrollHeight;
+  }
+});
 
 let canSend = $derived(
   (chat.draft.trim().length > 0 || chat.attachments.length > 0) &&
@@ -81,11 +88,24 @@ function onpaste(e: ClipboardEvent) {
         {onpaste}
       />
     {:else}
-      <div class="flex h-ctl-md min-w-0 flex-1 items-center px-1" aria-live="polite">
-        {#if dictation.state === "recording"}
-          <AudioWaveform mode="recording" stream={dictation.stream} />
+      <div class="flex min-h-ctl-md min-w-0 flex-1 items-center gap-2 px-1" aria-live="polite">
+        {#if dictation.state === "failed"}
+          <span class="text-sm text-fg-muted">Transcription failed. Recording kept in this tab.</span>
+        {:else if dictation.text || dictation.preview}
+          <div bind:this={transcript} class="max-h-24 min-w-0 flex-1 overflow-y-auto py-1 text-base wrap-anywhere">
+            {dictation.text} <span class="text-fg-subtle">{dictation.preview}</span>
+          </div>
+          {#if dictation.state === "transcribing"}<Spinner class="size-3.5" />{/if}
+        {:else if dictation.state === "recording"}
+          {#if dictation.local}
+            <span class="text-sm text-fg-muted">Recording locally</span>
+          {:else}
+            <div class="h-ctl-md min-w-0 flex-1">
+              <AudioWaveform frame={dictation.frame} />
+            </div>
+          {/if}
         {:else}
-          <span class="flex items-center gap-2 text-base text-fg-subtle"><Spinner class="size-3.5" />Transcribing</span>
+          <span class="flex items-center gap-2 text-base text-fg-subtle"><Spinner class="size-3.5" />{dictation.state === "starting" ? "Starting" : "Transcribing"}</span>
         {/if}
       </div>
     {/if}
@@ -93,6 +113,11 @@ function onpaste(e: ClipboardEvent) {
     {#if dictation.state === "recording"}
       <IconButton icon={Square} label="Stop and edit" onclick={() => dictation.stop()} />
       <IconButton icon={ArrowUp} variant="primary" label="Send" class="rounded-full" onclick={() => dictation.stop(true)} />
+    {:else if dictation.state === "failed"}
+      <button class="h-ctl-md px-2 text-sm text-accent" onclick={() => dictation.retry()}>Retry</button>
+      <IconButton icon={X} label="Discard recording" onclick={() => dictation.reset()} />
+    {:else if dictation.state !== "idle"}
+      <!-- Wait for the complete transcript before enabling any send action. -->
     {:else if chat.processing && !canSend}
       <IconButton icon={Square} variant="primary" label="Stop" class="rounded-full [&_svg]:size-3.5 [&_svg]:fill-current" onclick={() => chat.stop()} />
     {:else if canSend}
@@ -101,11 +126,10 @@ function onpaste(e: ClipboardEvent) {
       <IconButton
         icon={Mic}
         label="Dictate"
-        disabled={dictation.state === "transcribing"}
         onclick={() => dictation.start()}
       />
       {#if onVoice}
-        <IconButton icon={Phone} label="Start a voice call" disabled={dictation.state === "transcribing"} onclick={onVoice} />
+        <IconButton icon={Phone} label="Start a voice call" onclick={onVoice} />
       {/if}
     {/if}
   </div>

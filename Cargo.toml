@@ -11,6 +11,7 @@ cap-std = "4.0.3"
 chrono = "0.4.46"
 chrono-tz = "0.10.4"
 croner = "5.0.2"
+earshot = "2.0.0"
 futures-util = "0.3.34"
 icalendar = { version = "0.17", features = ["parser"] }
 quick-xml = "0.42"

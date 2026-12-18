@@ -3,6 +3,7 @@ use axum::{Json, Router, routing::post};
 use serde_json::{Value as V, json};
 use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
+mod dictation;
 mod planner;
 mod recovery;
 mod voice;
