@@ -1,6 +1,7 @@
 <script lang="ts">
 import StickyNote from "@lucide/svelte/icons/sticky-note";
-import { onMount } from "svelte";
+import { onMount, tick } from "svelte";
+import { page } from "$app/state";
 import { provideNewItem } from "#lib/features/shell/shortcuts.svelte.ts";
 import { notes } from "#lib/stores/notes.svelte.ts";
 import { projects } from "#lib/stores/projects.svelte.ts";
@@ -28,8 +29,22 @@ let options = $derived(
 );
 let target = $derived(filter && filter !== "none" ? filter : undefined);
 
+// A note opened from a mention scrolls into view and flashes.
+$effect(() => {
+  const id = page.url.hash.slice(1);
+  if (!notes.loaded || !id) return;
+  filter = "";
+  void tick().then(() => {
+    const row = document.getElementById(id);
+    row?.scrollIntoView({ block: "center" });
+    row?.animate(
+      [{ background: "var(--color-selected)" }, { background: "transparent" }],
+      { duration: 1600, easing: "ease-out" },
+    );
+  });
+});
+
 onMount(() => {
-  void notes.load();
   return provideNewItem("New note", () => composer?.focus());
 });
 </script>

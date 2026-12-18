@@ -22,7 +22,7 @@ import Timer from "@lucide/svelte/icons/timer";
 import TagIcon from "@lucide/svelte/icons/tag";
 import X from "@lucide/svelte/icons/x";
 import FolderKanban from "@lucide/svelte/icons/folder-kanban";
-import type { Snippet } from "svelte";
+import { type Snippet, tick } from "svelte";
 import type { RepeatFrom, Task, TaskPatch } from "#lib/api/types.ts";
 import {
   dueDay,
@@ -54,7 +54,11 @@ import {
 } from "#lib/domain/priority.ts";
 import { goalOf } from "#lib/domain/goals.ts";
 import { addBlockFor } from "#lib/features/calendar/calendar.svelte.ts";
+import { mentioned } from "#lib/domain/mentions.ts";
 import { projectOf } from "#lib/domain/projects.ts";
+import MentionedIn from "#lib/features/mentions/MentionedIn.svelte";
+import MentionField from "#lib/features/mentions/MentionField.svelte";
+import MentionText from "#lib/features/mentions/MentionText.svelte";
 import { lookIcon } from "#lib/features/icons/icons.ts";
 import { projects } from "#lib/stores/projects.svelte.ts";
 import { sessionUi } from "#lib/features/sessions/sessionUi.svelte.ts";
@@ -235,6 +239,14 @@ function commitTitle() {
 }
 
 let notesTimer: ReturnType<typeof setTimeout> | undefined;
+let notesField = $state<HTMLTextAreaElement>();
+/** Notes with mentions read with chips until they are edited. */
+let notesRead = $derived(editing !== "notes" && mentioned(notes).length > 0);
+async function editNotes() {
+  editing = "notes";
+  await tick();
+  notesField?.focus();
+}
 function commitNotes() {
   clearTimeout(notesTimer);
   if (notes !== (task.notes ?? "")) void save({ notes: notes || null });
@@ -694,22 +706,29 @@ const estimates = [15, 30, 45, 60, 90, 120, 180, 240];
   {/if}
 
   <div class="mt-4 border-t border-border pt-3">
-    <Textarea
-      bind:value={notes}
-      placeholder="Add notes…"
-      aria-label="Notes"
-      maxHeight={480}
-      class="min-h-16 text-fg-muted"
-      onfocus={() => (editing = "notes")}
-      oninput={() => {
-        clearTimeout(notesTimer);
-        notesTimer = setTimeout(commitNotes, 800);
-      }}
-      onblur={() => {
-        editing = null;
-        commitNotes();
-      }}
-    />
+    {#if notesRead}
+      <MentionText text={notes} onedit={editNotes} class="min-h-16 text-base text-fg-muted" />
+    {:else}
+      <MentionField
+        bind:value={notes}
+        bind:ref={notesField}
+        self={{ kind: "task", id: task.id }}
+        placeholder="Add notes…"
+        aria-label="Notes"
+        maxHeight={480}
+        class="min-h-16 text-fg-muted"
+        onfocus={() => (editing = "notes")}
+        oninput={() => {
+          clearTimeout(notesTimer);
+          notesTimer = setTimeout(commitNotes, 800);
+        }}
+        onblur={() => {
+          editing = null;
+          commitNotes();
+        }}
+      />
+    {/if}
+    <MentionedIn of={{ kind: "task", id: task.id }} class="mt-3" />
   </div>
 
   {#if !task.parentId}

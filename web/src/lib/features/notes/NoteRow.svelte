@@ -1,4 +1,7 @@
 <script lang="ts">
+import MentionedIn from "#lib/features/mentions/MentionedIn.svelte";
+import MentionField from "#lib/features/mentions/MentionField.svelte";
+import MentionText from "#lib/features/mentions/MentionText.svelte";
 import ProjectMark from "#lib/features/projects/ProjectMark.svelte";
 import FolderKanban from "@lucide/svelte/icons/folder-kanban";
 import Pencil from "@lucide/svelte/icons/pencil";
@@ -8,6 +11,8 @@ import Trash from "@lucide/svelte/icons/trash-2";
 import { tick } from "svelte";
 import type { Note } from "#lib/api/types.ts";
 import { countedDay, dueLabel } from "#lib/domain/dates.ts";
+import { plainText } from "#lib/domain/mentions.ts";
+import { noteAnchor } from "#lib/domain/notes.ts";
 import { projectHref } from "#lib/domain/projects.ts";
 import { clock } from "#lib/stores/clock.svelte.ts";
 import { notes } from "#lib/stores/notes.svelte.ts";
@@ -17,7 +22,6 @@ import ActionItems from "#lib/ui/ActionItems.svelte";
 import ActionsButton from "#lib/ui/ActionsButton.svelte";
 import ContextMenu from "#lib/ui/ContextMenu.svelte";
 import { mouse } from "#lib/ui/mouse.ts";
-import Textarea from "#lib/ui/Textarea.svelte";
 import { toasts } from "#lib/ui/toast.svelte.ts";
 import type { RowAction } from "#lib/ui/types.ts";
 
@@ -92,12 +96,13 @@ let actions = $derived<RowAction[]>([
 {#snippet menu()}<ActionItems {actions} />{/snippet}
 
 <ContextMenu {menu} disabled={!mouse.current}>
-  <div role="listitem" class="group flex items-start gap-3 rounded-md px-2 py-1.5 hover:bg-hover has-focus-visible:bg-hover">
+  <div role="listitem" id={noteAnchor(note.id)} class="group flex items-start gap-3 rounded-md px-2 py-1.5 hover:bg-hover has-focus-visible:bg-hover">
     <StickyNote class="mt-1 size-4 shrink-0 text-fg-subtle" strokeWidth={1.75} aria-hidden="true" />
     <div class="min-w-0 flex-1">
       {#if editing}
-        <Textarea
+        <MentionField
           bind:value={draft}
+          self={{ kind: "note", id: note.id }}
           bind:ref={field}
           aria-label="Note"
           maxHeight={320}
@@ -113,7 +118,7 @@ let actions = $derived<RowAction[]>([
           }}
         />
       {:else}
-        <button type="button" class="block w-full text-left leading-6 whitespace-pre-wrap [overflow-wrap:anywhere] outline-none" onclick={edit}>{note.text}</button>
+        <MentionText text={note.text} onedit={edit} class="leading-6" />
       {/if}
       <p class="flex min-w-0 items-center gap-2 text-sm text-fg-subtle">
         {#if project && !hideProject}
@@ -123,10 +128,11 @@ let actions = $derived<RowAction[]>([
         {/if}
         <span class="shrink-0 tabular-nums">{written}</span>
       </p>
+      <MentionedIn of={{ kind: "note", id: note.id }} class="mt-1" />
     </div>
     <ActionsButton
       name="Note"
-      subtitle={note.text}
+      subtitle={plainText(note.text)}
       {actions}
       bind:open={menuOpen}
       size="sm"

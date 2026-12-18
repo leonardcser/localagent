@@ -1218,3 +1218,57 @@ async fn projects_gather_tasks_notes_blocks_and_time() {
     .await;
     assert_eq!(rows[0]["result"]["entries"], json!([]));
 }
+
+#[tokio::test]
+async fn note_made_a_task_keeps_its_mentions() {
+    let (_dir, app) = app();
+    let rows = run(
+        &app,
+        "notes",
+        json!([{"action":"create","text":"Dark mode"}]),
+    )
+    .await;
+    let idea = rows[0]["result"]["id"].as_str().unwrap().to_owned();
+    let mention = format!("see [Dark mode](note:{idea})");
+    let rows = run(&app, "notes", json!([{"action":"create","text":mention}])).await;
+    let note = rows[0]["result"]["id"].clone();
+    let rows = run(
+        &app,
+        "tasks",
+        json!([{"action":"create","title":"Theme","notes":mention}]),
+    )
+    .await;
+    let task = rows[0]["result"]["id"].clone();
+    let rows = run(
+        &app,
+        "projects",
+        json!([{"action":"create","title":"App","description":mention}]),
+    )
+    .await;
+    let project = rows[0]["result"]["id"].clone();
+
+    let rows = run(&app, "notes", json!([{"action":"task","id":idea}])).await;
+    let made = format!(
+        "see [Dark mode](task:{})",
+        rows[0]["result"]["id"].as_str().unwrap()
+    );
+    let rows = run(&app, "notes", json!([{"action":"list","search":"see"}])).await;
+    assert_eq!(rows[0]["result"][0]["id"], note);
+    assert_eq!(rows[0]["result"][0]["text"], made);
+    let rows = run(&app, "tasks", json!([{"action":"list","id":task}])).await;
+    assert_eq!(rows[0]["result"][0]["notes"], made);
+    let rows = run(&app, "projects", json!([{"action":"list","id":project}])).await;
+    assert_eq!(rows[0]["result"][0]["description"], made);
+
+    // A title reads without link syntax; the mention stays in the notes.
+    let text = format!("{made} and [docs](https://x.dev)");
+    let rows = run(
+        &app,
+        "notes",
+        json!([{"action":"update","id":note,"text":text},{"action":"task","id":note}]),
+    )
+    .await;
+    let task = &rows[1]["result"];
+    assert_eq!(task["title"], "see Dark mode and [docs](https://x.dev)");
+    assert_eq!(task["notes"], text);
+}

@@ -25,7 +25,6 @@ let groups = $derived(
 );
 
 onMount(() => {
-  void notes.load();
   return provideNewItem("New project", () => projectUi.add());
 });
 </script>

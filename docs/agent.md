@@ -33,7 +33,9 @@ a REPL with `localagent agent`.
   with their open tasks, notes, links and time spent. It can set a project's
   picture to a link's site icon. Active projects are in the system prompt.
 - `notes` lists, writes, edits and deletes notes, on a project or on their
-  own, and turns a note into a task.
+  own, and turns a note into a task. Notes, task notes and project
+  descriptions mention items as Markdown links like `[title](task:<id>)`,
+  which also open the item from the agent's replies.
 - `sessions` starts, stops, logs and lists work sessions, with time spent.
 - `tags` manages hierarchical tags. A top-level tag is an area with a color.
 - `links` manages bookmarks, on a project or on their own.

@@ -5,10 +5,12 @@ import { roughDuration } from "#lib/domain/dates.ts";
 import { statusLabels } from "#lib/domain/projects.ts";
 import { areaHref } from "#lib/domain/tags.ts";
 import Prose from "#lib/features/agent/Prose.svelte";
+import MentionedIn from "#lib/features/mentions/MentionedIn.svelte";
 import NoteComposer from "#lib/features/notes/NoteComposer.svelte";
 import NoteList from "#lib/features/notes/NoteList.svelte";
 import TaskList from "#lib/features/tasks/TaskList.svelte";
 import { links } from "#lib/stores/links.svelte.ts";
+import { mentions } from "#lib/stores/mentions.svelte.ts";
 import { notes } from "#lib/stores/notes.svelte.ts";
 import { sessions } from "#lib/stores/sessions.svelte.ts";
 import { tags } from "#lib/stores/tags.svelte.ts";
@@ -31,12 +33,14 @@ let linked = $derived(
     .toSorted((a, b) => a.createdAt - b.createdAt),
 );
 let area = $derived(project.tagId ? tags.path(project.tagId) : "");
+let mentionedIn = $derived(
+  mentions.of({ kind: "project", id: project.id }).length > 0,
+);
 let facts = $derived(
   running || project.status !== "active" || !!area || spent >= 60_000,
 );
 
 onMount(() => {
-  void notes.load();
   void links.load();
 });
 </script>
@@ -53,6 +57,7 @@ onMount(() => {
     {/if}
     {#if project.description}<Prose source={project.description} class="text-fg-muted" />{/if}
     {#if linked.length}<ProjectLinks {project} list={linked} />{/if}
+    <MentionedIn of={{ kind: "project", id: project.id }} />
   </div>
 {/snippet}
 
@@ -64,7 +69,7 @@ onMount(() => {
   <ActionsButton name={project.title} leading={badge} actions={projectActions(project)} />
 {/snippet}
 
-<TaskList title={project.title} scope={{ project: project.id }} {leading} intro={facts || project.description || linked.length ? intro : undefined} {menu}>
+<TaskList title={project.title} scope={{ project: project.id }} {leading} intro={facts || project.description || linked.length || mentionedIn ? intro : undefined} {menu}>
   <ListSection title="Notes" count={list.length || undefined} class="mt-6">
     <NoteComposer projectId={project.id} />
     {#if list.length}<NoteList {list} label="Notes on {project.title}" hideProject />{/if}

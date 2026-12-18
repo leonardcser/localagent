@@ -37,7 +37,7 @@ struct Batch {
 
 const TASKS: &str = "action: list, create, update, complete, cancel, reopen, focus, unfocus, focusTarget, move, delete. Use id except on create and list. \
 list filters: id, status (todo/doing/done/cancelled), priority (minimum), tag, parentId (none for top level), goalId, projectId, focus (a day: that day's focus tasks), search, dueAfter, dueBefore (inclusive planned days), deadlineBefore (inclusive), limit; it returns open and closed tasks, postponed lists the days a task was pushed back from, focus the days it was a focus task, minutes the time spent in sessions on it. \
-Fields: title, notes, url, priority (none, low, medium, high), progress (0-100, sets doing), status, \
+Fields: title, notes (may mention items, see the notes tool), url, priority (none, low, medium, high), progress (0-100, sets doing), status, \
 due (when the user plans to do it: YYYY-MM-DD or a local time), deadline (when it must be done: a day or time, only for real deadlines like a submission or exam), eventId (the deadline is the start of this calendar event, e.g. an exam), \
 estimateMinutes, goalId (the goal it works toward; a subtask without one works toward its parent's), projectId (the project it belongs to; a subtask without one belongs to its parent's), recurrence (RRULE such as FREQ=WEEKLY;BYDAY=MO, needs due), repeatFrom (due: the next date follows the schedule; done: it counts from completion), reminders (minutes before due), tags (paths), parentId. null clears a field. \
 complete and cancel close a task; a repeating one then gets its next copy. move takes before or after (a sibling's id) or parentId (null for top level). Moving due later once its day has come counts as a postpone. \
@@ -66,12 +66,13 @@ const SESSIONS: &str = "Work sessions record time actually spent, apart from com
 start begins a session now for one taskId, habitId, goalId or projectId, or a title for something unplanned, with an optional note; it stops the running one and links a block running now. stop ends the running session. log records a past one: start and end (local times) plus what it was for. update changes id's start, end (null: running again), note or what it was for (a title makes it unplanned). Only one session runs at a time.";
 
 const PROJECTS: &str = "Projects are ongoing work without a deadline, such as an app, a garden or a trip; goals are outcomes over a period. action: list (status: active by default, paused, done or all; id), create, update, delete. \
-Fields: title, description (Markdown: what it is, why, how it works), status (active; paused: on hold; done), area (a tag path), icon and hue (as for habits). null clears a field. \
+Fields: title, description (Markdown: what it is, why, how it works; may mention items, see the notes tool), status (active; paused: on hold; done), area (a tag path), icon and hue (as for habits). null clears a field. \
 picture (id, url) shows the icon of the site at url (a GitHub link: its owner's avatar) instead of the project's icon; url null removes it. \
 Tasks, links, time blocks and sessions join a project with projectId; a subtask belongs to its parent's project. Notes hold the user's thoughts on it. delete keeps its tasks, notes and links without a project. \
 list returns openTasks, doneTasks, notes, minutes spent (sessions on it and its tasks), its links and whether it has a picture.";
 
-const NOTES: &str = "Notes hold the user's thoughts and ideas, in a project or on their own, until they become a task or are deleted. action: list (projectId: a project's notes, none: those without one; search), create (text, projectId), update (id, text, projectId), delete (id), task (id: turns the note into a task in its project, first line as title and the rest as its notes, and deletes the note). \
+const NOTES: &str = "Notes hold the user's thoughts and ideas, in a project or on their own, until they become a task or are deleted. action: list (projectId: a project's notes, none: those without one; search), create (text, projectId), update (id, text, projectId), delete (id), task (id: turns the note into a task in its project, first line as title and the rest as its notes (all of it when the first line has mentions), and deletes the note; mentions of it then point to the task). \
+Note text, task notes and project descriptions can mention a task, note or project as a Markdown link [title](task:id), [title](note:id) or [title](project:id), without making it a subtask or moving it. A tasks or notes list search for task:id, note:id or project:id finds what mentions that item. \
 File an idea or thought about a project as a note there and a random one without a project. Make a task only when the user wants to act on it.";
 
 fn habits_help() -> String {

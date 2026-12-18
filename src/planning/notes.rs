@@ -1,6 +1,7 @@
 //! Notes: thoughts and ideas, in a project or on their own. A note is kept
 //! until it becomes a task or is deleted.
 
+use super::projects::Project;
 use super::tasks::TaskPatch;
 use super::*;
 
@@ -86,16 +87,71 @@ pub fn list(db: &Connection) -> Result<Vec<Note>> {
 }
 
 /// Turns a note into a task in its project: the first line is the title and
-/// the rest its notes. The note is gone after.
+/// the rest its notes. Titles hold no mentions, so a first line with some
+/// stays in the notes too. The note is gone after, and mentions of it point
+/// to the task.
 pub fn to_task(db: &Connection, events: &mut Vec<V>, clock: &Clock, id: &str) -> Result<Task> {
     let note = remove::<Note>(db, events, id)?;
     let text = note.text.trim();
-    let (title, rest) = text.split_once('\n').unwrap_or((text, ""));
+    let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
+    let title = plain_text(first);
+    let notes = if title == first { rest } else { text };
     let patch = TaskPatch {
         title: Field::Set(title.trim().to_owned()),
-        notes: Field::Set(Some(rest.trim().to_owned())),
+        notes: Field::Set(Some(notes.trim().to_owned())),
         project_id: Field::Set(note.project_id),
         ..Default::default()
     };
-    write::<Task>(db, events, clock, None, patch)
+    let task = write::<Task>(db, events, clock, None, patch)?;
+    let (from, to) = (format!("](note:{id})"), format!("](task:{})", task.id));
+    retarget::<Task>(db, events, "notes", &from, &to)?;
+    retarget::<Note>(db, events, "text", &from, &to)?;
+    retarget::<Project>(db, events, "description", &from, &to)?;
+    Ok(task)
+}
+
+/// Text with each mention, `[label](task:id)`, as its label.
+fn plain_text(text: &str) -> String {
+    let is_ref = |target: &str| {
+        target.split_once(':').is_some_and(|(kind, id)| {
+            matches!(kind, "task" | "note" | "project")
+                && id.len() == 16
+                && id.bytes().all(|b| b.is_ascii_hexdigit())
+        })
+    };
+    let (mut out, mut rest) = (String::new(), text);
+    while let Some((before, after)) = rest.split_once("](") {
+        match (before.rsplit_once('['), after.split_once(')')) {
+            (Some((lead, label)), Some((target, tail))) if is_ref(target) => {
+                out.extend([lead, label]);
+                rest = tail;
+            }
+            _ => {
+                out.extend([before, "]("]);
+                rest = after;
+            }
+        }
+    }
+    out + rest
+}
+
+/// Replaces `from` with `to` in `column` of every `R` that holds it.
+fn retarget<R: Resource>(
+    db: &Connection,
+    events: &mut Vec<V>,
+    column: &str,
+    from: &str,
+    to: &str,
+) -> Result<()> {
+    let table = R::TABLE;
+    let ids: Vec<String> = db
+        .prepare(&format!(
+            "UPDATE {table} SET {column}=replace({column},?1,?2) WHERE instr({column},?1) RETURNING id"
+        ))?
+        .query_map([from, to], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in ids {
+        find::<R>(db, &id)?.emit(events, "updated");
+    }
+    Ok(())
 }

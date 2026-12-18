@@ -120,6 +120,7 @@ class Live {
     if (projects.loaded) projects.refresh();
     else void projects.load();
     if (notes.loaded) notes.refresh();
+    else void notes.load();
     // The running session shows everywhere.
     const today = new Date();
     today.setHours(0, 0, 0, 0);

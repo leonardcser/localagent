@@ -369,13 +369,19 @@
 .prose h4 {
   font-size: 1em;
 }
-.prose a {
+.prose a,
+.prose .mention {
   color: var(--color-accent);
   text-decoration: underline;
   text-decoration-color: color-mix(in oklab, currentColor 35%, transparent);
   text-underline-offset: 2px;
 }
-.prose a:hover {
+.prose .mention {
+  font: inherit;
+  cursor: pointer;
+}
+.prose a:hover,
+.prose .mention:hover {
   text-decoration-color: currentColor;
 }
 .prose blockquote {

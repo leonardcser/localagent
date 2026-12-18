@@ -1,8 +1,11 @@
 import { Marked } from "marked";
+import { parseRef } from "#lib/domain/mentions.ts";
 
-// Markdown for agent messages. Raw HTML in the source is shown as text, links
-// open in a new tab, and fenced code is highlighted by Shiki, which is only
-// downloaded the first time a message contains a code block.
+// Markdown for agent messages and project descriptions. Raw HTML in the source
+// is shown as text, links open in a new tab, mentions of a task, note or
+// project are buttons that Prose opens, and fenced code is highlighted by
+// Shiki, which is only downloaded the first time a message contains a code
+// block.
 
 const COPY_ICON =
   '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
@@ -28,6 +31,8 @@ const marked = new Marked({
     },
     link({ href, tokens }) {
       const label = this.parser.parseInline(tokens);
+      if (parseRef(href))
+        return `<button type="button" class="mention" data-mention="${escapeHtml(href)}">${label}</button>`;
       return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
     },
     code({ text, lang }) {

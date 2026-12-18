@@ -78,7 +78,7 @@ function onkeydown(e: KeyboardEvent) {
       <PicturePicker project={initial} links={projectLinks} bind:picture />
       <LookPicker bind:icon bind:hue />
     </div>
-    <AboutField bind:value={description} />
+    <AboutField bind:value={description} self={initial && { kind: "project", id: initial.id }} />
     <AreaSelect bind:value={tagId} />
     {#if initial}
       <Field label="Status" hint={status === "paused" ? "On hold: it leaves the sidebar until you resume it." : undefined}>

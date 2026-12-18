@@ -1,10 +1,11 @@
 <script lang="ts">
+import type { Ref } from "#lib/domain/mentions.ts";
 import Prose from "#lib/features/agent/Prose.svelte";
+import MentionField from "#lib/features/mentions/MentionField.svelte";
 import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
-import Textarea from "#lib/ui/Textarea.svelte";
 
 // A project's description in Markdown: write it, or preview how it reads.
-let { value = $bindable("") }: { value?: string } = $props();
+let { value = $bindable(""), self }: { value?: string; self?: Ref } = $props();
 const id = $props.id();
 
 let tab = $state<"write" | "preview">("write");
@@ -24,14 +25,15 @@ let tab = $state<"write" | "preview">("write");
     />
   </div>
   {#if tab === "write"}
-    <Textarea
+    <MentionField
       {id}
+      {self}
       bind:value
       maxHeight={320}
       placeholder="What it is, why it matters, how it works"
       class="control-well min-h-24 px-2.5 py-1.5"
     />
-    <p class="text-sm text-fg-subtle">Supports Markdown.</p>
+    <p class="text-sm text-fg-subtle">Supports Markdown. Type @ to mention a task, note or project.</p>
   {:else}
     <div class="control-well min-h-24 px-2.5 py-1.5">
       {#if value.trim()}

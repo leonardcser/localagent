@@ -1,7 +1,7 @@
 <script lang="ts">
 import StickyNote from "@lucide/svelte/icons/sticky-note";
 import { notes } from "#lib/stores/notes.svelte.ts";
-import Textarea from "#lib/ui/Textarea.svelte";
+import MentionField from "#lib/features/mentions/MentionField.svelte";
 
 let {
   projectId,
@@ -26,7 +26,7 @@ function submit() {
 <div class="px-[calc(var(--spacing-gutter)-0.5rem)]">
   <div class="flex min-h-row items-start gap-3 rounded-md px-2 focus-within:bg-hover">
     <StickyNote class="mt-[calc((var(--spacing-row)-1rem)/2)] size-4 shrink-0 text-fg-subtle" strokeWidth={1.75} aria-hidden="true" />
-    <Textarea
+    <MentionField
       bind:value={text}
       bind:ref
       {placeholder}

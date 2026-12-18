@@ -1,4 +1,6 @@
 <script lang="ts">
+import { parseRef } from "#lib/domain/mentions.ts";
+import { openMention } from "#lib/features/mentions/open.ts";
 import { cn } from "#lib/ui/cn.ts";
 import { renderMarkdown, renderMarkdownSync } from "./markdown.ts";
 
@@ -22,6 +24,14 @@ $effect(() => {
 });
 
 function onclick(e: MouseEvent) {
+  const mention = (e.target as HTMLElement).closest<HTMLElement>(
+    "[data-mention]",
+  );
+  const ref = parseRef(mention?.dataset.mention ?? "");
+  if (ref) {
+    openMention(ref);
+    return;
+  }
   const btn = (e.target as HTMLElement).closest<HTMLButtonElement>(".copy-btn");
   if (!btn?.dataset.code) return;
   void navigator.clipboard.writeText(btn.dataset.code);
