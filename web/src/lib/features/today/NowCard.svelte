@@ -3,7 +3,6 @@ import CalendarClock from "@lucide/svelte/icons/calendar-clock";
 import Pause from "@lucide/svelte/icons/pause";
 import Play from "@lucide/svelte/icons/play";
 import Square from "@lucide/svelte/icons/square";
-import Timer from "@lucide/svelte/icons/timer";
 import { clockTime } from "#lib/domain/dates.ts";
 import { type SessionOwner, timer } from "#lib/domain/sessions.ts";
 import { sessionLabel } from "#lib/features/sessions/label.ts";
@@ -11,10 +10,8 @@ import { sessionUi } from "#lib/features/sessions/sessionUi.svelte.ts";
 import { clock } from "#lib/stores/clock.svelte.ts";
 import { entries } from "#lib/stores/entries.svelte.ts";
 import { sessions } from "#lib/stores/sessions.svelte.ts";
-import Button from "#lib/ui/Button.svelte";
 import { cn } from "#lib/ui/cn.ts";
 import IconButton from "#lib/ui/IconButton.svelte";
-import Input from "#lib/ui/Input.svelte";
 
 let {
   idle,
@@ -58,17 +55,15 @@ function startFree(e: Event) {
 
 <!-- What runs or is paused, else the block on now, else a way to start when
      nothing is next. The timer counts the day's time on it, across pauses. -->
-{#if working || block || idle}
-<section aria-label={working ? (running ? "Working on" : "Paused") : "Now"} class={cn("rounded-xl py-4 pr-4 pl-5", working ? "bg-focus/14" : "bg-fill/60")}>
-  {#if working}
-    <div class="flex items-center gap-2">
-      <div class="min-w-0 flex-1">
+{#if working || (block && owner) || idle}
+  <section aria-label={working ? (running ? "Working on" : "Paused") : "Now"}
+    class={cn("flex items-center gap-2 rounded-xl py-3 pr-3 pl-5 has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-accent/50", running ? "bg-focus/14" : "bg-fill/60")}>
+    {#if working}
+      <div class="min-w-0 flex-1 py-1">
         {#if running}
-          <button type="button" class="line-clamp-2 max-w-full text-left font-medium [overflow-wrap:anywhere] hover:underline" onclick={() => sessionUi.edit(running)}>
-            {sessionLabel(running)}
-          </button>
+          <button type="button" class="block max-w-full truncate text-left font-medium hover:underline" onclick={() => sessionUi.edit(running)}>{sessionLabel(running)}</button>
         {:else}
-          <p class="line-clamp-2 font-medium [overflow-wrap:anywhere]">{sessionLabel(working)}</p>
+          <p class="truncate font-medium">{sessionLabel(working)}</p>
         {/if}
         <p class="flex items-baseline gap-2 {running ? 'text-focus' : 'text-fg-muted'}">
           <span class="text-2xl font-semibold tabular-nums" role="timer">{timer(sessions.today(working))}</span>
@@ -82,20 +77,18 @@ function startFree(e: Event) {
         <IconButton icon={Square} label="Stop" size="lg" class={round} onclick={() => sessions.stop()} />
         <IconButton icon={Play} label="Resume" size="lg" class="{round} {filled}" onclick={() => sessions.resume()} />
       {/if}
-    </div>
-  {:else if block && owner}
-    <div class="flex items-center gap-3">
-      <div class="min-w-0 flex-1">
-        <p class="flex items-center gap-1.5 text-sm font-medium text-fg-muted"><CalendarClock class="size-3.5" strokeWidth={2} />Now<span class="text-fg-subtle">· Until {clockTime(new Date(block.end))}</span></p>
-        <p class="truncate text-lg font-semibold">{block.title}</p>
+    {:else if block && owner}
+      <div class="min-w-0 flex-1 py-1">
+        <p class="truncate font-medium">{block.title}</p>
+        <p class="flex items-center gap-1.5 text-sm text-fg-muted"><CalendarClock class="size-3.5" strokeWidth={2} />Until {clockTime(new Date(block.end))}</p>
       </div>
-      <Button icon={Play} variant="focus" class="rounded-full font-semibold [&_svg]:fill-current" onclick={() => owner && sessions.start(owner)}>Start</Button>
-    </div>
-  {:else}
-    <form class="flex items-center gap-2" onsubmit={startFree}>
-      <Input bind:value={title} icon={Timer} placeholder="What are you working on?" aria-label="Session title" class="flex-1" autocomplete="off" />
-      <Button icon={Play} variant="focus" type="submit" class="rounded-full font-semibold [&_svg]:fill-current">Start</Button>
-    </form>
-  {/if}
-</section>
+      <IconButton icon={Play} label="Start {block.title}" size="lg" class="{round} {filled}" onclick={() => owner && sessions.start(owner)} />
+    {:else}
+      <form class="contents" onsubmit={startFree}>
+        <input bind:value={title} placeholder="What are you working on?" aria-label="Session title" autocomplete="off"
+          class="h-ctl-lg min-w-0 flex-1 rounded-md bg-transparent text-base font-medium outline-none placeholder:font-normal placeholder:text-fg-subtle" />
+        <IconButton icon={Play} label="Start" type="submit" size="lg" class="{round} {filled}" />
+      </form>
+    {/if}
+  </section>
 {/if}

@@ -35,7 +35,8 @@ tap** for larger steps. Logged amounts keep the goal that was in effect when
 they were recorded.
 
 The daily bar shows completed habits first, then lighter partial progress.
-Only completed habits count toward the target marker.
+Only completed habits count toward the target marker. A trophy next to the day
+shows once it is won.
 
 ## Menus
 

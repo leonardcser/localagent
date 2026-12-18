@@ -6,7 +6,6 @@ import Minimize2 from "@lucide/svelte/icons/minimize-2";
 import Plus from "@lucide/svelte/icons/plus";
 import { onMount } from "svelte";
 import { flip } from "svelte/animate";
-import { parseDay } from "#lib/domain/dates.ts";
 import { focusDone, focusOn, maxFocus } from "#lib/domain/day.ts";
 import { noRules } from "#lib/domain/ordering.ts";
 import { flatten, scopeGroups } from "#lib/domain/taskQuery.ts";
@@ -37,10 +36,9 @@ import List from "#lib/ui/List.svelte";
 import ListSection from "#lib/ui/ListSection.svelte";
 import Page from "#lib/ui/Page.svelte";
 import { sortable } from "#lib/ui/sortable.ts";
-import Tooltip from "#lib/ui/Tooltip.svelte";
-import { dayStanding } from "./day.svelte.ts";
 import DayProgress from "./DayProgress.svelte";
 import DayStrip from "./DayStrip.svelte";
+import DayWon from "./DayWon.svelte";
 import FocusRow from "./FocusRow.svelte";
 import LateNight from "./LateNight.svelte";
 import NowCard from "./NowCard.svelte";
@@ -62,7 +60,6 @@ let rest = $derived(
   ),
 );
 let restCount = $derived(flatten(rest).length);
-let won = $derived(dayStanding.consistency);
 
 /** Focus tasks go in any order; the first open one is up next. */
 const focusOrder = sortable({
@@ -89,16 +86,10 @@ onMount(() => {
 
 <svelte:head><title>Today · localagent</title></svelte:head>
 
-<Page title="Today" subtitle={parseDay(day).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })} class="px-gutter max-md:pb-24">
+<Page title="Today" class="px-gutter max-md:pb-24">
   {#snippet actions()}
     <LateNight />
-    {#if won.days >= 7}
-      <Tooltip label="Days won of the last 30 with something to win{won.previous.days ? ` · ${won.previous.won} the 30 before` : ''}">
-        {#snippet trigger({ props })}
-          <span {...props} class="mr-1 rounded-full bg-habit-fill/12 px-2.5 py-1 text-sm font-medium text-habit tabular-nums max-sm:hidden">{won.won} of {won.days} days won</span>
-        {/snippet}
-      </Tooltip>
-    {/if}
+    <DayWon {day} tally />
     <IconButton icon={CalendarCheck} label="Plan the day" onclick={() => (planning = true)} />
     <IconButton icon={focusMode.on ? Minimize2 : Maximize2} label={focusMode.on ? 'Leave focus mode' : 'Focus mode'} shortcut="f" class="max-md:hidden" onclick={() => focusMode.toggle()} />
   {/snippet}

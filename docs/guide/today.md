@@ -1,9 +1,12 @@
 # Today
 
-**Today** (`/`, `g t`) is the home page. Two bars show the day: habits against
-the daily target and focus tasks against the focus target. A day is won once
-both are reached. Postponed or unplanned tasks don't lose it. The chip in the
-header counts days won over the last 30 that had something to win.
+**Today** (`/`, `g t`) is the home page. Two bars show the day: habits, with
+the share done, against the daily target, and focus tasks against the focus
+target. A tick on each bar marks the target. A day is won once both are
+reached. Postponed or unplanned tasks don't lose it. The trophy chip in the
+header counts days won over the last 30 that had something to win, and turns
+solid once today is won. In the evening, a line warns of streaks that end
+tonight.
 
 ## When the day ends
 
@@ -27,8 +30,8 @@ from focus or change it.
 ## The page
 
 The **Now** card shows the running or paused session. If there is none, it
-shows the calendar block happening now, or else the next focus task or habit,
-with a button to start working on it. Below are the focus tasks, the next habits in
+shows the calendar block happening now, with a button to start it. When no
+focus task or habit is up next, a field starts a session on anything. Below are the focus tasks, the next habits in
 your routine (stacks kept together), a strip of the day's blocks and sessions,
 and the rest of today's tasks. Press `f` for focus mode, which hides the
 sidebar.
