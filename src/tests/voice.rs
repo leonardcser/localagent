@@ -3,6 +3,30 @@ use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::{accept_async, connect_async, tungstenite::Message};
 
 #[tokio::test]
+async fn read_aloud_sends_only_speakable_content() {
+    let (_dir, mut app, _) = fixture(vec![], 0).await;
+    let seen: Requests = Default::default();
+    let log = seen.clone();
+    Arc::get_mut(&mut app).unwrap().cfg.tts.url = serve(Router::new().route(
+        "/",
+        post(move |Json(body): Json<V>| async move {
+            log.lock().unwrap().push(body);
+            "audio"
+        }),
+    ))
+    .await;
+    let url = format!("{}/api/tts", serve(gateway::router(app)).await);
+    let http = reqwest::Client::new();
+    let read = |text: &str| http.post(&url).json(&json!({"text":text})).send();
+    let response = read("**Open** [calendar](task:123). ✅").await.unwrap();
+    assert_eq!(response.text().await.unwrap(), "audio");
+    assert_eq!(read("🎉").await.unwrap().status(), 204);
+    let requests = seen.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0]["input"], "Open calendar.");
+}
+
+#[tokio::test]
 async fn delayed_correction_revises_only_its_line_while_audio_continues() {
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         let (_dir, mut app, _) = fixture(vec![], 0).await;
@@ -205,7 +229,7 @@ async fn round_trip() {
                 "tasks",
                 json!({"items":[{"action":"create","title":"Call Michael"}]}),
             ),
-            json!({"content":"Created Call Michael."}),
+            json!({"content":"Created **Call Michael**. ✅"}),
             json!({"content":"Call Michael"}),
         ],
         3,
@@ -284,7 +308,7 @@ async fn round_trip() {
         assert!(voice.contains(part));
     }
     let follow_up = calls[3]["messages"].to_string();
-    assert!(follow_up.contains("Created Call Michael."));
+    assert!(follow_up.contains("Created **Call Michael**. ✅"));
     assert!(follow_up.contains("tool_call_id"));
     assert_eq!(app.db.list("sessions").unwrap().len(), 1);
 }

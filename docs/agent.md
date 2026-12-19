@@ -86,6 +86,10 @@ closing or reloading the page, or discard the recording.
 
 ## Voice calls
 
+**Read aloud** speaks the message without Markdown formatting, emoji or
+link destinations. It skips fenced code and struck-out text. Chat keeps
+the original formatting, including links you can open.
+
 Use the phone button in chat for a hands-free call. Each call starts a
 new session, even when the model is already loaded. A short chime plays
 once the voice engine is ready to listen. If speech arrives in a burst, it

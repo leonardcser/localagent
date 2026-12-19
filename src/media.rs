@@ -173,12 +173,14 @@ async fn transcribe(State(a): State<Shared>, m: Multipart) -> Api {
     Ok(Json(extract_bytes(&a, "stt", &name, b).await?))
 }
 async fn tts(State(a): State<Shared>, Json(p): Json<V>) -> Api<Response> {
+    let input = crate::speech::plain(text(&p, "text"));
+    if input.is_empty() {
+        return Ok(axum::http::StatusCode::NO_CONTENT.into_response());
+    }
     let svc = &a.cfg.tts;
     let resp = svc
         .request(&a.http, Method::POST, "")?
-        .json(
-            &json!({"model":svc.model,"voice":svc.user,"input":p["text"],"response_format":"wav"}),
-        )
+        .json(&json!({"model":svc.model,"voice":svc.user,"input":input,"response_format":"wav"}))
         .send()
         .await?
         .error_for_status()?;

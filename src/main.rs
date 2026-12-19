@@ -6,6 +6,7 @@ mod media;
 mod planning;
 mod push;
 mod schedule;
+mod speech;
 mod store;
 #[cfg(test)]
 mod tests;

@@ -27,7 +27,8 @@ class ReadAloud {
     const abort = new AbortController();
     this.abort = abort;
     try {
-      await playWavStream(await speech(text, abort.signal), this.player);
+      const stream = await speech(text, abort.signal);
+      if (stream) await playWavStream(stream, this.player);
     } catch (err) {
       if (!abort.signal.aborted) {
         reportError(err, "Couldn't read the message");

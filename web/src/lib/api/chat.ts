@@ -71,13 +71,14 @@ export function mediaUrl(name: string): string {
 export async function speech(
   text: string,
   signal: AbortSignal,
-): Promise<ReadableStream<Uint8Array>> {
+): Promise<ReadableStream<Uint8Array> | null> {
   const res = await fetch("/api/tts", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text }),
     signal,
   });
+  if (res.status === 204) return null;
   if (!res.ok || !res.body) throw new Error(`Speech failed (${res.status})`);
   return res.body;
 }

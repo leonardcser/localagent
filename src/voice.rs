@@ -284,7 +284,10 @@ async fn worker(app: Shared, mut jobs: mpsc::Receiver<Job>, results: mpsc::Sende
         let result = match execute(&app, job).await {
             Ok(reply) => format!(
                 "result done\n{}",
-                reply.chars().take(3000).collect::<String>()
+                crate::speech::plain(&reply)
+                    .chars()
+                    .take(3000)
+                    .collect::<String>()
             ),
             Err(e) if e.is::<agent::Stopped>() => "result stopped".into(),
             Err(e) => {
