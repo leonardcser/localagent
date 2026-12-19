@@ -12,6 +12,9 @@ screens, hold before dragging. Choose:
 Timed entries remember your choice on this device. The all-day row and month
 cells create all-day events and date-only tasks.
 
+The all-day row keeps the same height from week to week. Drag its bottom edge to
+show more or fewer items. The choice is remembered on this device.
+
 From the title, press `Tab` then `Left` or `Right` to change type. `Enter`
 creates the entry and `Esc` cancels.
 
