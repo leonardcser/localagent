@@ -85,6 +85,7 @@ function onkeydown(e: KeyboardEvent) {
   aria-label={label}
   aria-pressed={selected}
   data-item={key(item)}
+  data-active={selected || undefined}
   class={cn(
     "@container group flex min-w-0 cursor-default [--muted:var(--color-fg-muted)] overflow-hidden rounded-sm px-1.5 text-sm outline-offset-1 [-webkit-touch-callout:none]",
     segment ? "absolute z-[1] touch-manipulation" : "h-5.5 shrink-0 touch:h-6",

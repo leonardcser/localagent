@@ -75,7 +75,7 @@ class TaskUi {
   }
 
   /** Opens a task in place (side panel on desktop, sheet on iPhone). */
-  open(id: string, picker: Picker | null = null) {
+  async open(id: string, picker: Picker | null = null) {
     this.closing = null;
     this.cursor = id;
     this.picker = picker;
@@ -83,8 +83,8 @@ class TaskUi {
       this.selected = new Set([id]);
     if (this.openId === id) return;
     // Switching tasks replaces the entry; only the first open adds one.
-    if (this.openId) setState({ ...page.state, taskId: id }, true);
-    else setState({ taskId: id, opened: true }, false);
+    if (this.openId) await setState({ ...page.state, taskId: id }, true);
+    else await setState({ taskId: id, opened: true }, false);
   }
 
   close() {
@@ -93,7 +93,7 @@ class TaskUi {
     if (page.state.opened) {
       this.closing = id;
       history.back();
-    } else setState({ ...page.state, taskId: undefined }, true);
+    } else void setState({ ...page.state, taskId: undefined }, true);
   }
 
   /** Plain click: cursor, single selection, open. */
@@ -152,7 +152,7 @@ class TaskUi {
 
 /** Changes `page.state` in place, adding a history entry unless `replace`. */
 function setState(state: App.PageState, replace: boolean) {
-  void goto(page.url.href, { shallow: true, replace, state });
+  return goto(page.url.href, { shallow: true, replace, state });
 }
 
 export const taskUi = new TaskUi();

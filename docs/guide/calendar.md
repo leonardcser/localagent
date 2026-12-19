@@ -21,6 +21,17 @@ Events can repeat (RFC 5545 rules), and have a location, reminders and a
 status. They can also show as free time. Changing an occurrence of a repeating
 event asks whether to change only that one or the whole series.
 
+## Getting around
+
+On wide screens, scroll sideways in the day and week views to move through
+time. Each swipe lands on the next or previous day or week, as does a notch of
+a mouse wheel with `Shift` held. The arrow buttons and the `Left` and `Right`
+keys do the same, and `t` goes back to today. On a phone, swipe to change day.
+
+What you open on a wide screen shows in a drawer over the last days. If it
+would cover the item, the calendar slides sideways until the item shows, and
+back when you close it. While the drawer is open, you can scroll to any day.
+
 ## Right-click menu
 
 Right-click an item in any view for its actions. Tasks get the same menu as in

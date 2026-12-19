@@ -40,7 +40,7 @@ const wide = new MediaQuery("min-width: 56.25rem");
     <aside
       aria-label={title}
       class={cn(
-        "flex w-90 shrink-0 flex-col border-l border-border bg-bg",
+        "flex w-drawer shrink-0 flex-col border-l border-border bg-bg",
         overlay &&
           "absolute right-0 bottom-0 top-[calc(--spacing(13)+1px)] z-20 shadow-drawer animate-[drawer-in_200ms_var(--ease-out)] touch:top-[calc(--spacing(14)+1px)]",
       )}

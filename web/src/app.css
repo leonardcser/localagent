@@ -78,6 +78,10 @@
   --spacing-icon: 1rem;
   /* The one reading column (lists, chat, settings), gutters included */
   --container-column: 45rem;
+  /* The calendar's column of hours */
+  --spacing-hours: 3.5rem;
+  /* The detail drawer on wide screens */
+  --spacing-drawer: 22.5rem;
 
   /* Radii: chips, controls, rows, popovers, sheets */
   --radius-xs: 0.25rem;
@@ -153,6 +157,7 @@
     --spacing-ctl-sm: 2rem;
     --spacing-ctl-md: 2.5rem;
     --spacing-ctl-lg: 2.75rem;
+    --spacing-hours: 3.25rem;
     --spacing-row: 2.75rem;
     --spacing-gutter: 1rem;
     --spacing-icon: 1.25rem;

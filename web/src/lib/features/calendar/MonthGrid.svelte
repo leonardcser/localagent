@@ -252,7 +252,7 @@ let weekdays = $derived(
             >
           {/if}
           {#if draft?.day === day}
-            <div class="h-5.5 shrink-0 truncate rounded-sm bg-selected px-1.5 text-sm text-fg-muted shadow-[inset_0_0_0_1px_var(--color-accent)]">
+            <div data-active class="h-5.5 shrink-0 truncate rounded-sm bg-selected px-1.5 text-sm text-fg-muted shadow-[inset_0_0_0_1px_var(--color-accent)]">
               {draft.label}
             </div>
           {/if}

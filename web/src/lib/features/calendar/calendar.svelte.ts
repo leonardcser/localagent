@@ -133,7 +133,7 @@ class CalendarState {
   }
 
   selectTask(id: string) {
-    openTask(id);
+    void openTask(id);
   }
 
   selectEntry(o: Pick<Occurrence, "entryId" | "recurrenceId">) {
@@ -171,10 +171,13 @@ class CalendarState {
 
 export const calendar = new CalendarState();
 
-/** Opens a task in the shared task detail, in place of the calendar's editor. */
-export function openTask(id: string) {
+/**
+ * Opens a task in the shared task detail, in place of the calendar's editor.
+ * The editor closes once the task is in, so the drawer never shuts in between.
+ */
+export async function openTask(id: string) {
+  await taskUi.open(id);
   calendar.close();
-  taskUi.open(id);
 }
 
 /** The change already made to one occurrence, without its id. */

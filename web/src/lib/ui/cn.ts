@@ -6,7 +6,16 @@ import { extendTailwindMerge } from "tailwind-merge";
 const merge = extendTailwindMerge({
   extend: {
     theme: {
-      spacing: ["ctl-sm", "ctl-md", "ctl-lg", "row", "gutter", "icon"],
+      spacing: [
+        "ctl-sm",
+        "ctl-md",
+        "ctl-lg",
+        "row",
+        "gutter",
+        "icon",
+        "drawer",
+        "hours",
+      ],
       text: ["xs", "sm", "base", "lg", "xl"],
     },
   },

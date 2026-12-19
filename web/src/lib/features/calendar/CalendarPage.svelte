@@ -34,6 +34,7 @@ import { tasks } from "#lib/stores/tasks.svelte.ts";
 import { weekStart as weekPreference } from "#lib/stores/weekStart.svelte.ts";
 import Button from "#lib/ui/Button.svelte";
 import Calendar from "#lib/ui/Calendar.svelte";
+import { cn } from "#lib/ui/cn.ts";
 import Dialog from "#lib/ui/Dialog.svelte";
 import IconButton from "#lib/ui/IconButton.svelte";
 import Page from "#lib/ui/Page.svelte";
@@ -41,6 +42,7 @@ import SegmentedControl from "#lib/ui/SegmentedControl.svelte";
 import Toolbar from "#lib/ui/Toolbar.svelte";
 import CalendarContextMenu from "./CalendarContextMenu.svelte";
 import CalendarFilter from "./CalendarFilter.svelte";
+import { DaySwipe } from "./daySwipe.svelte.ts";
 import {
   calendar,
   moveOccurrence,
@@ -55,10 +57,12 @@ import {
   type CalendarItem,
   type EntryItem,
   itemKey,
+  key,
   occurrenceId,
 } from "./items.ts";
 import ScopeDialog from "./ScopeDialog.svelte";
 import MonthGrid from "./MonthGrid.svelte";
+import { PeriodStrip } from "./periodStrip.svelte.ts";
 import TimeGrid from "./TimeGrid.svelte";
 import { projects } from "#lib/stores/projects.svelte.ts";
 import { sessions } from "#lib/stores/sessions.svelte.ts";
@@ -117,6 +121,12 @@ let selectedKey = $derived(
       : undefined,
 );
 let draft = $derived(selection?.kind === "draft" ? selection.draft : undefined);
+/** When the selection starts: it changes as the selection moves. */
+let selectedAt = $derived.by(() => {
+  if (draft) return draft.day;
+  const item = items.find((i) => key(i) === selectedKey);
+  return item?.kind === "task" ? item.day : item?.start;
+});
 
 // Load the entries of the period on screen; the iPhone's day view loads its
 // week for the dots of the week strip.
@@ -124,7 +134,9 @@ $effect(() => {
   const shown =
     view === "month"
       ? weeks.flat()
-      : viewDays("week", calendar.anchor, weekStart);
+      : wide.current
+        ? strip.days
+        : viewDays("week", calendar.anchor, weekStart);
   const range = [
     atMinutes(shown[0], 0),
     atMinutes(addDays(shown[shown.length - 1], 1), 0),
@@ -148,13 +160,37 @@ let grid = $state<{ scrollToStart: () => void }>();
 let monthOpen = $state(false);
 let dragging = $state(false);
 
+// --- Desktop: scroll sideways through time, and clear of the drawer ----------
+
+/** The drawer floats over the last days. */
+let covered = $derived(wide.current && !!(selection || taskUi.openId));
+
+const strip = new PeriodStrip({
+  scroller: () => scrollEl,
+  first: () => days[0] ?? calendar.anchor,
+  length: () => (wide.current ? days.length : 0),
+  covered: () => covered,
+  onmove: (steps) => go(steps),
+});
+
+const swipe = new DaySwipe(go, () => dragging);
+
+$effect(() => {
+  void [selectedKey, selectedAt, view, strip.width];
+  if (covered) void tick().then(() => strip.uncover());
+});
+
 function go(step: number) {
   calendar.anchor = shiftAnchor(view, calendar.anchor, step);
 }
 
 function goToday() {
   calendar.anchor = today;
-  void tick().then(() => grid?.scrollToStart());
+  void tick().then(() => {
+    grid?.scrollToStart();
+    // Scrolling to the hour stops the glide to the week.
+    strip.glide();
+  });
 }
 
 function showDay(day: string) {
@@ -292,80 +328,6 @@ onMount(() => {
   };
 });
 
-// --- iPhone: swipe between days ---------------------------------------------
-
-let offset = $state(0);
-let tracking = $state(false);
-let swipe: { x: number; y: number; t: number; axis: "x" | "y" | null } | null =
-  null;
-let swipeEl = $state<HTMLElement>();
-
-$effect(() => {
-  const el = swipeEl;
-  if (!el) return;
-  const start = (e: TouchEvent) => {
-    if (
-      e.touches.length !== 1 ||
-      (e.target as HTMLElement).closest("[data-item]")
-    ) {
-      swipe = null;
-      return;
-    }
-    const t = e.touches[0];
-    swipe = { x: t.clientX, y: t.clientY, t: performance.now(), axis: null };
-  };
-  const move = (e: TouchEvent) => {
-    if (!swipe || dragging) return;
-    const t = e.touches[0];
-    const dx = t.clientX - swipe.x;
-    const dy = t.clientY - swipe.y;
-    if (!swipe.axis) {
-      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-      swipe.axis = Math.abs(dx) > Math.abs(dy) * 1.2 ? "x" : "y";
-    }
-    if (swipe.axis !== "x") return;
-    e.preventDefault();
-    tracking = true;
-    offset = dx;
-  };
-  const end = (e: TouchEvent) => {
-    const s = swipe;
-    swipe = null;
-    if (!s || s.axis !== "x") return;
-    const dx = (e.changedTouches[0]?.clientX ?? s.x) - s.x;
-    const width = el.clientWidth;
-    const fast = Math.abs(dx) / (performance.now() - s.t) > 0.4;
-    tracking = false;
-    if (Math.abs(dx) < width * 0.2 && !(fast && Math.abs(dx) > 30)) {
-      offset = 0;
-      return;
-    }
-    const dir = dx < 0 ? 1 : -1;
-    offset = -dir * width;
-    setTimeout(() => {
-      tracking = true;
-      calendar.anchor = shiftAnchor("day", calendar.anchor, dir);
-      offset = dir * width * 0.35;
-      requestAnimationFrame(() =>
-        requestAnimationFrame(() => {
-          tracking = false;
-          offset = 0;
-        }),
-      );
-    }, 160);
-  };
-  el.addEventListener("touchstart", start, { passive: true });
-  el.addEventListener("touchmove", move, { passive: false });
-  el.addEventListener("touchend", end);
-  el.addEventListener("touchcancel", end);
-  return () => {
-    el.removeEventListener("touchstart", start);
-    el.removeEventListener("touchmove", move);
-    el.removeEventListener("touchend", end);
-    el.removeEventListener("touchcancel", end);
-  };
-});
-
 function detailTitle(selection: Selection): string {
   if (selection.kind === "draft") return `New ${selection.draft.mode}`;
   const entry = entries.byId.get(selection.id);
@@ -385,7 +347,22 @@ showPageDetail(() =>
 );
 </script>
 
-<Page {title} width="full" flush bind:scrollEl class="pb-0">
+<!-- The month has nothing past its last day, so an open drawer adds room to
+     scroll. Closing it takes the room back gradually: the grid slides home. -->
+<Page {title} width="full" flush bind:scrollEl
+  scrollClass={cn(
+    "[&::-webkit-scrollbar:horizontal]:h-0",
+    covered && "scroll-pr-drawer",
+    view !== "month" && "scroll-pl-hours",
+    view !== "month" && wide.current && strip.snap && "snap-x snap-mandatory",
+  )}
+  class={cn(
+    "pb-0",
+    view === "month" &&
+      (covered
+        ? "w-[calc(100%+var(--spacing-drawer))] pr-drawer"
+        : "pr-0 transition-[width,padding] duration-200 ease-out"),
+  )}>
   {#snippet actions()}
     {#if wide.current}
       <Toolbar label="Calendar">
@@ -424,11 +401,12 @@ showPageDetail(() =>
       onday={showDay}
     />
   {:else}
-    <div bind:this={swipeEl}>
+    <div {@attach !wide.current && swipe.attach}>
       <TimeGrid
         bind:this={grid}
         bind:dragging
-        {days}
+        days={wide.current ? strip.days : days}
+        shown={days}
         {items}
         worked={filter.sessions ? sessions.list : []}
         {today}
@@ -436,9 +414,9 @@ showPageDetail(() =>
         {draft}
         scroller={scrollEl}
         showHeader={wide.current && view === "week"}
-        {offset}
-        {tracking}
-        top={wide.current ? undefined : strip}
+        offset={swipe.offset}
+        tracking={swipe.tracking}
+        top={wide.current ? undefined : weekStrip}
         onselect={select}
         oncreate={(d) => calendar.draft(d)}
         onmoveentry={move}
@@ -457,7 +435,7 @@ showPageDetail(() =>
 
 <ScopeDialog />
 
-{#snippet strip()}
+{#snippet weekStrip()}
   <WeekStrip value={calendar.anchor} {today} {weekStart} {marks} onselect={(d) => (calendar.anchor = d)} />
 {/snippet}
 

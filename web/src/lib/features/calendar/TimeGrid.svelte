@@ -30,6 +30,7 @@ import {
 
 let {
   days,
+  shown = days,
   items,
   worked = [],
   today,
@@ -48,7 +49,10 @@ let {
   oncomplete,
   onday,
 }: {
+  /** The days drawn. Past those in view, they scroll sideways. */
   days: string[];
+  /** The days in view, which share the width. */
+  shown?: string[];
   items: CalendarItem[];
   /** Work sessions, drawn as a strip along each day's left edge. */
   worked?: Session[];
@@ -126,7 +130,7 @@ let raf = 0;
 function locate(x: number, y: number): { day: number; min: number | null } {
   const body = bodyEl?.getBoundingClientRect();
   if (!body) return { day: 0, min: 0 };
-  const gutter = gutterEl?.offsetWidth ?? 0;
+  const gutter = gutterEl?.clientWidth ?? 0;
   const width = (body.width - gutter) / days.length;
   const day = clamp(
     Math.floor((x - body.left - gutter) / width),
@@ -387,7 +391,7 @@ onMount(() => {
 
 // --- Derived layout -------------------------------------------------------
 
-let shown = $derived.by(() => {
+let drawn = $derived.by(() => {
   const p = preview;
   if (!p || p.kind === "create") return items;
   return items.map((item) => {
@@ -405,10 +409,10 @@ let shown = $derived.by(() => {
   });
 });
 
-let segments = $derived(segmentsByDay(shown, days));
-let allDay = $derived(allDayByDay(shown));
+let segments = $derived(segmentsByDay(drawn, days));
+let allDay = $derived(allDayByDay(drawn));
 let allDayRows = $derived(
-  Math.max(0, ...days.map((d) => allDay.get(d)?.length ?? 0)),
+  Math.max(0, ...shown.map((d) => allDay.get(d)?.length ?? 0)),
 );
 // Rows shown: the remembered height, never more than the busiest day needs.
 let allDayLimit = $derived(Math.min(calendar.allDayRows, allDayRows));
@@ -486,7 +490,7 @@ function weekday(day: string) {
 export function scrollToStart() {
   if (!scroller || !bodyEl) return;
   // Start on a whole hour with room above it, so its label is not clipped.
-  const target = days.includes(today)
+  const target = shown.includes(today)
     ? Math.max(0, Math.floor(nowMinutes / 60) * 60 - 120)
     : 7 * 60;
   const body = bodyEl.getBoundingClientRect();
@@ -501,18 +505,24 @@ export function scrollToStart() {
     12;
 }
 
+/** The hours column stays in place: the days scroll by under it. */
+const gutter = "sticky left-0 z-15 bg-bg";
+/** Its edge covers the one of the day next to it. */
+const gutterEdge = "-mr-px border-r border-border";
+
 let cols = $derived(
-  `grid-template-columns: var(--cal-gutter) repeat(${days.length}, minmax(0, 1fr))`,
+  `grid-template-columns: var(--spacing-hours) repeat(${days.length}, minmax(0, 1fr))`,
 );
 </script>
 
-<div {@attach dismissFirst} class="flex flex-col overflow-x-clip [--cal-gutter:3.5rem] [--hour:3rem] touch:[--cal-gutter:3.25rem] touch:[--hour:3.5rem]">
+<div {@attach dismissFirst} class="flex flex-col overflow-x-clip [--hour:3rem] touch:[--hour:3.5rem]"
+  style:width="calc(var(--spacing-hours) + (100% - var(--spacing-hours)) * {days.length / shown.length})">
   <!-- Sticky head: day names and the all-day row share the body's columns. -->
   <div bind:this={headEl} class="sticky top-0 z-20 bg-bg">
     {#if top}{@render top()}{/if}
     {#if showHeader}
       <div class="grid border-b border-border" style={cols}>
-        <div></div>
+        <div class={gutter}></div>
         {#each days as day (day)}
           {@const isToday = day === today}
           <button
@@ -533,7 +543,7 @@ let cols = $derived(
       </div>
     {/if}
     <div bind:this={allDayEl} class="group/allday relative grid border-b border-border" style={cols}>
-      <div class="flex items-start justify-end pt-1.5 pr-2 text-xs text-fg-subtle">All day</div>
+      <div class={cn("flex items-start justify-end pt-1.5 pr-2 text-xs text-fg-subtle", gutter, gutterEdge)}>All day</div>
       {#each days as day (day)}
         {@const list = allDay.get(day) ?? []}
         {@const limit = list.length <= allDayLimit ? list.length : Math.max(0, allDayLimit - 1)}
@@ -566,7 +576,7 @@ let cols = $derived(
             </button>
           {/if}
           {#if ghostDays.has(day)}
-            <div class="flex h-5.5 items-center rounded-sm bg-selected px-1.5 text-sm text-fg-muted shadow-[inset_0_0_0_1px_var(--color-accent)] touch:h-6">
+            <div data-active class="flex h-5.5 items-center rounded-sm bg-selected px-1.5 text-sm text-fg-muted shadow-[inset_0_0_0_1px_var(--color-accent)] touch:h-6">
               <span class="truncate">{draft?.label}</span>
             </div>
           {/if}
@@ -587,7 +597,7 @@ let cols = $derived(
 
   <!-- Hour grid -->
   <div bind:this={bodyEl} class="relative grid h-[calc(var(--hour)*24)] select-none" style={cols}>
-    <div bind:this={gutterEl} class="relative" aria-hidden="true">
+    <div bind:this={gutterEl} class={cn(gutter, gutterEdge)} aria-hidden="true">
       {#each hours as h (h)}
         <span
           class="absolute right-2 -translate-y-1/2 text-xs tabular-nums text-fg-subtle"
@@ -595,11 +605,11 @@ let cols = $derived(
         >
       {/each}
     </div>
-    {#each days as day (day)}
+    {#each days as day, i (day)}
       {@const isToday = day === today}
       <div
         role="presentation"
-        class="relative min-w-0 border-l border-border transition-transform duration-200 ease-out bg-[linear-gradient(var(--color-border)_1px,transparent_1px)] bg-size-[100%_var(--hour)] bg-position-[0_-1px]"
+        class="{i % shown.length ? '' : 'snap-start snap-always'} relative min-w-0 border-l border-border transition-transform duration-200 ease-out bg-[linear-gradient(var(--color-border)_1px,transparent_1px)] bg-size-[100%_var(--hour)] bg-position-[0_-1px]"
         style:transform={offset ? `translateX(${offset}px)` : undefined}
           style:transition={tracking ? "none" : undefined}
         onpointerdown={(e) => {
@@ -628,6 +638,7 @@ let cols = $derived(
           {@const compact = bottom - top < 45}
           {@const task = !preview && draft?.mode === 'task'}
           <div
+            data-active
             class={cn("pointer-events-none absolute right-0.5 left-px z-10 flex overflow-hidden rounded-sm bg-selected px-1.5 text-sm shadow-[inset_0_0_0_1px_var(--color-accent)]",
               compact ? "items-center gap-1.5" : "flex-col py-1")}
             style:top={pct(top)}
@@ -661,7 +672,7 @@ let cols = $derived(
             class="pointer-events-none absolute inset-x-0 z-10 h-0.5 -translate-y-1/2 bg-accent"
             style:top={pct(nowMinutes)}
           >
-            <span class="absolute top-1/2 -left-1 size-2 -translate-y-1/2 rounded-full bg-accent"></span>
+            <span class="absolute top-1/2 left-0 size-2 -translate-y-1/2 rounded-full bg-accent"></span>
           </div>
         {/if}
       </div>

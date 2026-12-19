@@ -14,6 +14,7 @@ let {
   actions,
   leading,
   footer,
+  scrollClass,
   class: className,
   children,
 }: {
@@ -43,6 +44,8 @@ let {
   leading?: Snippet;
   /** Pinned under the scroll area (a composer). */
   footer?: Snippet;
+  /** Extra classes for the scroll area around the content. */
+  scrollClass?: string;
   class?: string;
   children: Snippet;
 } = $props();
@@ -68,7 +71,7 @@ const widths = { column: "max-w-column", full: "" };
   </header>
   <div
     bind:this={scrollEl}
-    class="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+    class={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", scrollClass)}
     {onscroll}
   >
     <!-- Page blocks (an add row, groups, a grid) stack with one gap, the same
