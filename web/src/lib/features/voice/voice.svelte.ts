@@ -69,6 +69,7 @@ class Voice {
   private output: GainNode | null = null;
   private audio: HTMLAudioElement | null = null;
   private readyCue: Promise<AudioBuffer | null> | null = null;
+  private cueGain: GainNode | null = null;
   private ws: WebSocket | null = null;
   private nextId = 0;
   /** How many views the agent had shown before this call. */
@@ -96,13 +97,13 @@ class Voice {
       this.agentWorking =
         false;
 
-    // Created synchronously inside the gesture, before any await.
+    // Select the iOS audio route before opening the context inside the gesture.
+    const session = (navigator as AudioSessionNavigator).audioSession;
+    if (session) session.type = "play-and-record";
     const ctx = new AudioContext({ latencyHint: "interactive" });
     this.ctx = ctx;
     const prepared = prepareCapture(ctx);
     this.readyCue = loadCue(ctx);
-    const session = (navigator as AudioSessionNavigator).audioSession;
-    if (session) session.type = "play-and-record";
 
     try {
       const [stream] = await Promise.all([
@@ -155,17 +156,24 @@ class Voice {
       () => this.fail("The microphone was disconnected."),
     );
 
-    // Playback goes through an inline <audio> element: on iOS this keeps
-    // it on the loudspeaker instead of the earpiece while recording.
-    // One node stays connected, so the stream runs on through silences.
+    // An idle GainNode stops producing frames between the cue and speech.
+    // Render real silence so the inline iOS loudspeaker stream stays clocked.
     const output = ctx.createGain();
+    const silence = ctx.createConstantSource();
+    silence.offset.value = 0;
+    silence.connect(output);
+    silence.start();
     const out = ctx.createMediaStreamDestination();
     output.connect(out);
     const audio = new Audio();
     audio.setAttribute("playsinline", "");
     audio.autoplay = true;
     audio.srcObject = out.stream;
-    audio.play().catch(() => {});
+    const cue = this.readyCue;
+    this.readyCue = audio.play().then(
+      () => cue,
+      () => null,
+    );
     this.player = new PcmPlayer({ output, sampleRate: 48000, lead: 0.1 });
     this.output = output;
     this.audio = audio;
@@ -201,6 +209,13 @@ class Voice {
     ws.onmessage = (e) => {
       if (this.ws !== ws) return;
       if (e.data instanceof ArrayBuffer) {
+        // Speech takes priority, even if the cue is still loading or playing.
+        this.readyCue = null;
+        if (this.cueGain) {
+          const gain = this.cueGain;
+          gain.gain.setTargetAtTime(0, gain.context.currentTime, 0.005);
+          this.cueGain = null;
+        }
         this.player?.push(new Uint8Array(e.data));
       } else {
         this.handle(JSON.parse(e.data) as ServerEvent);
@@ -263,11 +278,17 @@ class Voice {
   private async playReadyCue() {
     const ctx = this.ctx;
     const buffer = await this.readyCue;
-    if (!buffer || !ctx || this.ctx !== ctx || !this.output) return;
+    if (!buffer || !ctx || this.ctx !== ctx || !this.output || !this.readyCue)
+      return;
+    const cue = ctx.createGain();
+    this.cueGain = cue;
+    cue.gain.value = 0.5;
+    cue.connect(this.output);
     const source = ctx.createBufferSource();
     source.buffer = buffer;
-    source.connect(this.output);
-    source.start();
+    source.connect(cue);
+    // Prime only the speaker. Capture is already live.
+    source.start(ctx.currentTime + 0.1);
   }
 
   // Both speakers can have an open caption. Finals replace, not append to, partial text.
@@ -313,7 +334,7 @@ class Voice {
     this.player?.stop();
     this.capture = this.player = null;
     this.output = null;
-    this.readyCue = null;
+    this.readyCue = this.cueGain = null;
     if (this.audio) {
       this.audio.srcObject = null;
       this.audio = null;
