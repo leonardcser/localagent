@@ -1,4 +1,8 @@
 <script lang="ts">
+import Mic from "@lucide/svelte/icons/mic";
+import MicOff from "@lucide/svelte/icons/mic-off";
+import Phone from "@lucide/svelte/icons/phone";
+import X from "@lucide/svelte/icons/x";
 import { onMount } from "svelte";
 import ShownItems from "#lib/features/agent/ShownItems.svelte";
 import { voice } from "./voice.svelte.ts";
@@ -69,21 +73,25 @@ onMount(() => {
 
   <footer>
     {#if voice.state === "ended"}
-      <button type="button" onclick={() => voice.stop()}>Close</button>
+      <button type="button" onclick={() => voice.stop()}>
+        <span class="key"><X /></span>Close
+      </button>
     {:else}
       <button type="button" aria-pressed={voice.muted} disabled={voice.state !== "live"} onclick={() => voice.toggleMute()}>
-        {voice.muted ? "Unmute" : "Mute"}
+        <span class="key">{#if voice.muted}<MicOff />{:else}<Mic />{/if}</span>Mute
       </button>
-      <button type="button" class="end" onclick={() => voice.stop()}>End</button>
+      <button type="button" class="end" onclick={() => voice.stop()}>
+        <span class="key"><Phone /></span>End
+      </button>
     {/if}
   </footer>
 </div>
 
 <style>
   .voice {
-    --fg: var(--color-fg, var(--color-text-primary));
-    --muted: var(--color-fg-muted, var(--color-text-muted));
-    --line: var(--color-border, rgba(127, 127, 127, 0.25));
+    --fg: var(--color-fg);
+    --muted: var(--color-fg-muted);
+    --line: var(--color-border);
     position: fixed;
     inset: 0;
     /* Over the app, under the menus and dialogs its shown rows open. */
@@ -170,7 +178,7 @@ onMount(() => {
     font-size: 14px;
   }
   .error {
-    color: var(--color-danger, var(--color-error));
+    color: var(--color-danger);
   }
   .working {
     color: var(--muted);
@@ -182,31 +190,63 @@ onMount(() => {
   footer {
     display: flex;
     justify-content: center;
-    gap: 12px;
+    gap: 56px;
+    padding-block: 12px 20px;
   }
   button {
-    min-width: 96px;
-    height: 36px;
-    padding: 0 16px;
-    border: 1px solid var(--line);
-    border-radius: 18px;
-    background: transparent;
-    color: var(--fg);
-    font: inherit;
-    font-size: 14px;
-    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 13px;
+    -webkit-tap-highlight-color: transparent;
   }
   button:disabled {
-    opacity: 0.5;
-    cursor: default;
+    opacity: 0.4;
   }
-  button[aria-pressed="true"] {
-    background: var(--line);
+  button:focus-visible {
+    outline: none;
   }
-  .end {
-    border-color: transparent;
-    background: var(--color-danger, var(--color-error));
+  button:focus-visible .key {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 3px;
+  }
+  .key {
+    display: grid;
+    place-items: center;
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    background: var(--color-fill-strong);
+    color: var(--fg);
+    transition:
+      background 120ms,
+      color 120ms,
+      filter 120ms;
+  }
+  .key :global(svg) {
+    width: 28px;
+    height: 28px;
+  }
+  button:active .key {
+    filter: brightness(0.8);
+  }
+  button[aria-pressed="true"] .key {
+    background: var(--fg);
+    color: var(--color-bg);
+  }
+  .end .key {
+    background: oklch(0.62 0.23 27);
     color: white;
+  }
+  /* The handset lying down: hanging up. */
+  .end .key :global(svg) {
+    width: 32px;
+    height: 32px;
+    fill: currentColor;
+    stroke: none;
+    transform: rotate(135deg);
   }
   @keyframes pulse {
     50% {
