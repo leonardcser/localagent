@@ -1,4 +1,5 @@
 <script lang="ts">
+import ArrowRight from "@lucide/svelte/icons/arrow-right";
 import CalendarCheck from "@lucide/svelte/icons/calendar-check";
 import ChevronRight from "@lucide/svelte/icons/chevron-right";
 import Maximize2 from "@lucide/svelte/icons/maximize-2";
@@ -146,6 +147,11 @@ onMount(() => {
       {/if}
     {/if}
   </section>
+
+  <a href="/upcoming" class="group flex h-ctl-md shrink-0 items-center border-b border-border text-base font-semibold">
+    Upcoming
+    <ArrowRight class="ml-auto size-4 text-fg-subtle transition-colors duration-100 group-hover:text-fg" />
+  </a>
 </Page>
 
 <AddButton />

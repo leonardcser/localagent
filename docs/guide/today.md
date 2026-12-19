@@ -31,10 +31,11 @@ from focus or change it.
 
 The **Now** card shows the running or paused session. If there is none, it
 shows the calendar block happening now, with a button to start it. When no
-focus task or habit is up next, a field starts a session on anything. Below are the focus tasks, the next habits in
-your routine (stacks kept together), a strip of the day's blocks and sessions,
-and the rest of today's tasks. Press `f` for focus mode, which hides the
-sidebar.
+focus task or habit is up next, a field starts a session on anything. Below are
+the focus tasks, the next habits in your routine (stacks kept together), a strip
+of the day's blocks and sessions, and the rest of today's tasks under **Also
+today**. **Upcoming** at the bottom opens the tasks planned for other days.
+Press `f` for focus mode, which hides the sidebar.
 
 ## Work sessions
 
