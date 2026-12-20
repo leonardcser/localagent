@@ -21,6 +21,13 @@ on those days. Skipping a planned day is no miss, since only the week counts.
 The daily target starts at 80% and can be changed. Open the history calendar
 to review or correct previous days.
 
+## Streaks
+
+The flame on a habit counts its streak, and lights up once the day is done. One
+miss is forgiven, two in a row end the streak. After a miss the flame turns
+orange with a crack, and **Missed yesterday** marks a daily habit you can still
+save today.
+
 ## Stacks
 
 Stack habits that you do together, like a shower, skincare and brushing teeth.

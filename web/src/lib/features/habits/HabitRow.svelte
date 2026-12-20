@@ -10,14 +10,16 @@ import IconBadge from "#lib/features/icons/IconBadge.svelte";
 import HabitRing from "./HabitRing.svelte";
 import RatingPicker from "./RatingPicker.svelte";
 import StreakBadge from "./StreakBadge.svelte";
+import SlipChip from "#lib/ui/SlipChip.svelte";
 import { pop } from "#lib/ui/pop.ts";
 import type { HabitDay, Occurrence } from "#lib/api/types.ts";
 import { weekDays } from "#lib/domain/calendar.ts";
-import { clockTime } from "#lib/domain/dates.ts";
+import { addDays, clockTime } from "#lib/domain/dates.ts";
 import {
   atStake,
   cadence,
   schedule,
+  scheduled,
   isDone,
   letGo,
   maxSegments,
@@ -178,7 +180,7 @@ let action = $derived(
           {#if kind === 'times'}<span class="tabular-nums">{entry.amount}/{entry.goal} today</span>{/if}
           {#if run.count}<span class="sr-only">{run.count}-{habit.weeklyGoal ? 'week' : 'day'} streak</span>{/if}
           {#if risk && run.fragile}
-            <span class={clock.evening ? 'font-medium text-streak' : ''}>Don't miss twice</span>
+            <SlipChip urgent>{scheduled(habit, addDays(day, -1)) ? 'Missed yesterday' : 'Missed last time'}</SlipChip>
           {/if}
           {#if counter}
             <span class="tabular-nums [overflow-wrap:anywhere]" aria-live="polite"><span class="font-medium text-fg">{entry.amount}</span> / {entry.goal} {habit.unit}</span>
