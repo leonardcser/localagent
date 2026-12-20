@@ -20,7 +20,8 @@ import { taskUi } from "./taskUi.svelte.ts";
 
 let { task }: { task: Task } = $props();
 // A task that keeps slipping is usually too big or unclear: lead with that.
-let stuck = $derived(slips(task) >= SLIP_LIMIT);
+let slipped = $derived(slips(task, clock.today));
+let stuck = $derived(slipped >= SLIP_LIMIT);
 let ids = $derived([task.id]);
 </script>
 
@@ -43,7 +44,7 @@ let ids = $derived([task.id]);
     <Button {...props} size="sm" variant={stuck ? "secondary" : "ghost"} class={stuck ? "text-streak" : ""}>Decide</Button>
   {/snippet}
   {#if stuck}
-    <p class="max-w-56 px-2 pt-1 pb-1.5 text-sm text-fg-subtle">Postponed {slips(task)} times. Make it smaller, book it, or let it go.</p>
+    <p class="max-w-56 px-2 pt-1 pb-1.5 text-sm text-fg-subtle">Postponed {slipped} times. Make it smaller, book it, or let it go.</p>
     {@render rescue()}
     <MenuSeparator />
     {@render replan()}

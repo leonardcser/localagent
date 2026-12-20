@@ -5,10 +5,13 @@ import X from "@lucide/svelte/icons/x";
 import type { Task } from "#lib/api/types.ts";
 import { duration, durationLabel } from "#lib/domain/dates.ts";
 import { goalOf } from "#lib/domain/goals.ts";
+import { slips } from "#lib/domain/priority.ts";
 import { timer } from "#lib/domain/sessions.ts";
 import { lookColor, lookIcon } from "#lib/features/icons/icons.ts";
 import { toggleDone } from "#lib/features/tasks/actions.ts";
+import PostponedChip from "#lib/features/tasks/PostponedChip.svelte";
 import { taskUi } from "#lib/features/tasks/taskUi.svelte.ts";
+import { clock } from "#lib/stores/clock.svelte.ts";
 import { goals } from "#lib/stores/goals.svelte.ts";
 import { sessions } from "#lib/stores/sessions.svelte.ts";
 import { tasks } from "#lib/stores/tasks.svelte.ts";
@@ -28,6 +31,7 @@ let {
   next?: boolean;
 } = $props();
 let done = $derived(task.status === "done");
+let slipped = $derived(done ? 0 : slips(task, clock.today));
 let running = $derived(sessions.isRunning({ taskId: task.id }));
 let goalId = $derived(goalOf(task, tasks.byId));
 let goal = $derived(goalId ? goals.byId.get(goalId) : undefined);
@@ -40,13 +44,14 @@ let time = $derived(running ? timer(ms) : ms >= 60_000 ? duration(ms) : "");
 {/snippet}
 
 {#snippet meta()}
-  {#if next && !running}<span class="font-medium text-focus">Up next</span>{/if}
+  {#if slipped}<PostponedChip count={slipped} />
+  {:else if next && !running}<span class="font-medium text-focus">Up next</span>{/if}
   {#if goal}
     {@const Icon = lookIcon(goal.icon)}
     <span class="inline-flex min-w-0 items-center gap-1 truncate"><Icon class="size-3 shrink-0" color={lookColor(goal)} strokeWidth={2} />{goal.title}</span>
   {/if}
   {#if time || task.estimateMinutes}
-    <span class="tabular-nums {running ? 'font-medium text-focus' : ''}">
+    <span class="whitespace-nowrap tabular-nums {running ? 'font-medium text-focus' : ''}">
       {time || '0m'}{task.estimateMinutes ? ` of ${durationLabel(task.estimateMinutes)}` : ''}
     </span>
   {/if}
@@ -65,7 +70,7 @@ let time = $derived(running ? timer(ms) : ms >= 60_000 ? duration(ms) : "");
   </span>
 {/snippet}
 
-<ListRow data-task-id={task.id} muted={done} {leading} meta={next || goal || time || task.estimateMinutes ? meta : undefined} {trailing}
+<ListRow data-task-id={task.id} muted={done} {leading} meta={next || slipped || goal || time || task.estimateMinutes ? meta : undefined} {trailing}
   onclick={() => taskUi.open(task.id)}>
   {task.title}
 </ListRow>

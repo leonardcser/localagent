@@ -50,7 +50,7 @@ import {
   priorityLabels,
   priorityTone,
   SLIP_LIMIT,
-  slips,
+  slippedDays,
 } from "#lib/domain/priority.ts";
 import { goalOf } from "#lib/domain/goals.ts";
 import { addBlockFor } from "#lib/features/calendar/calendar.svelte.ts";
@@ -127,7 +127,8 @@ let estimateDraft = $state("");
 let deadlineMode = $state<"date" | "event">("date");
 let percent = $state(0);
 let menuOpen = $state(false);
-let slipped = $derived(slips(task));
+let slipDays = $derived(slippedDays(task, clock.today));
+let slipped = $derived(slipDays.length);
 let focused = $derived(task.focus.includes(clock.today));
 let running = $derived(sessions.isRunning({ taskId: task.id }));
 let goalId = $derived(goalOf(task, tasks.byId));
@@ -693,7 +694,7 @@ const estimates = [15, 30, 45, 60, 90, 120, 180, 240];
   {#if slipped && !closed}
     <div class={cn("mt-3 rounded-md px-3 py-2 text-sm", slipped >= SLIP_LIMIT ? "bg-streak/10" : "bg-fill")}>
       <p class={slipped >= SLIP_LIMIT ? "font-medium text-streak" : "text-fg-muted"}>
-        Postponed {slipped}×, first planned for {parseDay(task.postponed?.[0] ?? clock.today).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
+        Postponed {slipped}×, first planned for {parseDay(slipDays[0]).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
       </p>
       {#if slipped >= SLIP_LIMIT}
         <p class="mt-0.5 text-fg-muted">It keeps slipping. Break it into subtasks below, book time for it, or let it go.</p>

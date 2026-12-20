@@ -36,4 +36,11 @@ export const priorityTone: Record<Priority, string> = {
 /** Postpones after which a task asks to be broken down, booked or dropped. */
 export const SLIP_LIMIT = 3;
 
-export const slips = (t: Task) => t.postponed?.length ?? 0;
+/** Days it was planned for or in focus and not done, oldest first: pushed back,
+ * or left open as a focus task before `today`. */
+export const slippedDays = (t: Task, today: string): string[] =>
+  [
+    ...new Set([...t.postponed, ...t.focus.filter((day) => day < today)]),
+  ].sort();
+
+export const slips = (t: Task, today: string) => slippedDays(t, today).length;

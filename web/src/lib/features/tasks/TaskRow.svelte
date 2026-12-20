@@ -11,12 +11,8 @@ import Timer from "@lucide/svelte/icons/timer";
 import type { Task } from "#lib/api/types.ts";
 import { dueDay, roughDuration } from "#lib/domain/dates.ts";
 import { deadlineOf, dueOf } from "#lib/domain/taskDates.ts";
-import {
-  priorityLabels,
-  priorityTone,
-  SLIP_LIMIT,
-  slips,
-} from "#lib/domain/priority.ts";
+import { priorityLabels, priorityTone, slips } from "#lib/domain/priority.ts";
+import { clock } from "#lib/stores/clock.svelte.ts";
 import { projects } from "#lib/stores/projects.svelte.ts";
 import { sessions } from "#lib/stores/sessions.svelte.ts";
 import { tags as tagStore } from "#lib/stores/tags.svelte.ts";
@@ -28,6 +24,7 @@ import LinkChip from "#lib/ui/LinkChip.svelte";
 import ListRow from "#lib/ui/ListRow.svelte";
 import Tag from "#lib/ui/Tag.svelte";
 import { toggleDone } from "./actions.ts";
+import PostponedChip from "./PostponedChip.svelte";
 import Triage from "./Triage.svelte";
 import { swipe } from "./swipe.ts";
 import { taskUi } from "./taskUi.svelte.ts";
@@ -85,7 +82,7 @@ let project = $derived(
 );
 let spent = $derived(sessions.taskSpent(task.id));
 let working = $derived(sessions.isRunning({ taskId: task.id }));
-let slipped = $derived(slips(task));
+let slipped = $derived(done ? 0 : slips(task, clock.today));
 let flag = $derived(task.priority !== "none");
 let hasMeta = $derived(
   !!(
@@ -125,9 +122,7 @@ let hasMeta = $derived(
       <ProjectMark {project} class="size-3.5" />{project.title}
     </span>
   {/if}
-  {#if slipped && !done}
-    <span class="tabular-nums {slipped >= SLIP_LIMIT ? 'font-medium text-streak' : ''}">Postponed {slipped}×</span>
-  {/if}
+  {#if slipped}<PostponedChip count={slipped} />{/if}
   {#if task.progress !== undefined}
     <span class="tabular-nums text-accent" aria-label="{task.progress}% done">{task.progress}%</span>
   {/if}
