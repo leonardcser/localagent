@@ -2,10 +2,11 @@
 
 **Today** (`/`, `g t`) is the home page. Two bars show the day: habits, with
 the share done, against the daily target, and focus tasks against the focus
-target. A tick on each bar marks the target. A day is won once both are
-reached. Postponed or unplanned tasks don't lose it. The trophy chip in the
-header counts days won over the last 30 that had something to win, and turns
-solid once today is won. In the evening, a line warns of streaks that end
+target. A tick on each bar marks the target, and **3 to go** next to its
+name counts what is left to reach it. A day is won once both are reached.
+Postponed or unplanned tasks don't lose it. The trophy chip in the header
+counts days won over the last 30 that had something to win, and turns solid
+once today is won. In the evening, a line warns of streaks that end
 tonight.
 
 ## When the day ends

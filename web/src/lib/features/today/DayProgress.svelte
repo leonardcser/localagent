@@ -48,9 +48,13 @@ let partial = $derived(
 let any = $derived(score.total || focus.total || weekly.total);
 </script>
 
-{#snippet meter(value: string, bar: ComponentProps<typeof ProgressBar>)}
+{#snippet meter(value: string, left: number, bar: ComponentProps<typeof ProgressBar>)}
   <div class="flex flex-col gap-1.5">
-    <div class="flex items-baseline justify-between"><span class="text-sm text-fg-muted">{bar.label}</span><span class="text-lg font-semibold tabular-nums">{value}</span></div>
+    <div class="flex items-baseline gap-2 text-sm text-fg-muted">
+      {bar.label}
+      {#if left && day >= today}<span class="tabular-nums"><span class="font-medium text-fg">{left}</span> to go</span>{/if}
+      <span class="ml-auto text-lg font-semibold text-fg tabular-nums">{value}</span>
+    </div>
     <ProgressBar {...bar} />
   </div>
 {/snippet}
@@ -58,13 +62,13 @@ let any = $derived(score.total || focus.total || weekly.total);
 {#if any || plan}
   <section aria-label="Progress" class="flex flex-col gap-4">
     {#if useWeek}
-      {@render meter(`${weekly.done}/${weekly.total}`, { label: "Weekly goals", done: weekly.done, total: weekly.total, required: weekly.total })}
+      {@render meter(`${weekly.done}/${weekly.total}`, weekly.total - weekly.done, { label: "Weekly goals", done: weekly.done, total: weekly.total, required: weekly.total })}
     {:else}
       {#if score.total}
-        {@render meter(`${score.percent}%`, { label: "Habits", done: score.done, total: score.total, required: score.required, partial })}
+        {@render meter(`${score.percent}%`, score.remaining, { label: "Habits", done: score.done, total: score.total, required: score.required, partial })}
       {/if}
       {#if focus.total}
-        {@render meter(`${focus.done}/${focus.total}`, { label: "Focus", tone: "focus", done: focus.done, total: focus.total, required: focus.needed })}
+        {@render meter(`${focus.done}/${focus.total}`, focus.remaining, { label: "Focus", tone: "focus", done: focus.done, total: focus.total, required: focus.needed })}
       {:else if plan && day >= today}
         <EmptyPrompt label="Pick up to 3 focus tasks for {day === today ? 'today' : 'this day'}" action="Plan" tone="focus" class="py-2" onclick={plan} />
       {/if}
