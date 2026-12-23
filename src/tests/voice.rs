@@ -2,6 +2,11 @@ use super::*;
 use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::{accept_async, connect_async, tungstenite::Message};
 
+fn saved_history(app: &Shared) -> String {
+    let history = app.db.get("sessions", "chat").unwrap();
+    history.unwrap_or_default().to_string()
+}
+
 #[tokio::test]
 async fn read_aloud_sends_only_speakable_content() {
     let (_dir, mut app, _) = fixture(vec![], 0).await;
@@ -75,7 +80,7 @@ async fn delayed_correction_revises_only_its_line_while_audio_continues() {
             .unwrap();
         peer.next().await.unwrap().unwrap();
         peer.send(Message::text(
-            r#"{"type":"session.ready","input_sample_rate":16000,"output_sample_rate":48000}"#,
+            r#"{"type":"session.ready","input_sample_rate":16000,"output_sample_rate":48000,"result_speech":true,"agent_event_queue":true}"#,
         ))
         .await
         .unwrap();
@@ -123,9 +128,8 @@ async fn delayed_correction_revises_only_its_line_while_audio_continues() {
         let v: V = serde_json::from_str(update.to_text().unwrap()).unwrap();
         assert_eq!(v, json!({"type":"user.revised","line":1,"text":"Call Zoë"}));
         browser.close(None).await.unwrap();
-        while !agent::recent_chat(&app)
-            .unwrap()
-            .contains("User: Call Zoë\nUser: Tomorrow")
+        while !saved_history(&app)
+            .contains("User: Call Zoë\\nUser: Tomorrow")
         {
             tokio::task::yield_now().await;
         }
@@ -154,7 +158,7 @@ async fn only_accepted_voice_work_survives_hangup() {
         let mut peer = accept_async(stream).await.unwrap();
         peer.next().await.unwrap().unwrap();
         for v in [
-            json!({"type":"session.ready","input_sample_rate":16000,"output_sample_rate":48000}),
+            json!({"type":"session.ready","input_sample_rate":16000,"output_sample_rate":48000,"result_speech":true,"agent_event_queue":true}),
             json!({"type":"tool_call","name":"unknown","arguments":{"text":"Do not run"}}),
             json!({"type":"tool_call","name":"delegate","arguments":{"text":"First"}}),
             json!({"type":"tool_call","name":"delegate","arguments":{"text":"Second"}}),
@@ -184,13 +188,12 @@ async fn only_accepted_voice_work_survives_hangup() {
         }
         assert!(interrupted);
         browser.close(None).await.unwrap();
-        assert!(browser.next().await.unwrap().unwrap().is_close());
+        while !browser.next().await.unwrap().unwrap().is_close() {}
         assert!(peer.next().await.unwrap().unwrap().is_close());
         drop(busy);
         loop {
-            let recent = agent::recent_chat(&app).unwrap();
+            let recent = saved_history(&app);
             if recent.contains("Done") && recent.contains("green") {
-                assert!(!recent.contains("Actually red"));
                 break;
             }
             tokio::task::yield_now().await;
@@ -205,11 +208,9 @@ async fn only_accepted_voice_work_survives_hangup() {
         let requests = calls.lock().unwrap();
         assert_eq!(requests.len(), 2);
         assert!(requests[0]["messages"].to_string().contains("Keep this"));
-        assert!(
-            requests[1]["messages"]
-                .to_string()
-                .contains("The color is green.")
-        );
+        let follow_up = requests[1]["messages"].to_string();
+        assert!(follow_up.contains("The color is green."));
+        assert!(!follow_up.contains("Actually red"));
     })
     .await
     .expect("session failed to drain");
@@ -251,9 +252,10 @@ async fn round_trip() {
         serde_json::from_str(peer.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
     assert_eq!(config["type"], "session.start");
     assert_eq!(config["mode"], "delegation");
-    assert!(config["instructions"].as_str().unwrap().contains("Atlas"));
+    let instructions = config["instructions"].as_str().unwrap();
+    assert!(!instructions.contains("Which project?") && !instructions.contains("Atlas"));
     for v in [
-        json!({"type":"session.ready","input_sample_rate":16000,"output_sample_rate":48000,"agent_event_queue":true}),
+        json!({"type":"session.ready","input_sample_rate":16000,"output_sample_rate":48000,"result_speech":true,"agent_event_queue":true}),
         json!({"type":"user.text","text":"Michael needs a call.","final":true}),
         json!({"type":"reply.done","text":"About Atlas?"}),
         json!({"type":"user.text","delta":"Yes.","final":false}),
@@ -265,11 +267,11 @@ async fn round_trip() {
     peer.send(Message::text(r#"{"type":"yield"}"#))
         .await
         .unwrap();
-    let mut working = false;
+    let mut listed = false;
     let mut heard = false;
     loop {
         match browser.next().await.unwrap().unwrap() {
-            Message::Text(s) if s.contains("working") => working = true,
+            Message::Text(s) if s.contains("Create that task") => listed = true,
             Message::Text(s) if s.contains("yield") => break,
             Message::Binary(b) => {
                 assert_eq!(&b[..], &[5, 6]);
@@ -278,7 +280,7 @@ async fn round_trip() {
             _ => {}
         }
     }
-    assert!(working && heard);
+    assert!(listed && heard);
     browser
         .send(Message::Binary(vec![42; 2560].into()))
         .await
@@ -294,19 +296,30 @@ async fn round_trip() {
     assert_eq!(result["type"], "input.text");
     assert_eq!(result["role"], "tool");
     assert_eq!(result["text"], "result done\nCreated Call Michael.");
+    assert_eq!(result["spoken"], "Created Call Michael.");
     assert_eq!(result["agent_event"]["kind"], "result");
+    peer.send(Message::text(r#"{"type":"audio.end","id":"3"}"#))
+        .await
+        .unwrap();
+    loop {
+        let msg = browser.next().await.unwrap().unwrap().into_text().unwrap();
+        if msg.contains("audio.end") {
+            break;
+        }
+    }
+    browser
+        .send(Message::text(r#"{"type":"playback.drained","id":"3"}"#))
+        .await
+        .unwrap();
+    let played: V =
+        serde_json::from_str(peer.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+    assert_eq!(played, json!({"type":"playback.drained","id":"3"}));
     chat("What was that task?").await.unwrap();
     let calls = calls.lock().unwrap();
     let voice = calls[1]["messages"].to_string();
-    for part in [
-        "Your project is Atlas.",
-        "Michael needs a call.",
-        "About Atlas?",
-        "Yes.",
-        "Create that task",
-    ] {
-        assert!(voice.contains(part));
-    }
+    assert!(voice.contains("Your project is Atlas.") && voice.contains("Create that task"));
+    // Captions can be wrong, or already handled. The agent only gets the request.
+    assert!(!voice.contains("Michael needs a call."));
     let follow_up = calls[3]["messages"].to_string();
     assert!(follow_up.contains("Created **Call Michael**. ✅"));
     assert!(follow_up.contains("tool_call_id"));

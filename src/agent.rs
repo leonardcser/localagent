@@ -191,37 +191,6 @@ pub async fn remember_call(app: &Shared, excerpt: String) -> Result<()> {
     app.db.put("sessions", "chat", &json!(items))
 }
 
-// Give a new call conversational context, never tool payloads, images or private reasoning.
-pub fn recent_chat(app: &Shared) -> Result<String> {
-    let history = history(app, "chat")?;
-    let mut messages: Vec<_> = history
-        .iter()
-        .rev()
-        .filter_map(|item| {
-            let (role, content) = match item {
-                HistoryItem::Note(note) if note.context_name() == Some(CALL_NOTE) => {
-                    let excerpt = note.text();
-                    let start = excerpt.ceil_char_boundary(excerpt.len().saturating_sub(2400));
-                    return Some(format!("Recent call: {}", &excerpt[start..]));
-                }
-                HistoryItem::User { content, .. } => ("User", content),
-                HistoryItem::Assistant(step) if step.invocations.is_empty() => {
-                    ("Assistant", step.content.as_ref()?)
-                }
-                _ => return None,
-            };
-            let text = content.text_content();
-            let start = text.ceil_char_boundary(text.len().saturating_sub(800));
-            Some(format!("{role}: {}", &text[start..]))
-        })
-        .take(8)
-        .collect();
-    messages.reverse();
-    let body = messages.join("\n");
-    let start = body.ceil_char_boundary(body.len().saturating_sub(2400));
-    Ok(body[start..].to_string())
-}
-
 // Scheduled relays never run mutations. Persist their history only with delivery.
 pub(crate) async fn event(app: &Shared, message: &str) -> Result<(String, V)> {
     let out = app.client.agent(&app.model)

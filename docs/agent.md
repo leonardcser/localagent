@@ -96,25 +96,35 @@ Use the phone button in chat for a hands-free call. Each call starts a
 new session, even when the model is already loaded. A short chime plays
 once the voice engine is ready to listen. If speech arrives in a burst, it
 plays in order. You can talk over the assistant to interrupt playback
-without stopping the task. Ask about
-tasks, habits or goals and they appear on the call screen while the assistant
-sums them up.
+without stopping the task. Ask about tasks, habits or goals and they appear on
+the call screen while the assistant sums them up.
 
 Captions appear as you speak. With transcription configured, each line can
 be corrected after a pause. The assistant listens directly to your audio and
 does not wait for these edits. Corrections update the call transcript, not
-requests already sent to the agent.
+what the agent is asked to do.
 
 AmphionLive handles conversation and delegates requests to the same agent as
-text chat. Calls start with recent chat context. Delegated requests and results
-appear in chat, including work that finishes after hang-up. A correction runs
-after earlier requests, so it can refer to the record they created. Ask to
-cancel pending work explicitly. Cancellation cannot undo completed changes.
+text chat. The agent gets the request, not the captions. Requests run in the
+background, in order, so you can keep talking or ask for more. The call screen
+lists the last three and shows if they are waiting, working or done. Each
+result is spoken once, when neither of you is talking. Say "let me think" and
+results wait until you speak again. If you interrupt a result, it is not
+repeated, but you can ask about it or read it in chat.
+
+The voice model starts each call fresh, but the agent remembers earlier chats
+and calls. Delegated requests and results appear in chat, including work that
+finishes after hang-up. A correction runs after earlier requests, so it can
+refer to the record they created. Ask to cancel pending work explicitly.
+Cancellation cannot undo completed changes.
+
+To find out why a call went wrong, look in `calls/` in the data directory. It
+holds one timeline for each of the last 50 calls: captions, requests, results
+and engine lag, without audio.
 
 ## Memory
 
-Text chat and voice share one history. A short transcript of the latest
-conversation that did not require an action is saved for follow-ups, not
-posted as chat messages. CLI and scheduled events keep independent histories.
-Before summarizing older exchanges, the agent tries to save important details
-to daily notes in `workspace/memory`.
+Text chat and voice share one history. A short transcript of the latest call
+is saved for follow-ups, not posted as chat messages. CLI and scheduled events
+keep independent histories. Before summarizing older exchanges, the agent tries
+to save important details to daily notes in `workspace/memory`.

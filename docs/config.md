@@ -4,7 +4,7 @@
 
 `LOCALAGENT_HOME` defaults to `.localagent` in the working directory. Start
 with a fresh directory. It holds `config.json`, `localagent.sqlite`, uploads,
-and a `workspace` for memory and skills. Run one gateway per data directory.
+voice call timelines in `calls`, and a `workspace` for memory and skills. Run one gateway per data directory.
 
 ## config.json
 
@@ -61,14 +61,15 @@ These keys take objects with `url`, `key_env`, `model` and `user`:
 - `voice.url`: trusted AmphionLive 1.0 WebSocket endpoint, for example
   `ws://ai:8203/ws`. Use the 9B server in delegation mode with `--user-asr`
   for captions, `--continuation` for long calls and `--no-memory-tool`.
-  The gateway sends recent chat context and microphone audio to this endpoint.
+  The gateway sends microphone audio and agent results to this endpoint.
   PCM16 is 16 kHz up and 48 kHz down. The server selects the model and voice.
   When `stt.url` is configured, the gateway also sends completed speech
   segments to that endpoint to refine live captions. Use a trusted server
   supporting OpenAI multipart WAV uploads and `stream=true` transcription
   deltas, such as vLLM with Whisper Large V3. Set `stt.model` to select a model
   or leave it empty for the router default. Without `stt`, calls use native
-  captions only. `tts` is for read-aloud, not live calls.
+  captions only. `tts` is for read-aloud, not live calls. The server must
+  support spoken results (`result_speech` in `session.ready`).
 - `location`: Home Assistant base URL, with the entity ID in `user`.
 
 The gateway resumes queued image requests on restart. The image provider must

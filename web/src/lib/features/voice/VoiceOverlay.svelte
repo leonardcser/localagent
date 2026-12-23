@@ -1,11 +1,24 @@
 <script lang="ts">
+import Ban from "@lucide/svelte/icons/ban";
+import Check from "@lucide/svelte/icons/check";
+import CircleAlert from "@lucide/svelte/icons/circle-alert";
+import Clock from "@lucide/svelte/icons/clock";
 import Mic from "@lucide/svelte/icons/mic";
 import MicOff from "@lucide/svelte/icons/mic-off";
 import Phone from "@lucide/svelte/icons/phone";
 import X from "@lucide/svelte/icons/x";
 import { onMount } from "svelte";
 import ShownItems from "#lib/features/agent/ShownItems.svelte";
-import { voice } from "./voice.svelte.ts";
+import Spinner from "#lib/ui/Spinner.svelte";
+import { type VoiceRequest, voice } from "./voice.svelte.ts";
+
+const LABELS: Record<VoiceRequest["state"], string> = {
+  queued: "Waiting",
+  working: "Working",
+  done: "Done",
+  failed: "Failed",
+  stopped: "Stopped",
+};
 
 let overlayEl = $state<HTMLElement>();
 let captionsEl = $state<HTMLElement>();
@@ -67,8 +80,21 @@ onMount(() => {
   {#if voice.error}
     <p class="error">{voice.error}</p>
   {/if}
-  {#if voice.agentWorking}
-    <p class="working">Working on it</p>
+  {#if voice.requests.length}
+    <ul class="requests" aria-label="Requests">
+      {#each voice.requests.slice(-3) as r (r.id)}
+        <li class={r.state}>
+          <span class="state" role="img" aria-label={LABELS[r.state]}>
+            {#if r.state === "working"}<Spinner />
+            {:else if r.state === "done"}<Check />
+            {:else if r.state === "failed"}<CircleAlert />
+            {:else if r.state === "stopped"}<Ban />
+            {:else}<Clock />{/if}
+          </span>
+          <span class="request">{r.text}</span>
+        </li>
+      {/each}
+    </ul>
   {/if}
 
   <footer>
@@ -171,19 +197,47 @@ onMount(() => {
     color: var(--muted);
     text-align: center;
   }
-  .error,
-  .working {
+  .error {
     margin: 0;
     text-align: center;
     font-size: 14px;
-  }
-  .error {
     color: var(--color-danger);
   }
-  .working {
+  .requests {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+    max-width: 640px;
+    margin: 0 auto;
+    font-size: 14px;
     color: var(--muted);
   }
-  .working,
+  .requests li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .requests .working {
+    color: var(--fg);
+  }
+  .failed .state {
+    color: var(--color-danger);
+  }
+  .state {
+    display: grid;
+    flex: none;
+  }
+  .state :global(svg) {
+    width: 16px;
+    height: 16px;
+  }
+  .request {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .status.waiting {
     animation: pulse 1.4s ease-in-out infinite;
   }

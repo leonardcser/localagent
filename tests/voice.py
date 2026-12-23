@@ -11,6 +11,19 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 
+REQUESTS = [
+    {"id": i + 1, "text": text, "state": state}
+    for i, (text, state) in enumerate(
+        [
+            ("What is on my calendar?", "done"),
+            ("Add a task to buy milk tomorrow.", "done"),
+            ("Create a task to call the dentist.", "working"),
+            ("Remind me to renew my passport.", "queued"),
+        ]
+    )
+]
+
+
 def run(browser, listen, rate, early_reply):
     page = browser.new_page(
         permissions=["microphone"], viewport={"width": 375, "height": 790}
@@ -38,19 +51,30 @@ def run(browser, listen, rate, early_reply):
             return play.call(this).then(() => new Promise(r => window.release = r));
         };
     """)
-    mic = []
+    mic, played = [], []
 
     def start(ws):
-        ws.on_message(lambda data: mic.append(len(data)))
+        ws.on_message(
+            lambda data: played.append(json.loads(data))
+            if isinstance(data, str)
+            else mic.append(len(data))
+        )
         ws.send(json.dumps({"type": "session.ready"}))
         if early_reply:
             ws.send(b"\x00\x40" * 7680)  # 160 ms of half-scale PCM
+            ws.send(json.dumps({"type": "audio.end", "id": "1"}))
+            assert not played
+        ws.send(json.dumps({"type": "requests", "items": REQUESTS}))
 
     page.route_web_socket("**/api/voice", start)
     page.goto(f"http://{listen}/agent")
     page.get_by_role("button", name="Start a voice call").first.click()
     page.wait_for_function("window.release && peaks.length >= 40", timeout=5000)
     assert mic and mic[0] == 2560
+    assert played == ([{"type": "playback.drained", "id": "1"}] if early_reply else [])
+    rows = page.get_by_role("list", name="Requests").get_by_role("listitem")
+    assert rows.all_inner_texts() == [r["text"] for r in REQUESTS[-3:]]
+    assert rows.get_by_role("img", name="Working").count() == 1
     before = page.evaluate("() => { release(); return peaks; }")
     assert (max(before) > 0.4) == early_reply
     page.wait_for_function("peaks.length >= 190", timeout=5000)

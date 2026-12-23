@@ -17,6 +17,13 @@ export interface Caption {
   done: boolean;
 }
 
+/** Work the assistant handed to the agent during this call. */
+export interface VoiceRequest {
+  id: number;
+  text: string;
+  state: "queued" | "working" | "done" | "failed" | "stopped";
+}
+
 interface ServerEvent {
   type:
     | "starting"
@@ -26,14 +33,16 @@ interface ServerEvent {
     | "reply.started"
     | "reply.text"
     | "reply.done"
+    | "audio.end"
     | "yield"
-    | "agent"
+    | "requests"
     | "error";
   text?: string;
   delta?: string;
   final?: boolean;
   line?: number;
-  working?: boolean;
+  id?: string;
+  items?: VoiceRequest[];
   code?: string;
   message?: string;
 }
@@ -59,7 +68,7 @@ class Voice {
   muted = $state(false);
   userSpeaking = $state(false);
   assistantSpeaking = $state(false);
-  agentWorking = $state(false);
+  requests = $state<VoiceRequest[]>([]);
   captions = $state<Caption[]>([]);
 
   private ctx: AudioContext | null = null;
@@ -72,6 +81,8 @@ class Voice {
   private cueGain: GainNode | null = null;
   private ws: WebSocket | null = null;
   private nextId = 0;
+  /** The reply to confirm to the engine once all of it has played. */
+  private ending: string | undefined;
   /** How many views the agent had shown before this call. */
   private shownBefore = $state(0);
 
@@ -90,12 +101,9 @@ class Voice {
     this.state = "connecting";
     this.error = "";
     this.captions = [];
+    this.requests = [];
     this.shownBefore = chat.shown.length;
-    this.muted =
-      this.userSpeaking =
-      this.assistantSpeaking =
-      this.agentWorking =
-        false;
+    this.muted = this.userSpeaking = this.assistantSpeaking = false;
 
     // Select the iOS audio route before opening the context inside the gesture.
     const session = (navigator as AudioSessionNavigator).audioSession;
@@ -174,7 +182,12 @@ class Voice {
       () => cue,
       () => null,
     );
-    this.player = new PcmPlayer({ output, sampleRate: 48000, lead: 0.1 });
+    this.player = new PcmPlayer({
+      output,
+      sampleRate: 48000,
+      lead: 0.1,
+      onIdle: () => this.confirmPlayed(),
+    });
     this.output = output;
     this.audio = audio;
 
@@ -261,17 +274,30 @@ class Voice {
         this.assistantSpeaking = e.type !== "reply.done";
         this.caption("assistant", e, !this.assistantSpeaking);
         break;
+      case "audio.end":
+        this.ending = e.id;
+        if (!this.player?.playing) this.confirmPlayed();
+        break;
       case "yield":
+        this.ending = undefined;
         this.player?.stop();
         this.assistantSpeaking = false;
         break;
-      case "agent":
-        this.agentWorking = Boolean(e.working);
+      case "requests":
+        this.requests = e.items ?? [];
         break;
       case "error":
         this.fail(e.message ?? "Voice call error.");
         break;
     }
+  }
+
+  private confirmPlayed() {
+    if (this.ending === undefined) return;
+    this.ws?.send(
+      JSON.stringify({ type: "playback.drained", id: this.ending }),
+    );
+    this.ending = undefined;
   }
 
   // Shares the speech output path, so iOS keeps it on the loudspeaker too.
@@ -327,6 +353,7 @@ class Voice {
     document.removeEventListener("visibilitychange", this.onVisible);
     const ws = this.ws;
     this.ws = null;
+    this.ending = undefined;
     if (ws && ws.readyState <= WebSocket.OPEN) ws.close();
     for (const t of this.stream?.getTracks() ?? []) t.stop();
     this.stream = null;
@@ -343,7 +370,7 @@ class Voice {
     this.ctx = null;
     const session = (navigator as AudioSessionNavigator).audioSession;
     if (session) session.type = "auto";
-    this.userSpeaking = this.assistantSpeaking = this.agentWorking = false;
+    this.userSpeaking = this.assistantSpeaking = false;
   }
 }
 
