@@ -56,7 +56,7 @@ async fn report(socket: &mut WebSocketStream<TcpStream>) -> Value {
 }
 
 #[tokio::test]
-async fn node_reconnects_and_enforces_its_own_read_only_policy() {
+async fn node_reconnects_and_refuses_unknown_requests_and_writes() {
     let root = tempfile::tempdir().unwrap();
     let runtime = tempfile::tempdir().unwrap();
     let _status = session(runtime.path());
@@ -87,7 +87,10 @@ async fn node_reconnects_and_enforces_its_own_read_only_policy() {
             let write =
                 json!({"target":"live","request":"req","change":{"action":"send","text":"no"}});
             let last = json!({"target":"live","read":{"action":"last"}});
+            let later = json!({"target":"live","request":"req","change":{"action":"later"}});
+            let unknown = json!({"Err":"unknown request; update and restart the node"});
             for (call, result) in [
+                (json!({"Control":later}), unknown),
                 (json!({"Control":write}), json!({"Err":"node is read-only"})),
                 (json!({"Read":last}), json!({"Ok":"All good"})),
             ] {

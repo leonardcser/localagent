@@ -87,6 +87,17 @@ fn node_tokens_require_tls_outside_loopback() {
     assert!(validate_url("ws://127.0.0.1:18791/api/nodes/dev/v1").is_ok());
 }
 
+/// What this node agrees to run, whatever the gateway sends.
+fn admit(call: Value, allow_control: bool, running: usize) -> Result<Call> {
+    let call: Call = serde_json::from_value(call)
+        .ok()
+        .context("unknown request; update and restart the node")?;
+    ensure!(allow_control || !call.is_write(), "node is read-only");
+    call.validate()?;
+    ensure!(running < LIMIT, "node busy");
+    Ok(call)
+}
+
 async fn perform(workers: Arc<Workers>, call: Call) -> Result<Value, SessionError> {
     // Dropping a call never undoes work that smelt already accepted.
     let limit = call.timeout();
@@ -171,18 +182,14 @@ async fn session(
                     _ => bail!("unexpected frame"),
                 };
                 let Request { id, call } = serde_json::from_str(&data)?;
-                let refusal = if call.is_write() && !config.allow_control {
-                    "node is read-only".into()
-                } else if let Err(error) = call.validate() {
-                    refused(error)
-                } else if calls.len() >= LIMIT {
-                    "node busy".into()
-                } else {
-                    let workers = workers.clone();
-                    calls.push(async move { Report::Reply { id, result: perform(workers, call).await } });
-                    continue;
-                };
-                Report::Reply { id, result: Err(refusal) }
+                match admit(call, config.allow_control, calls.len()) {
+                    Ok(call) => {
+                        let workers = workers.clone();
+                        calls.push(async move { Report::Reply { id, result: perform(workers, call).await } });
+                        continue;
+                    }
+                    Err(error) => Report::Reply { id, result: Err(refused(error)) },
+                }
             }
         };
         let mut data = serde_json::to_string(&report)?;

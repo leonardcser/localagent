@@ -6,7 +6,7 @@ mod workers;
 pub use client::run;
 pub use gateway::{Access, Registry, connect};
 
-use crate::coding::{Call, session::Listed};
+use crate::coding::session::Listed;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -19,11 +19,13 @@ const IO_TIMEOUT: Duration = Duration::from_secs(10);
 const HEARTBEAT: Duration = Duration::from_secs(15);
 const CONTROL: &str = "x-localagent-control";
 
+/// The node reads the call as plain JSON first, so it can refuse one it does not
+/// know, by ID, when the gateway is newer.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Request {
+struct Request<C> {
     id: u64,
-    call: Call,
+    call: C,
 }
 
 /// What runs on a node.
