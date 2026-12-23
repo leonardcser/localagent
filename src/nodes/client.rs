@@ -27,8 +27,8 @@ struct Config {
     #[serde(default)]
     allow_control: bool,
     smelt: Option<PathBuf>,
-    #[serde(default)]
-    projects: std::collections::BTreeMap<String, PathBuf>,
+    /// Each folder directly inside is a project that can be launched.
+    projects: Option<PathBuf>,
 }
 
 fn validate_url(url: &str) -> Result<()> {
@@ -56,7 +56,7 @@ pub async fn run(root: &Path) -> Result<()> {
         root,
         config.smelt.as_deref().unwrap_or(Path::new("smelt")),
         &config.key_env,
-        &config.projects,
+        config.projects.as_deref(),
     )?);
     let mut delay = 1;
     loop {
@@ -92,7 +92,7 @@ async fn perform(workers: Arc<Workers>, call: Call) -> Result<Value, SessionErro
     let limit = call.timeout();
     let work = async move {
         match call {
-            Call::Projects => Ok(workers.projects()),
+            Call::Projects => Ok(json!(workers.projects().map_err(refused)?)),
             Call::LaunchStatus { project, request } => {
                 let target = workers.status(&project, &request).map_err(refused)?;
                 Ok(json!(target))

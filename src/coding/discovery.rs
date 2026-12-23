@@ -139,8 +139,8 @@ fn nodes<'a>(app: &'a Shared, selected: Option<&'a str>) -> Vec<&'a str> {
 async fn projects(app: &Shared, node: Option<&str>) -> Value {
     let replies = nodes(app, node).into_iter().map(|node| async move {
         match app.nodes.call::<Value>(node, Call::Projects).await {
-            Ok(aliases) => {
-                json!({"node":node,"projects":aliases,"control":app.nodes.can_control(node)})
+            Ok(names) => {
+                json!({"node":node,"projects":names,"control":app.nodes.can_control(node)})
             }
             Err(e) => json!({"node":node,"error":e.to_string()}),
         }
@@ -268,8 +268,23 @@ impl Filters {
     }
 }
 
-/// The live names a project filter means. Prefers literal names. Only relaxes
-/// word separators for discovery, never for control.
+/// The one project to launch. The confirmation shows this name, not the spoken one.
+pub(super) fn launchable(names: &[String], project: &str) -> Result<String> {
+    if names.iter().any(|name| name == project) {
+        return Ok(project.to_owned());
+    }
+    let mut found = matching(names.iter().map(String::as_str), project)?;
+    ensure!(
+        found.len() <= 1,
+        "Ambiguous project: {found:?}. Ask which one."
+    );
+    found
+        .pop_first()
+        .context("unknown project; list projects to compare names")
+}
+
+/// The names a spoken project means. Prefers literal names, then ignores word
+/// separators.
 fn matching<'a>(names: impl Iterator<Item = &'a str>, project: &str) -> Result<BTreeSet<String>> {
     let names: BTreeSet<_> = names.map(str::to_owned).collect();
     let pick = |test: &dyn Fn(&str) -> bool| -> BTreeSet<_> {
@@ -320,6 +335,12 @@ fn spoken_names_match_projects_but_never_guess_between_them() {
     let both = ["remote-configs", "remote_configs"];
     assert!(find(&both, "remote configs").is_err());
     assert_eq!(find(&both, "Remote-Configs").unwrap(), hyphen);
+
+    let names = ["Demo", "demo", "harness-lab"].map(str::to_owned);
+    assert_eq!(launchable(&names, "Harness Lab").unwrap(), "harness-lab");
+    assert_eq!(launchable(&names, "demo").unwrap(), "demo");
+    assert!(launchable(&names, "DEMO").is_err());
+    assert!(launchable(&names, "harness").is_err());
 }
 
 #[test]

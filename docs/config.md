@@ -142,9 +142,11 @@ permission-signing tool is exposed to the model.
 ### Launching workers
 
 Enable control at both ends, set `smelt` to an absolute executable and add
-`"projects": {"demo": "/home/dev/dev/demo"}` to **node.json**. Use trusted
-project directories only. Aliases use letters, digits, `_` and `-`. The node
-accepts aliases, never paths, arguments or environment overrides. Configure a
+`"projects": "/home/dev/dev"` to **node.json**. Each folder directly inside is a
+project named after it, except hidden ones. New folders show up without a
+restart. Link a project from elsewhere into the folder to include it. The node
+accepts project names, never paths, arguments or environment overrides. The
+folder isn't a sandbox: a session works with smelt's own permissions. Configure a
 default model and credentials for smelt under the node account. A confirmed
 launch runs `smelt --headless --control` in that directory. The node matches
 its live child's PID once and uses the session ID thereafter.
@@ -155,7 +157,7 @@ disconnect. systemd stops everything a service started along with it, so set
 `KillMode=process` in the node's unit to keep workers running.
 Use `smelt session stop <id>` locally to retire an idle worker. The node keeps
 one small record per launch under `launches/` in its data directory. It binds
-the launch ID to the alias and session ID, never the prompt. Launches prune
+the launch ID to the project name and session ID, never the prompt. Launches prune
 records older than 24 hours. Expired IDs cannot start another worker. Keep
 the gateway and node clocks synchronized.
 

@@ -180,8 +180,8 @@ async fn chat_starts_approves_and_follows_a_session_across_a_restart() {
     let smelt = std::env::var("SMELT_BIN").expect("SMELT_BIN is an absolute path");
     let root = tempfile::tempdir().unwrap();
     let home = Home(root.path().canonicalize().unwrap());
-    let demo = home.0.join("demo");
-    for directory in ["runtime", "config/smelt", "demo"] {
+    let demo = home.0.join("projects/demo");
+    for directory in ["runtime", "config/smelt", "projects/demo"] {
         fs::create_dir_all(home.0.join(directory)).unwrap();
     }
     let private = fs::Permissions::from_mode(0o700);
@@ -208,7 +208,7 @@ async fn chat_starts_approves_and_follows_a_session_across_a_restart() {
     let config = json!({"listen":address, "api_base":models, "model":"m", "nodes":{"dev":node}});
     let _gateway = home.localagent("gateway", "config.json", config);
     let url = format!("ws://{address}/api/nodes/dev/v1");
-    let config = json!({"url":url, "key_env":"NODE_TEST_KEY", "allow_control":true, "smelt":smelt, "projects":{"demo":demo}});
+    let config = json!({"url":url, "key_env":"NODE_TEST_KEY", "allow_control":true, "smelt":smelt, "projects":home.0.join("projects")});
     let mut chat = Chat::open(format!("http://{address}/api")).await;
     let _node = home.localagent("node", "node.json", config);
 
@@ -221,7 +221,7 @@ async fn chat_starts_approves_and_follows_a_session_across_a_restart() {
             }
         }
         let text = r#"CALL bash {"command":"echo made-by-smelt | tee out.txt","access":"write"}"#;
-        let start = json!({"node":"dev","project":"demo","text":text});
+        let start = json!({"node":"dev","project":"Demo","text":text});
         chat.call("coding_control", json!({"start":start})).await;
         chat.allow("Start headless smelt").await;
         chat.allow("Tool: bash").await;

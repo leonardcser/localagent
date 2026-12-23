@@ -41,7 +41,7 @@ pub(super) async fn start(app: &Shared, start: Launch, cancel: CancellationToken
     } = start;
     ensure!(app.nodes.can_control(&node), "node offline or read-only");
     let projects: Vec<String> = app.nodes.call(&node, Call::Projects).await?;
-    ensure!(projects.contains(&project), "unknown project alias");
+    let project = discovery::launchable(&projects, &project)?;
     let id = uuid::Uuid::now_v7().simple().to_string();
     let mut body = format!("Start headless smelt · {node} · {project}");
     if let Some(prompt) = &text {

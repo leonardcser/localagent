@@ -1,9 +1,8 @@
-//! Start only the configured smelt binary in explicitly permitted projects.
+//! Start only the configured smelt binary, in a folder directly inside `projects`.
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::{
-    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
     process::Stdio,
@@ -35,7 +34,7 @@ pub(super) struct Workers {
     root: PathBuf,
     executable: PathBuf,
     key_env: String,
-    projects: BTreeMap<String, PathBuf>,
+    projects: Option<PathBuf>,
 }
 
 impl Workers {
@@ -43,30 +42,48 @@ impl Workers {
         root: &Path,
         executable: &Path,
         key_env: &str,
-        projects: &BTreeMap<String, PathBuf>,
+        projects: Option<&Path>,
     ) -> Result<Self> {
-        let mut allowed = BTreeMap::new();
-        ensure!(
-            projects.is_empty() || executable.is_absolute(),
-            "set an absolute smelt executable to enable launches"
-        );
-        for (name, path) in projects {
-            ensure!(super::valid_alias(name), "invalid project alias");
+        if let Some(folder) = projects {
             ensure!(
-                path.is_absolute() && path.is_dir(),
-                "expected absolute project directory for {name}"
+                executable.is_absolute(),
+                "set an absolute smelt executable to enable launches"
             );
-            allowed.insert(name.clone(), path.canonicalize()?);
+            ensure!(
+                folder.is_absolute() && folder.is_dir(),
+                "projects must be an absolute path to a folder"
+            );
         }
         Ok(Self {
             root: root.join("launches"),
             executable: executable.into(),
             key_env: key_env.into(),
-            projects: allowed,
+            projects: projects.map(Into::into),
         })
     }
-    pub fn projects(&self) -> Value {
-        json!(self.projects.keys().collect::<Vec<_>>())
+    /// Reads the folder each time, so new projects need no restart.
+    pub fn projects(&self) -> Result<Vec<String>> {
+        let Some(folder) = &self.projects else {
+            return Ok(Vec::new());
+        };
+        let mut names = Vec::new();
+        for entry in fs::read_dir(folder).context("read projects folder")? {
+            let entry = entry?;
+            if let Ok(name) = entry.file_name().into_string()
+                && !name.starts_with('.')
+                && entry.path().is_dir()
+            {
+                names.push(name);
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
+    /// Only a listed name becomes a path, so it cannot leave the folder.
+    fn directory(&self, project: &str) -> Result<PathBuf> {
+        let listed = self.projects()?.iter().any(|name| name == project);
+        let folder = self.projects.as_ref().filter(|_| listed);
+        Ok(folder.context("unknown project")?.join(project))
     }
     /// The session a launch started. None if its outcome is unknown.
     pub fn status(&self, project: &str, request: &str) -> Result<Option<String>> {
@@ -110,11 +127,7 @@ impl Workers {
 
     /// Starts a worker and returns its session.
     pub async fn start(&self, project: &str, request: &str) -> Result<String> {
-        let path = self
-            .projects
-            .get(project)
-            .context("unknown project alias")?;
-        ensure!(path.canonicalize()? == *path, "project directory changed");
+        let path = self.directory(project)?;
         let mut claim = self.claim(request)?;
         let mut cmd = Command::new(&self.executable);
         cmd.args(["--headless", "--control"])
@@ -173,30 +186,28 @@ fn session_of(pid: u32) -> Result<Option<String>> {
 }
 
 #[tokio::test]
-async fn only_configured_aliases_and_fresh_launch_ids_reach_the_executable() {
+async fn only_listed_projects_and_fresh_launch_ids_reach_the_executable() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let projects = BTreeMap::from([("demo".into(), root.to_owned())]);
-    let workers = Workers::new(
-        root,
-        &root.join("missing-smelt"),
-        "TEST_NODE_KEY",
-        &projects,
-    )
-    .unwrap();
+    let projects = root.join("projects");
+    for name in ["projects/demo", "projects/.hidden", "private"] {
+        fs::create_dir_all(root.join(name)).unwrap();
+    }
+    fs::write(projects.join("notes.txt"), []).unwrap();
+    let smelt = root.join("missing-smelt");
+    let open = || Workers::new(root, &smelt, "TEST_NODE_KEY", Some(&projects)).unwrap();
+    let workers = open();
     let request = Uuid::now_v7().simple().to_string();
-    assert_eq!(workers.projects(), json!(["demo"]));
-    assert!(workers.start("../demo", &request).await.is_err());
+    assert_eq!(workers.projects().unwrap(), ["demo"]);
+    fs::create_dir(projects.join("new.site")).unwrap();
+    assert_eq!(workers.projects().unwrap(), ["demo", "new.site"]);
+    for outside in ["../private", ".hidden", "..", ""] {
+        assert!(workers.start(outside, &request).await.is_err());
+    }
     assert!(workers.start("demo", "../other").await.is_err());
     assert!(!root.join("launches").exists());
     assert!(workers.start("demo", &request).await.is_err());
-    let reopened = Workers::new(
-        root,
-        &root.join("missing-smelt"),
-        "TEST_NODE_KEY",
-        &projects,
-    )
-    .unwrap();
+    let reopened = open();
     let error = reopened.start("demo", &request).await.unwrap_err();
     assert!(error.to_string().contains("already attempted"));
     assert_eq!(reopened.status("demo", &request).unwrap(), None);

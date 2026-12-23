@@ -43,13 +43,6 @@ enum Report {
     },
 }
 
-fn valid_alias(name: &str) -> bool {
-    !name.is_empty()
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
-}
-
 fn token(key_env: &str) -> Result<String> {
     let value = std::env::var(key_env).context("missing node key")?;
     ensure!(

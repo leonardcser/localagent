@@ -39,7 +39,7 @@ matching page in `docs/guide/`, `docs/agent.md` or `docs/config.md`.
 and the optional `node` process. `LOCALAGENT_HOME` defaults to
 `.localagent`. See `src/config.rs` and `docs/config.md` for settings.
 
-- `src/nodes/`: authenticated outbound connections, routing and allowlisted worker launches.
+- `src/nodes/`: authenticated outbound connections, routing and worker launches.
   Node mode reads `node.json` without opening the gateway's `App`.
 - `src/coding/`: typed tools for live smelt sessions. `smelt.rs` is the node's
   side, on the `smelt-control` client; the rest runs in the gateway.

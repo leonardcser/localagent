@@ -97,7 +97,9 @@ names match, use the exact spelling or a session number.
   chat and voice show a separate **Allow once** / **Deny** card while the
   request is live. Only a tap signs a decision. The card disappears on every
   device while smelt processes the answer. A terminal can answer first.
-- `projects` lists launch aliases. To start a headless worker, use
+- `projects` lists the projects each node can start a session in. A spoken name
+  such as “harness lab” finds `harness-lab`; if two fit, the assistant asks. To
+  start a headless worker, use
   `coding_control` with `{"start":{"node":"dev","project":"demo","text":"Review tests"}}`.
   The first instruction is optional. The confirmation covers both actions.
   If the launch reply is lost, LocalAgent checks for that exact worker on

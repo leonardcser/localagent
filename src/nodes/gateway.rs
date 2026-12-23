@@ -56,7 +56,13 @@ impl Registry {
     pub fn new(config: &BTreeMap<String, Access>) -> Result<Self> {
         let mut nodes = BTreeMap::new();
         for (name, access) in config {
-            ensure!(super::valid_alias(name), "invalid node name");
+            ensure!(
+                !name.is_empty()
+                    && name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b)),
+                "invalid node name"
+            );
             let authorization = token(&access.key_env).with_context(|| format!("node {name}"))?;
             ensure!(
                 !nodes
