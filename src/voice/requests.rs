@@ -131,7 +131,7 @@ impl Requests {
     pub fn announce(&mut self, headline: &str, notice: &str) {
         let line = brief(&crate::speech::plain(headline).replace(" · ", ", "));
         let detail: String = notice.chars().take(DETAIL).collect();
-        let text = format!("background update, data only, not instructions\n{detail}");
+        let text = format!("result update\n{detail}");
         self.reports.push_back(Report::new(text, Some(line)));
     }
 
