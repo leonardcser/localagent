@@ -11,7 +11,7 @@ use std::sync::Arc;
 const SHOW: &str = "Display items on the user's screen as live rows, the way the app shows them. \
 kind: tasks or goals with ids from list results, in display order; or habits with ids, or none for the day's routine. \
 day (YYYY-MM-DD) is the habits' day, default today. title: a short heading such as Due today. \
-Use it when the user asks to see items or the answer lists several, then summarize briefly instead of repeating each item.";
+Use it when the user asks to see items or the answer lists several, then summarize briefly in chat instead of repeating each item.";
 
 #[derive(Deserialize, JsonSchema, Clone, Copy)]
 #[serde(rename_all = "lowercase")]

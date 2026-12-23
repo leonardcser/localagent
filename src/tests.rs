@@ -135,7 +135,7 @@ async fn each_request_extends_the_last_across_chat_and_voice() {
     assert!(!messages[0][0].to_string().contains("Local time"));
     assert!(text(0).contains("Local time: "));
     assert!(text(1).contains("unknown task ids: missing"));
-    assert!(text(2).contains("The user sees the call screen"));
+    assert!(text(2).contains("Live voice delegation"));
     assert!(text(3).contains("is no longer active"));
 }
 
