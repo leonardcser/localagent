@@ -11,7 +11,6 @@ class Dictation {
   );
   frame = $state.raw<ArrayBuffer | null>(null);
   text = $state("");
-  preview = $state("");
   local = $state(false);
   private backup: Recording | null = null;
   private sendWhenDone = false;
@@ -20,13 +19,12 @@ class Dictation {
     if (this.state !== "idle") return;
     this.state = "starting";
     const live = new LiveDictation(
-      (text, preview) => {
+      (text) => {
         this.text = text;
-        this.preview = preview;
       },
       () => {
         this.local = true;
-        this.text = this.preview = "";
+        this.text = "";
       },
     );
     let mic: MediaStream | undefined;
@@ -92,7 +90,7 @@ class Dictation {
     this.backup = null;
     this.frame = null;
     this.sendWhenDone = this.local = false;
-    this.text = this.preview = "";
+    this.text = "";
   }
 }
 

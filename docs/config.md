@@ -53,7 +53,7 @@ These keys take objects with `url`, `key_env`, `model` and `user`:
 - `image`: image service base URL and default generation model.
 - `pdf`, `stt`: multipart upload endpoints. For live dictation, proxy WebSocket
   upgrades on `/api/transcribe` as well as POST uploads. The gateway sends
-  short WAV clips to `stt` and expects a JSON `text` field. The gateway detects
+  WAV clips of up to about 20 seconds to `stt` and expects a JSON `text` field. The gateway detects
   speech with Earshot on the CPU. The same endpoint accepts WebM or MP4
   backups if streaming fails. The browser starts a new file after 10 minutes
   or 12 MiB, whichever comes first.

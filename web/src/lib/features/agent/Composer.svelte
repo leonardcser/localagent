@@ -21,7 +21,7 @@ let fileInput = $state<HTMLInputElement>();
 let transcript = $state<HTMLDivElement>();
 
 $effect(() => {
-  if (transcript && dictation.text + dictation.preview) {
+  if (transcript && dictation.text) {
     transcript.scrollTop = transcript.scrollHeight;
   }
 });
@@ -91,9 +91,9 @@ function onpaste(e: ClipboardEvent) {
       <div class="flex min-h-ctl-md min-w-0 flex-1 items-center gap-2 px-1" aria-live="polite">
         {#if dictation.state === "failed"}
           <span class="text-sm text-fg-muted">Transcription failed. Recording kept in this tab.</span>
-        {:else if dictation.text || dictation.preview}
+        {:else if dictation.text}
           <div bind:this={transcript} class="max-h-24 min-w-0 flex-1 overflow-y-auto py-1 text-base wrap-anywhere">
-            {dictation.text} <span class="text-fg-subtle">{dictation.preview}</span>
+            {dictation.text}
           </div>
           {#if dictation.state === "transcribing"}<Spinner class="size-3.5" />{/if}
         {:else if dictation.state === "recording"}

@@ -74,7 +74,9 @@ in the evening, within the normal notification budget. Run one by hand with
 ## Dictation
 
 Use the microphone button to dictate a message. Audio streams to the server
-as you speak. Lighter words are provisional and can change as you continue.
+as you speak and a preview appears after about two seconds. Recent words can
+change as you continue, because later speech helps recognize earlier words.
+Pausing to think is fine, and any language the speech service supports works.
 **Stop and edit** adds the finished text to your draft. **Send** waits for
 the final words before sending. Live text is never sent to the agent.
 

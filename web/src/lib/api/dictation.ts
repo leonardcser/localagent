@@ -20,7 +20,7 @@ export class LiveDictation {
   });
 
   constructor(
-    private update: (text: string, preview: string) => void,
+    private update: (text: string) => void,
     private fallback: () => void,
   ) {}
 
@@ -64,10 +64,10 @@ export class LiveDictation {
           if (msg.type === "done" && this.flushed && msg.bytes === this.bytes) {
             this.close(this.committed);
           } else if (msg.type === "commit" && typeof msg.text === "string") {
+            // Speech after a split is still on screen; the next preview covers it.
             this.committed = `${this.committed} ${msg.text}`.trim();
-            this.update(this.committed, "");
           } else if (msg.type === "preview" && typeof msg.text === "string") {
-            this.update(this.committed, msg.text);
+            this.update(`${this.committed} ${msg.text}`.trim());
           } else this.close();
         } catch {
           this.close();
@@ -117,7 +117,7 @@ export class LiveDictation {
         }
         this.flushed = true;
         clearTimeout(this.timer);
-        this.timer = setTimeout(() => this.close(), 6000);
+        this.timer = setTimeout(() => this.close(), 15000);
         this.releaseAudio();
         this.socket.send("finish");
       });

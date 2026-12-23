@@ -13,10 +13,26 @@ async fn read(client: &mut Client) -> V {
     serde_json::from_str(msg.to_text().unwrap()).unwrap()
 }
 
+/// Byte counts of committed clips, up to the final acknowledgement.
+async fn commits(client: &mut Client) -> Vec<usize> {
+    let mut commits = vec![];
+    loop {
+        let msg = read(client).await;
+        match msg["type"].as_str().unwrap() {
+            "commit" => {
+                let text = msg["text"].as_str().unwrap();
+                commits.push(text.strip_suffix(" bytes").unwrap().parse().unwrap());
+            }
+            "done" => return commits,
+            _ => {}
+        }
+    }
+}
+
 // A pitched vowel with changing pitch and harmonics, not a constant DC offset.
-async fn speak(client: &mut Client) {
+async fn speak(client: &mut Client, frames: usize) {
     let mut phase = 0.0;
-    for i in 0..14 {
+    for i in 0..frames {
         let mut frame = Vec::new();
         for k in 0..1280 {
             let t = (i * 1280 + k) as f32 / 16000.;
@@ -54,33 +70,45 @@ async fn previews_are_replaced_and_only_complete_audio_is_acknowledged() {
         .await
         .unwrap();
     let frame = 2560;
-    speak(&mut client).await;
+    speak(&mut client, 25).await;
     assert_eq!(
         read(&mut client).await,
-        json!({"type":"preview", "text":"35840 bytes"})
+        json!({"type":"preview", "text":"64000 bytes"})
     );
     client.send(Message::binary(vec![9; 1000])).await.unwrap();
     client.send(Message::text("finish")).await.unwrap();
     assert_eq!(
         read(&mut client).await,
-        json!({"type":"commit", "text":"36840 bytes"})
+        json!({"type":"commit", "text":"65000 bytes"})
     );
     assert_eq!(
         read(&mut client).await,
-        json!({"type":"done", "bytes":36840})
+        json!({"type":"done", "bytes":65000})
     );
-    // A pause commits the current phrase without waiting for the user to stop.
+    // Speech around a pause is decoded together, with the long silence shortened.
     let (mut paused, _) = connect_async(format!("{url}/api/transcribe"))
         .await
         .unwrap();
-    speak(&mut paused).await;
-    assert_eq!(read(&mut paused).await["type"], "preview");
-    for _ in 0..10 {
+    speak(&mut paused, 25).await;
+    for _ in 0..50 {
         paused.send(Message::binary(vec![0; frame])).await.unwrap();
     }
-    assert_eq!(read(&mut paused).await["type"], "commit");
+    speak(&mut paused, 25).await;
     paused.send(Message::text("finish")).await.unwrap();
-    assert_eq!(read(&mut paused).await["type"], "done");
+    let commits = commits(&mut paused).await;
+    assert_eq!(commits.len(), 1);
+    assert!((50 * frame..65 * frame).contains(&commits[0]));
+
+    // Long speech is split with context left on both sides.
+    let (mut long, _) = connect_async(format!("{url}/api/transcribe"))
+        .await
+        .unwrap();
+    speak(&mut long, 255).await;
+    long.send(Message::text("finish")).await.unwrap();
+    let commits = self::commits(&mut long).await;
+    assert_eq!(commits.len(), 2);
+    assert_eq!(commits.iter().sum::<usize>(), 255 * frame);
+    assert!(commits.iter().all(|&bytes| bytes > 6 * 32000));
 
     // Quiet input still counts toward the receipt but is not a new utterance.
     let (mut silent, _) = connect_async(format!("{url}/api/transcribe"))
@@ -111,7 +139,7 @@ async fn failed_final_decode_never_confirms_a_preview() {
                 .bytes()
                 .await
                 .unwrap();
-            if clip.len() == 14 * 2560 + 44 {
+            if clip.len() == 25 * 2560 + 44 {
                 Json(json!({"text":"incomplete"}))
             } else {
                 Json(json!({"error":"failed"}))
@@ -125,7 +153,7 @@ async fn failed_final_decode_never_confirms_a_preview() {
     let (mut client, _) = connect_async(format!("{url}/api/transcribe"))
         .await
         .unwrap();
-    speak(&mut client).await;
+    speak(&mut client, 25).await;
     assert_eq!(read(&mut client).await["type"], "preview");
     client.send(Message::binary(vec![7; 1000])).await.unwrap();
     client.send(Message::text("finish")).await.unwrap();

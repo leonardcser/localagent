@@ -1,4 +1,6 @@
-//! Live composer dictation. Preview the growing phrase; only commit disjoint audio.
+//! Live composer dictation. Whisper needs several seconds of context to pick the
+//! right language and words, so a phrase keeps growing across pauses and is only
+//! split when it gets long.
 use super::{PCM_SECOND, extract_bytes, wav};
 use crate::Shared;
 use anyhow::{Context, Result, bail, ensure};
@@ -16,10 +18,11 @@ use tokio::{
 };
 
 const FRAME: usize = PCM_SECOND * 80 / 1000;
-const PREVIEW: usize = 14 * FRAME;
-const LIMIT: usize = 100 * FRAME;
+const PREVIEW: usize = 2 * PCM_SECOND;
+const LIMIT: usize = 20 * PCM_SECOND;
 const STEP: usize = earshot::FRAME_SIZE * 2; // 16 ms of PCM16
 const PAUSE: usize = 25; // 400 ms
+const SILENCE: usize = 60; // 960 ms
 
 pub(super) async fn connect(State(app): State<Shared>, ws: WebSocketUpgrade) -> Response {
     ws.max_message_size(FRAME)
@@ -48,32 +51,44 @@ impl Phrase {
             }
             self.scores.push(detector.predict(&samples[..]));
         }
+        self.trim_silence();
     }
 
-    fn discard(&mut self, bytes: usize) {
-        self.pcm.drain(..bytes);
-        self.scores.drain(..bytes / STEP);
+    /// Steps up to and including the last voiced one.
+    fn voiced(&self) -> usize {
+        self.scores
+            .iter()
+            .rposition(|s| s.is_voice())
+            .map_or(0, |i| i + 1)
     }
 
-    fn boundary(&self) -> Option<usize> {
-        let mut last = None;
-        for (i, score) in self.scores.iter().take(LIMIT / STEP).enumerate() {
-            if score.is_voice() {
-                last = Some(i);
-            } else if last.is_some_and(|end| i - end >= PAUSE) {
-                return Some((i + 1) * STEP);
-            }
+    /// Shorten a long pause from its middle. Whisper invents words in silence.
+    fn trim_silence(&mut self) {
+        let start = self.voiced() + SILENCE / 2;
+        let end = self.scores.len().saturating_sub(SILENCE / 2);
+        if start < end {
+            self.pcm.drain(start * STEP..end * STEP);
+            self.scores.drain(start..end);
         }
-        // Continuous speech: prefer a brief gap in the last 1.6 seconds.
+    }
+
+    /// Split a full phrase at its quietest point, far enough from both ends to
+    /// leave context on each side.
+    fn boundary(&self) -> Option<usize> {
         if self.pcm.len() < LIMIT {
             return None;
         }
-        let start = (LIMIT - 20 * FRAME) / STEP;
-        let (i, _) = self.scores[start..LIMIT / STEP]
-            .iter()
+        let start = 7 * PCM_SECOND / STEP;
+        let (i, _) = self.scores[start..2 * start]
+            .windows(PAUSE)
             .enumerate()
-            .min_by_key(|(_, score)| **score)?;
-        Some((start + i + 1) * STEP)
+            .min_by_key(|(_, w)| w.iter().map(|s| u32::from(s.as_q15())).sum::<u32>())?;
+        Some((start + i + PAUSE / 2) * STEP)
+    }
+
+    fn take(&mut self, bytes: usize) -> Vec<u8> {
+        self.scores.drain(..(bytes / STEP).min(self.scores.len()));
+        self.pcm.drain(..bytes).collect()
     }
 }
 
@@ -87,53 +102,34 @@ async fn session(app: &Shared, socket: &mut WebSocket) -> Result<()> {
     let mut jobs = JoinSet::new();
     loop {
         if jobs.is_empty() {
-            // Only keep a short pre-roll across pauses. Never submit silence as a
-            // new phrase: some Whisper backends hallucinate words on empty clips.
-            if !phrase.scores.iter().any(|s| s.is_voice()) {
-                let skip = if stopping {
-                    phrase.pcm.len()
-                } else {
-                    (phrase.scores.len() * STEP).saturating_sub(3 * FRAME)
-                };
-                phrase.discard(skip);
-            }
-            let pcm = &phrase.pcm;
-            if stopping && pcm.is_empty() {
+            let voiced = phrase.voiced();
+            if stopping && voiced == 0 {
                 let done = json!({"type":"done", "bytes":received});
                 socket.send(Message::Text(done.to_string().into())).await?;
                 return Ok(());
             }
-            let cut = if stopping && pcm.len() <= LIMIT {
-                Some(pcm.len())
-            } else {
-                phrase.boundary()
-            };
-            // Let the first words appear quickly. As the clip grows, leave
-            // room for the final decode instead of queuing stale previews.
-            let next = if previewed == 0 {
-                PREVIEW
-            } else {
-                previewed + 20 * FRAME
-            };
-            // A pause or the hard limit will produce a commit shortly. Don't
-            // occupy Whisper's single slot with an almost identical preview.
-            let preview_due = pcm.len() >= next
-                && pcm.len() + PAUSE * STEP < LIMIT
-                && phrase.scores.iter().rev().take(10).any(|s| s.is_voice());
+            let len = phrase.pcm.len();
+            let cut = phrase.boundary().or(stopping.then_some(len));
+            // Refresh as speech continues, and once more when it pauses. The first
+            // preview waits for enough speech, or Whisper guesses words and language.
+            let speech = phrase.scores.iter().filter(|s| s.is_voice()).count() * STEP;
+            let preview_due = len >= PREVIEW
+                && speech >= PCM_SECOND
+                && voiced * STEP > previewed
+                && (len >= previewed + PREVIEW || phrase.scores.len() >= voiced + PAUSE);
             if cut.is_some() || preview_due {
-                let len = cut.unwrap_or(pcm.len());
                 let commit = cut.is_some();
-                let clip = wav(pcm[..len].iter().copied());
-                if commit {
-                    phrase.discard(len);
+                let clip = if let Some(cut) = cut {
                     previewed = 0;
+                    wav(phrase.take(cut).into_iter())
                 } else {
                     previewed = len;
-                }
+                    wav(phrase.pcm.iter().copied())
+                };
                 let app = app.clone();
                 jobs.spawn(async move {
                     let response = timeout(
-                        Duration::from_secs(6),
+                        Duration::from_secs(10),
                         extract_bytes(&app, "stt", "speech.wav", clip),
                     )
                     .await??;
@@ -150,6 +146,9 @@ async fn session(app: &Shared, socket: &mut WebSocket) -> Result<()> {
         tokio::select! {
             Some(result) = jobs.join_next(), if !jobs.is_empty() => {
                 let (commit, text) = result??;
+                if !commit && text.is_empty() {
+                    continue;
+                }
                 let update = json!({"type": if commit { "commit" } else { "preview" }, "text":text});
                 socket.send(Message::Text(update.to_string().into())).await?;
             }
