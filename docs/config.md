@@ -32,7 +32,8 @@ these values.
 - `max_iterations`: model rounds per turn, not counting transport retries,
   context recovery and summaries.
 - `context_window`: your model's context size in tokens. Compaction starts at
-  75% of it. Without it, the threshold is 16,384 estimated prompt tokens.
+  75% of it, and between chat turns at 50%. Without it, the threshold is 16,384
+  estimated prompt tokens.
 - `checkin_minutes`: interval between check-ins. `0` turns them off.
 - `active_hours`: the local hours when check-ins may run.
 - `max_daily_messages`: cap on delivered check-ins per day. Skips and

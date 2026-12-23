@@ -23,6 +23,8 @@ pub struct Sessions {
     cli: tokio::sync::Mutex<()>,
     pub events: tokio::sync::Mutex<()>,
     pub checkin: tokio::sync::Mutex<()>,
+    /// Held while chat history is summarized between turns.
+    summarizing: tokio::sync::Mutex<()>,
 }
 /// The user stopped the turn. With `acted`, its tool calls stay in the history.
 #[derive(Debug)]
@@ -212,13 +214,16 @@ pub(crate) async fn event(app: &Shared, message: &str) -> Result<(String, V)> {
         .unwrap_or(recent.len());
     Ok((reply, json!(&recent[start..])))
 }
+/// Prompt tokens at which a turn has to summarize before it can go on.
+fn compaction_limit(model: &smelt_sdk::ModelTarget) -> u32 {
+    model
+        .config
+        .context_window
+        .map_or(16_384, |window| window / 4 * 3)
+}
 fn compaction(model: &smelt_sdk::ModelTarget) -> Compaction {
-    let threshold = match model.config.context_window {
-        Some(_) => Threshold::ContextPercent(75),
-        None => Threshold::Tokens(16_384),
-    };
     Compaction {
-        threshold: Some(threshold),
+        threshold: Some(Threshold::Tokens(compaction_limit(model))),
         keep_recent: 8,
         prompt: CompactionPrompt::Replace(include_str!("../prompts/summary.txt").trim().into()),
         prefix: "Summary of earlier conversation:".into(),
@@ -244,6 +249,39 @@ async fn assistant(app: &Shared) -> Result<&Agent> {
                 .compaction(compaction(&app.model)))
         })
         .await
+}
+
+/// Whether chat history fills two thirds of the limit.
+fn chat_is_long(app: &Shared) -> Result<bool> {
+    // The same estimate the SDK uses: four bytes per token.
+    let tokens = json!(history(app, "chat")?).to_string().len() / 4;
+    Ok(tokens >= compaction_limit(&app.model) as usize / 3 * 2)
+}
+/// Summarizes older chat history before a turn has to wait for it. Runs beside
+/// turns: they only append, so the summary replaces the part it covers and
+/// keeps what was added meanwhile.
+async fn summarize_ahead(app: &Shared) -> Result<()> {
+    let Ok(_running) = app.turns.summarizing.try_lock() else {
+        return Ok(());
+    };
+    let (key, session) = Role::Chat.session(&app.turns);
+    let before = history(app, key)?;
+    let mut after = before.clone();
+    let agent = assistant(app).await?;
+    if !tokio::time::timeout(Duration::from_secs(300), agent.compact(&mut after)).await?? {
+        return Ok(());
+    }
+    // One summary, then the recent items it doesn't cover.
+    let covered = before.len() + 1 - after.len();
+    after.truncate(1);
+    let _lock = session.lock().await;
+    let current = history(app, key)?;
+    // A turn that summarized on its own already replaced this part.
+    if current.starts_with(&before[..covered]) {
+        after.extend_from_slice(&current[covered..]);
+        app.db.put("sessions", key, &json!(after))?;
+    }
+    Ok(())
 }
 
 /// Longest tool output kept in the trace, in characters.
@@ -383,6 +421,24 @@ pub async fn deliver(app: &Shared, role: Role, input: Content) -> Result<String>
 }
 
 pub async fn deliver_cancellable(
+    app: &Shared,
+    role: Role,
+    input: Content,
+    cancel: CancellationToken,
+) -> Result<String> {
+    let result = take_turn(app, role, input, cancel).await;
+    // Also after a stopped turn, which drops a summary it was waiting for.
+    if role != Role::Cli && chat_is_long(app).unwrap_or(false) {
+        let app = app.clone();
+        tokio::spawn(async move {
+            if let Err(e) = summarize_ahead(&app).await {
+                eprintln!("summarize chat: {e}");
+            }
+        });
+    }
+    result
+}
+async fn take_turn(
     app: &Shared,
     role: Role,
     input: Content,

@@ -298,6 +298,85 @@ async fn compaction_saves_only_retiring_history_before_replying() {
     assert!(!saved.contains("entry 0"));
 }
 
+/// Chat history of ten exchanges, `tokens` long by the SDK's estimate.
+fn long_chat(app: &Shared, tokens: usize) {
+    let history = (0..10)
+        .flat_map(|i| {
+            let text = format!("entry {i}: {}", "tea ".repeat(tokens / 10));
+            [
+                smelt_sdk::Message::user(smelt_sdk::Content::text(text)),
+                smelt_sdk::Message::assistant(Some(smelt_sdk::Content::text("OK")), None, None),
+            ]
+        })
+        .collect();
+    let history = smelt_sdk::protocol::history_from_messages(history);
+    app.db.put("sessions", "chat", &json!(history)).unwrap();
+}
+async fn summarized_chat(app: &Shared) -> String {
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        loop {
+            let saved = app.db.get("sessions", "chat").unwrap().unwrap().to_string();
+            if saved.contains("Earlier: prefers tea") {
+                break saved;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("chat history was not summarized")
+}
+#[tokio::test]
+async fn long_chat_answers_first_and_is_summarized_afterwards() {
+    let (_dir, mut app, requests) = fixture(
+        vec![
+            json!({"content":"Tea"}),
+            json!({"content":"Noted"}),
+            json!({"content":"Earlier: prefers tea"}),
+        ],
+        2,
+    )
+    .await;
+    Arc::get_mut(&mut app).unwrap().model.config.context_window = Some(200_000);
+    long_chat(&app, 110_000);
+    let question = smelt_sdk::Content::text("what drink?");
+    let reply = agent::deliver(&app, agent::Role::Chat, question).await;
+    assert_eq!(reply.unwrap(), "Tea");
+    let saved = summarized_chat(&app).await;
+    assert!(!saved.contains("entry 0") && saved.contains("entry 9"));
+    assert!(saved.contains("what drink?") && saved.contains("Tea"));
+    let log = requests.lock().unwrap();
+    assert!(log[0]["messages"].to_string().contains("what drink?"));
+}
+#[tokio::test]
+async fn stopping_a_turn_that_waits_for_a_summary_still_shortens_the_chat() {
+    let (_dir, mut app, requests) = fixture(
+        vec![
+            json!({"hang": true}),
+            json!({"content":"Noted"}),
+            json!({"content":"Earlier: prefers tea"}),
+        ],
+        2,
+    )
+    .await;
+    Arc::get_mut(&mut app).unwrap().model.config.context_window = Some(200_000);
+    long_chat(&app, 160_000);
+    let turn = tokio::spawn({
+        let app = app.clone();
+        async move {
+            let question = smelt_sdk::Content::text("what drink?");
+            agent::deliver(&app, agent::Role::Chat, question).await
+        }
+    });
+    while requests.lock().unwrap().is_empty() {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(agent::stop(&app));
+    assert!(turn.await.unwrap().unwrap_err().is::<agent::Stopped>());
+    let saved = summarized_chat(&app).await;
+    assert!(!saved.contains("entry 0") && saved.contains("entry 9"));
+    assert!(!saved.contains("what drink?"));
+}
+
 #[tokio::test]
 async fn stopping_takes_back_an_untouched_message_and_keeps_actions() {
     let hang = json!({"hang": true});
