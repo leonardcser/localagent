@@ -58,6 +58,7 @@ pub struct Config {
     pub voice: Service,
     pub pdf: Service,
     pub location: Service,
+    pub nodes: std::collections::BTreeMap<String, crate::nodes::Access>,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -80,6 +81,7 @@ impl Default for Config {
             voice: Service::default(),
             pdf: Service::default(),
             location: Service::default(),
+            nodes: Default::default(),
         }
     }
 }

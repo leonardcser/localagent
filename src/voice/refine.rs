@@ -5,7 +5,6 @@ use crate::{
     text,
 };
 use anyhow::{Result, bail, ensure};
-use reqwest::multipart::{Form, Part};
 use serde_json::Value;
 use std::{collections::VecDeque, time::Duration};
 use tokio::task::JoinSet;
@@ -72,22 +71,11 @@ impl Refiner {
 }
 
 async fn transcribe(app: &Shared, clip: Vec<u8>) -> Result<String> {
-    let svc = &app.cfg.stt;
-    let audio = Part::bytes(clip)
-        .file_name("speech.wav")
-        .mime_str("audio/wav")?;
-    let mut form = Form::new().part("file", audio).text("stream", "true");
-    if !svc.model.is_empty() {
-        form = form.text("model", svc.model.clone());
-    }
-    let response = svc
-        .request(&app.http, reqwest::Method::POST, "")?
-        .multipart(form)
-        .timeout(Duration::from_secs(5))
-        .send()
-        .await?
-        .error_for_status()?;
-    read_stream(response).await
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let response = crate::media::recognize(app, "speech.wav", clip, true).await?;
+        read_stream(response).await
+    })
+    .await?
 }
 
 async fn read_stream(mut response: reqwest::Response) -> Result<String> {

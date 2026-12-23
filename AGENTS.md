@@ -7,6 +7,8 @@ make build      # release Rust binary and Svelte app
 cargo build     # development gateway only
 make test       # Rust + Bun
 cargo test checkin
+# End to end against a real smelt. Run after changing the pinned smelt revision.
+SMELT_BIN=/path/to/smelt cargo test --test smelt -- --ignored
 make lint       # rustfmt, Clippy, type checks and Biome
 make fmt
 
@@ -33,10 +35,21 @@ matching page in `docs/guide/`, `docs/agent.md` or `docs/config.md`.
 
 ## Architecture
 
-LocalAgent runs a single Rust process. `src/main.rs` dispatches `gateway`,
-`agent` (REPL or `-m`), and `checkin`. `LOCALAGENT_HOME` defaults to
+`src/main.rs` dispatches `gateway`, `agent` (REPL or `-m`), `checkin`,
+and the optional `node` process. `LOCALAGENT_HOME` defaults to
 `.localagent`. See `src/config.rs` and `docs/config.md` for settings.
 
+- `src/nodes/`: authenticated outbound connections, routing and allowlisted worker launches.
+  Node mode reads `node.json` without opening the gateway's `App`.
+- `src/coding/`: typed tools for live smelt sessions. `smelt.rs` is the node's
+  side, on the `smelt-control` client; the rest runs in the gateway.
+  `session.rs` is what nodes report, so keep private data out of it. `record.rs`
+  stores what the gateway follows and commits each notice with it. Keep human
+  confirmations separate from signing smelt permission decisions, and the
+  approval seed out of node messages. One monitor per connected node reconciles
+  watches, submissions and interrupted launches. Pin `smelt-sdk` and
+  `smelt-control` to the same revision. Never forward arbitrary RPC from a node
+  link.
 - `src/gateway.rs`: Axum HTTP and SSE, serving the SPA from `build/web`.
   Keep the wire contract aligned with `web/src/lib/api`.
 - `src/agent.rs`: smelt turn budgets, owned history, activity, pre-compaction

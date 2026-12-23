@@ -119,29 +119,48 @@ pub async fn input(app: &Shared, s: &str, files: &[V]) -> Result<Content> {
     }
     Ok(Content::with_images(prompt, images))
 }
-async fn extract_bytes(a: &Shared, tool: &str, name: &str, bytes: Vec<u8>) -> Result<V> {
-    let svc = if tool == "pdf_to_text" {
-        &a.cfg.pdf
-    } else {
-        &a.cfg.stt
-    };
-    let mut form = Form::new().part(
-        "file",
-        Part::bytes(bytes)
-            .file_name(name.to_owned())
-            .mime_str(mime(name))?,
-    );
+async fn post_file(
+    a: &Shared,
+    svc: &crate::config::Service,
+    name: &str,
+    bytes: Vec<u8>,
+    options: impl IntoIterator<Item = (&'static str, String)>,
+) -> Result<reqwest::Response> {
+    let file = Part::bytes(bytes)
+        .file_name(name.to_owned())
+        .mime_str(mime(name))?;
+    let mut form = Form::new().part("file", file);
     if !svc.model.is_empty() {
-        form = form.text("model", svc.model.clone())
+        form = form.text("model", svc.model.clone());
     }
-    let body = svc
+    for (key, value) in options {
+        form = form.text(key, value);
+    }
+    let response = svc
         .request(&a.http, Method::POST, "")?
         .multipart(form)
         .send()
-        .await?
-        .error_for_status()?
-        .text()
         .await?;
+    Ok(response.error_for_status()?)
+}
+pub async fn recognize(
+    a: &Shared,
+    name: &str,
+    audio: Vec<u8>,
+    stream: bool,
+) -> Result<reqwest::Response> {
+    let hint = crate::coding::speech_vocabulary(a).map(|words| ("prompt", words));
+    let stream = stream.then(|| ("stream", "true".into()));
+    post_file(a, &a.cfg.stt, name, audio, hint.into_iter().chain(stream)).await
+}
+
+async fn extract_bytes(a: &Shared, tool: &str, name: &str, bytes: Vec<u8>) -> Result<V> {
+    let response = if tool == "pdf_to_text" {
+        post_file(a, &a.cfg.pdf, name, bytes, None).await?
+    } else {
+        recognize(a, name, bytes, false).await?
+    };
+    let body = response.text().await?;
     Ok(serde_json::from_str(&body).unwrap_or_else(|_| json!({"text":body})))
 }
 pub async fn extract(app: &Shared, tool: &str, name: &str) -> Result<V> {

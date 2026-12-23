@@ -9,6 +9,8 @@ import EmptyState from "#lib/ui/EmptyState.svelte";
 import IconButton from "#lib/ui/IconButton.svelte";
 import Page from "#lib/ui/Page.svelte";
 import Skeleton from "#lib/ui/Skeleton.svelte";
+import { live } from "#lib/stores/live.svelte.ts";
+import CodingDecision from "./CodingDecision.svelte";
 import Composer from "./Composer.svelte";
 import Timeline from "./Timeline.svelte";
 
@@ -42,7 +44,11 @@ let windowed = $derived.by(() => {
 });
 
 let hasMore = $derived(visible.length > limit || chat.hasMore);
-let thinking = $derived(chat.processing && visible.at(-1)?.kind !== "trace");
+let thinking = $derived(
+  chat.processing &&
+    visible.at(-1)?.kind !== "trace" &&
+    !live.confirmations.length,
+);
 
 function look(el: HTMLElement) {
   return {
@@ -151,7 +157,7 @@ function ondrop(e: DragEvent) {
           <Skeleton class="ml-auto h-9 w-1/2 rounded-xl" />
           <div class="flex flex-col gap-2"><Skeleton class="h-4 w-11/12" /><Skeleton class="h-4 w-3/4" /></div>
         </div>
-      {:else if visible.length === 0}
+      {:else if visible.length === 0 && !live.confirmations.length}
         <EmptyState
           icon={MessageCircle}
           title="Ask anything"
@@ -167,6 +173,9 @@ function ondrop(e: DragEvent) {
             </div>
           {/if}
           <Timeline entries={windowed} />
+          {#each live.confirmations as card (card.id)}
+            <div class="pt-5"><CodingDecision {...card} /></div>
+          {/each}
           {#if thinking}
             <div class="pt-4 text-sm text-fg-subtle">
               <span class="thinking">Thinking</span>

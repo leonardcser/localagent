@@ -22,6 +22,10 @@ export function sendMessage(
   return request<ChatMessage>("POST", "/api/messages", { content, media });
 }
 
+export function decideCoding(id: string, allow: boolean): Promise<void> {
+  return request("POST", `/api/coding/${id}/decision`, { allow });
+}
+
 /** Stops the agent's turn in progress. */
 export function stopTurn(): Promise<{ stopped: boolean }> {
   return request("POST", "/api/stop");

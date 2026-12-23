@@ -1,8 +1,10 @@
 mod agent;
 mod checkin;
+mod coding;
 mod config;
 mod gateway;
 mod media;
+mod nodes;
 mod planning;
 mod push;
 mod schedule;
@@ -34,6 +36,8 @@ struct App {
     turns: agent::Sessions,
     images_ready: tokio::sync::Notify,
     push: push::Push,
+    nodes: nodes::Registry,
+    coding: coding::State,
 }
 type Shared = Arc<App>;
 fn text<'a>(v: &'a V, k: &str) -> &'a str {
@@ -63,6 +67,8 @@ impl App {
             turns: Default::default(),
             images_ready: Default::default(),
             push: Default::default(),
+            nodes: Default::default(),
+            coding: Default::default(),
         }))
     }
 }
@@ -70,14 +76,21 @@ impl App {
 async fn main() -> Result<()> {
     let mut args = env::args().skip(1);
     let cmd = args.next().unwrap_or_else(|| "gateway".into());
-    if !matches!(cmd.as_str(), "agent" | "gateway" | "checkin") {
-        println!("localagent [gateway | agent [-m MESSAGE] | checkin]");
+    if !matches!(cmd.as_str(), "agent" | "gateway" | "checkin" | "node") {
+        println!("localagent [gateway | agent [-m MESSAGE] | checkin | node]");
         return Ok(());
     }
     let root = env::var_os("LOCALAGENT_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(".localagent"));
-    let app = App::open(&root)?;
+    if cmd == "node" {
+        return nodes::run(&root).await;
+    }
+    let mut app = App::open(&root)?;
+    if cmd == "gateway" {
+        let state = Arc::get_mut(&mut app).unwrap();
+        state.nodes = nodes::Registry::new(&state.cfg.nodes)?;
+    }
     match cmd.as_str() {
         "agent" => {
             use std::io::{BufRead, Write};

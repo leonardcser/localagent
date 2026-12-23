@@ -97,6 +97,9 @@ pub(crate) fn prompt(app: &Shared) -> String {
         Ok(projects) => s.push_str(&projects),
         Err(e) => eprintln!("active projects: {e}"),
     }
+    if !app.nodes.is_empty() {
+        s.push_str("\nProjects are also worked on in live smelt coding sessions, which the user may call 'agent mux'. When asked for active projects without more context, check both the planner and coding_sessions list, and keep them separate.");
+    }
     if let Ok(dirs) = app.workspace.read_dir("skills") {
         for entry in dirs.flatten() {
             let path = format!("skills/{}/SKILL.md", entry.file_name().to_string_lossy());

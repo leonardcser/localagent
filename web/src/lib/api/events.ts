@@ -15,9 +15,12 @@ import type {
 
 type Change = "created" | "updated" | "deleted";
 
+export type CodingCard = { id: string; content: string; permission: boolean };
+
 /** Everything the gateway pushes over /api/events. */
 export type LiveEvent =
   | { type: "status"; processing: boolean; client_id?: string }
+  | { type: "confirmations"; pending: CodingCard[] }
   | ({ type: "message" } & ChatMessage)
   | { type: "dismissed"; id: number }
   | { type: "retracted"; id: number }

@@ -57,6 +57,8 @@ These keys take objects with `url`, `key_env`, `model` and `user`:
   speech with Earshot on the CPU. The same endpoint accepts WebM or MP4
   backups if streaming fails. The browser starts a new file after 10 minutes
   or 12 MiB, whichever comes first.
+  With a connected [coding node](#coding-nodes), `stt` uploads also carry up to
+  12 live project names in the standard `prompt` field, to help spell them.
 - `tts`: OpenAI speech endpoint. `user` is the voice.
 - `voice.url`: trusted AmphionLive 1.0 WebSocket endpoint, for example
   `ws://ai:8203/ws`. Use the 9B server in delegation mode with `--user-asr`
@@ -74,6 +76,109 @@ These keys take objects with `url`, `key_env`, `model` and `user`:
 
 The gateway resumes queued image requests on restart. The image provider must
 honor `Idempotency-Key` to avoid repeating a render after a crash.
+
+## Coding nodes
+
+Optional. Run `localagent gateway` as usual and `localagent node` on each
+machine running smelt. The node opens an outbound WebSocket; it doesn't need
+SSH, an incoming port, a planner database or a LocalAgent model. The standalone
+`agent` and `checkin` modes don't connect to nodes.
+
+1. Secure the [gateway](self-hosting.md#security) before connecting nodes.
+   Generate a separate high-entropy key per machine (e.g. `openssl rand -hex 32`).
+   Inject it as `LOCALAGENT_DEV_KEY` into just the gateway and node processes.
+   Keep it outside workspaces, repositories and URLs. Restart both to rotate it.
+2. Add this to the gateway's `config.json` and restart the gateway:
+
+```json
+{
+  "nodes": {
+    "dev": { "key_env": "LOCALAGENT_DEV_KEY", "allow_control": false }
+  }
+}
+```
+
+3. On the development machine, put this in `$LOCALAGENT_HOME/node.json`
+   (`.localagent/node.json` by default):
+
+```json
+{
+  "url": "wss://assistant.example.org/api/nodes/dev/v1",
+  "key_env": "LOCALAGENT_DEV_KEY",
+  "allow_control": false,
+  "smelt": "/absolute/path/to/smelt"
+}
+```
+
+4. Run the node under the same account and `XDG_RUNTIME_DIR` as smelt, which it
+   reads directly. smelt must be compatible with the `smelt-control` revision in
+   `Cargo.toml`. Listing sessions names each running smelt whose status the
+   node can't read. Restart it after a smelt upgrade, or rebuild the node. The
+   `smelt` executable is only used to launch workers; omit it otherwise. In a
+   trusted conversation use `/control on`, launch with `--control`, or run a
+   persistent `smelt --headless --control` worker. Check that
+   `smelt session list` shows it.
+   Then run `localagent node` in the foreground or as a user service.
+   Ask the assistant to list coding sessions. A disconnected node reconnects
+   automatically; it never replays commands.
+
+The path segment `dev` must match the configured node name (letters, digits,
+`-`, `_`). The node uses public and system TLS roots, so a private LAN CA
+can be installed in the node's trust store. Use a reverse proxy that forwards
+WebSocket upgrades, `Authorization` and `X-LocalAgent-Control`. Only the exact
+node WebSocket endpoint should use node bearer authentication instead of the
+browser login. For local tests only, `ws://127.0.0.1:18791/api/nodes/dev/v1`
+also works.
+
+Both ends default to read-only, including token-consuming side questions.
+Set `allow_control` to `true` **on both ends** and restart both to enable
+[confirmed instructions](agent.md#coding-sessions). The node trusts the gateway
+to collect each confirmation. A compromised gateway with control enabled could
+submit prompts with your coding agent's permissions. Only opt in trusted sessions:
+all locally controllable sessions are visible, and retrieved text may be stored
+in LocalAgent history and sent to its model. No shell, plugin command or
+permission-signing tool is exposed to the model.
+
+### Launching workers
+
+Enable control at both ends, set `smelt` to an absolute executable and add
+`"projects": {"demo": "/home/dev/dev/demo"}` to **node.json**. Use trusted
+project directories only. Aliases use letters, digits, `_` and `-`. The node
+accepts aliases, never paths, arguments or environment overrides. Configure a
+default model and credentials for smelt under the node account. A confirmed
+launch runs `smelt --headless --control` in that directory. The node matches
+its live child's PID once and uses the session ID thereafter.
+
+Workers run independently of the gateway and the node. Existing live workers are
+discovered on reconnect; LocalAgent doesn't restart them or stop them on
+disconnect. systemd stops everything a service started along with it, so set
+`KillMode=process` in the node's unit to keep workers running.
+Use `smelt session stop <id>` locally to retire an idle worker. The node keeps
+one small record per launch under `launches/` in its data directory. It binds
+the launch ID to the alias and session ID, never the prompt. Launches prune
+records older than 24 hours. Expired IDs cannot start another worker. Keep
+the gateway and node clocks synchronized.
+
+### Remote smelt permissions
+
+Optional, independent of launch. Require an authenticated HTTPS proxy for the
+browser API, including `/api/events` and `/api/coding/*`. Anyone with access
+to those endpoints can see requests and authorize them. On the gateway, create
+a dedicated Ed25519 seed per node in a private directory **outside** the agent
+workspace and web root, e.g. `umask 077; openssl rand -hex 32 > dev.seed`.
+Use `smelt control --public-key < dev.seed` on the trusted controller. Copy
+only the resulting public key to the dev machine. Set
+`smelt.settings.control_approver = "<public key>"` in trusted smelt config.
+Never copy the seed to the node or pass it to a model.
+
+On the gateway, add `"approval_key_file": "/absolute/private/path/dev.seed"`
+to `nodes.dev` with control enabled at both ends. Restart the gateway and
+workers. Pending requests trigger cards and optional Web Push. A signature
+covers one choice and the request exactly as the card showed it, so smelt
+refuses it if anything changed. Pending cards are
+not chat history, but explicitly asking the assistant for request details can
+send those details to its model. Without an approver a headless worker denies
+operations that need confirmation.
 
 ## Web Push
 

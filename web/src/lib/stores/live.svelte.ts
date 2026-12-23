@@ -1,5 +1,9 @@
 import { reportActive } from "#lib/api/chat.ts";
-import { connectEvents, type LiveEvent } from "#lib/api/events.ts";
+import {
+  connectEvents,
+  type CodingCard,
+  type LiveEvent,
+} from "#lib/api/events.ts";
 import { calendars } from "./calendars.svelte.ts";
 import { chat } from "./chat.svelte.ts";
 import { clock } from "./clock.svelte.ts";
@@ -19,6 +23,7 @@ import { tasks } from "./tasks.svelte.ts";
  */
 class Live {
   online = $state(true);
+  confirmations = $state.raw<CodingCard[]>([]);
   private clientId: string | null = null;
 
   private dispatch(event: LiveEvent) {
@@ -29,6 +34,9 @@ class Live {
           this.clientId = event.client_id;
           this.reportVisibility();
         }
+        break;
+      case "confirmations":
+        this.confirmations = event.pending;
         break;
       case "message":
         chat.receive(event);
@@ -148,11 +156,13 @@ class Live {
       },
       onDown: () => {
         this.online = false;
+        this.confirmations = [];
       },
     });
     document.addEventListener("visibilitychange", this.reportVisibility);
     return () => {
       close();
+      this.confirmations = [];
       document.removeEventListener("visibilitychange", this.reportVisibility);
     };
   }

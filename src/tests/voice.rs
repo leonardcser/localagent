@@ -325,3 +325,38 @@ async fn round_trip() {
     assert!(follow_up.contains("tool_call_id"));
     assert_eq!(app.db.list("sessions").unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn coding_news_is_spoken_as_one_line_during_a_call() {
+    let (_dir, mut app, _) = fixture(vec![], 0).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    Arc::get_mut(&mut app).unwrap().cfg.voice.url =
+        format!("ws://{}", listener.local_addr().unwrap());
+    let url = serve(gateway::router(app.clone()))
+        .await
+        .replace("http://", "ws://");
+    let (_browser, _) = connect_async(format!("{url}/api/voice")).await.unwrap();
+    let (stream, _) = listener.accept().await.unwrap();
+    let mut peer = accept_async(stream).await.unwrap();
+    peer.next().await.unwrap().unwrap();
+    let ready = json!({"type":"session.ready","input_sample_rate":16000,"output_sample_rate":48000,"result_speech":true,"agent_event_queue":true});
+    peer.send(Message::text(ready.to_string())).await.unwrap();
+    let updates = &app.coding.updates;
+    let notice = "Coding task finished: #1 · dev · demo\n\nAll 12 tests pass.";
+    let frame = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while updates.send(notice.into()).is_err() {
+            tokio::task::yield_now().await;
+        }
+        peer.next().await.unwrap().unwrap()
+    })
+    .await
+    .unwrap();
+    let news: V = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+    assert_eq!(news["spoken"], "Coding task finished: #1, dev, demo");
+    assert!(
+        news["text"]
+            .as_str()
+            .unwrap()
+            .contains("All 12 tests pass.")
+    );
+}

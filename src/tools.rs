@@ -144,6 +144,9 @@ pub fn assistant(app: &Shared) -> Result<CombinedTools> {
             move |app, _: Empty| async move { stories(&app, name).await },
         )?);
     }
+    if !app.nodes.is_empty() {
+        tools = tools.with(crate::coding::tools(app)?);
+    }
     if !app.cfg.location.url.is_empty() {
         tools = tools.with(remote(
             app,
@@ -179,7 +182,7 @@ pub fn assistant(app: &Shared) -> Result<CombinedTools> {
     Ok(tools)
 }
 
-fn remote<A, F>(
+pub(crate) fn remote<A, F>(
     app: &Shared,
     name: &str,
     description: &str,

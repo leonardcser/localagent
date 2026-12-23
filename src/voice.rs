@@ -103,6 +103,7 @@ async fn session(
     let mut log = log::Log::open(&a.root);
     let (jobs, queue) = mpsc::channel(8);
     let (updates, mut progress) = mpsc::channel(8);
+    let mut coding = a.coding.updates.subscribe();
     // Finish accepted work in order even if the caller hangs up.
     tokio::spawn(worker(a.clone(), queue, updates));
     let deadline = tokio::time::sleep(Duration::from_secs(60));
@@ -141,6 +142,7 @@ async fn session(
                 Some(Update::Finished(id, status, reply)) => requests.finish(id, status, &reply),
                 None => anyhow::bail!("voice worker stopped"),
             },
+            Ok(notice) = coding.recv() => requests.announce(crate::coding::headline(&notice), &notice),
             frame = engine.next() => match frame.transpose()? {
                 Some(Frame::Binary(b)) if ready && !requests.quiet => client.send(Message::Binary(b)).await?,
                 Some(Frame::Text(msg)) => {

@@ -16,7 +16,8 @@ impl Store {
         PRAGMA foreign_keys=ON;
         CREATE TABLE IF NOT EXISTS docs(kind TEXT NOT NULL,id TEXT NOT NULL,data TEXT NOT NULL CHECK(json_valid(data)),PRIMARY KEY(kind,id));
         CREATE TABLE IF NOT EXISTS messages(id INTEGER PRIMARY KEY AUTOINCREMENT,ts INTEGER NOT NULL,data TEXT NOT NULL);
-        CREATE INDEX IF NOT EXISTS messages_ts ON messages(ts);")?;
+        CREATE INDEX IF NOT EXISTS messages_ts ON messages(ts);
+        CREATE TABLE IF NOT EXISTS coding_refs(id INTEGER PRIMARY KEY, node TEXT NOT NULL, target TEXT NOT NULL, UNIQUE(node,target));")?;
         crate::planning::initialize(&mut db)?;
         Ok(Self {
             db: Mutex::new(db),

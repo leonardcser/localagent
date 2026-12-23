@@ -48,6 +48,87 @@ a REPL with `localagent agent`.
 Connecting a CalDAV account needs a password, and uploading a project picture
 needs a file, so both happen in the app only.
 
+## Coding sessions
+
+With a [coding node](config.md#coding-nodes), ask in chat or by voice:
+
+- “What projects are active in agent mux?”
+- “Which coding sessions on dev need my attention?”
+- “Which idle sessions finished? What did the latest one say?”
+- “Read session 13's last answer word for word.”
+- “Ask the parser session what's left without interrupting it.”
+- “Queue a documentation pass.” Or “Steer the current turn to focus on tests.”
+- “Notify me when session 13 finishes.” Or “Watch every turn in this project.”
+- “What's waiting for permission? What happened on turn 7 of session 13?”
+- “Which projects can I start on dev? Start a session in demo to review tests.”
+
+`coding_sessions` lists live, opted-in smelt sessions, not the planner's time
+records. The session number names one session, not its list position. It stays
+the same when smelt, the node or the gateway restarts, and is never reused.
+“Active projects” can include both planner projects and live coding projects.
+“Agent mux” refers to the coding sessions only, not a separate connection.
+Project lookup prefers the exact name, then ignores spaces, dashes, underscores
+and dots (for example, “remote configs” matches `remote-configs`). If several
+names match, use the exact spelling or a session number.
+
+- `list` can filter by `node`, `project` and `status` (`running`, `idle`,
+  `waiting`, `completed`, `interrupted`, `needs_attention`). `sort: active`
+  orders by latest status update. `sort: finished` orders sessions by their
+  last turn's actual end time, including failures and cancellations, even if a
+  new turn has started. Use `turn` with `last_finished_turn` for that exact
+  outcome and retained answer. `limit` applies across machines.
+- `get` asks the live owner for status, active turn, queue depth, context
+  usage and recorded cost. `last` retrieves the last recorded assistant answer;
+  it may precede a running turn. `messages` reads recent conversation history.
+- `ask` sends a new side question to the active model. It costs tokens but
+  uses no tools and doesn't change history. `submission` checks a specific
+  receipt using the ID from `send` or the session's `tracking` list.
+- `watch` follows a session, a project's currently open sessions, or all
+  current sessions (`all: true`). It reports the next finished turn per
+  session, or every turn with `continuous: true`. `watches` lists them;
+  `unwatch` stops one by session number. These work on read-only nodes.
+  Watches survive restarts of the gateway and of smelt, and catch up on
+  reconnect. smelt keeps the results of the latest 128 turns with the session.
+  LocalAgent reports a gap instead of guessing which answer it missed. Once a
+  session has been gone for five minutes, it counts as closed and the watch
+  ends with a notice.
+  A watched turn submitted by LocalAgent produces one completion notice.
+- `requests` inspects pending smelt permissions. If signing is configured,
+  chat and voice show a separate **Allow once** / **Deny** card while the
+  request is live. Only a tap signs a decision. The card disappears on every
+  device while smelt processes the answer. A terminal can answer first.
+- `projects` lists launch aliases. To start a headless worker, use
+  `coding_control` with `{"start":{"node":"dev","project":"demo","text":"Review tests"}}`.
+  The first instruction is optional. The confirmation covers both actions.
+  If the launch reply is lost, LocalAgent checks for that exact worker on
+  reconnect and reports its session number. It never repeats the launch or
+  sends a missed first instruction. Check sessions before trying again.
+
+Chat gives the key result first. Voice defaults to one or two short sentences.
+Ask for details or exact wording when you want them.
+
+`coding_control` is opt-in. Check the proposed action in chat or on the call
+screen, then tap **Allow once** or **Decline** within 90 seconds. Pending
+confirmations survive a page reload, not a gateway restart. They aren't saved
+as chat messages. Sending queues a new turn. Steering and cancelling apply only
+to the exact active turn; withdrawing targets one submission. This does not
+approve smelt permission requests. Stopping LocalAgent or hanging up doesn't
+cancel work already sent.
+
+For a quick command use `{"session":1,"change":{"action":"send","text":"Run ls"},"wait":true}`.
+LocalAgent waits up to 15 seconds for that exact submission, in chat and by
+voice. A quick result comes back directly. A timeout leaves the task running,
+just like omitting `wait`. Background results go to chat. During a call, the
+assistant also says which task finished. Use `ask` only for questions that
+don't need tools.
+
+LocalAgent saves a retry key before sending, then tracks the submission ID
+issued by smelt. If the acknowledgment is lost, it looks up that key in the
+same session without resending. Once known, only the exact submission ID is
+used, even after a restart. LocalAgent reports the outcome in chat
+and by Web Push when enabled. If the receipt is unavailable, check the session
+before resending. A finished turn doesn't imply the whole project is done.
+
 ## Batches
 
 For a single change or a batch, use `items`. For example, with `tasks`:

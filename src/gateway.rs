@@ -118,6 +118,8 @@ pub(crate) fn router(app: Shared) -> Router {
             }),
         )
         .route("/voice", get(voice::connect))
+        .route("/nodes/{name}/v1", get(crate::nodes::connect))
+        .route("/coding/{id}/decision", post(crate::coding::decide))
         .merge(media::routes())
         .merge(crate::planning::routes())
         .fallback(|| async { (StatusCode::NOT_FOUND, Json(json!({"error":"not found"}))) })
@@ -152,9 +154,11 @@ async fn events(State(app): State<Shared>) -> impl IntoResponse {
         v.map(|v| Event::default().data(v.to_string()))
             .map_err(|_| std::io::Error::other("reconnect"))
     });
-    let initial = tokio_stream::once(Ok::<_, std::io::Error>(Event::default().data(
-        json!({"type":"status","processing":app.turns.chat.try_lock().is_err()}).to_string(),
-    )));
+    let initial = tokio_stream::iter([
+        json!({"type":"status","processing":app.turns.chat.try_lock().is_err()}),
+        app.coding.confirmations.snapshot(),
+    ])
+    .map(|v| Ok(Event::default().data(v.to_string())));
     Sse::new(initial.chain(stream)).keep_alive(KeepAlive::default())
 }
 #[derive(serde::Deserialize)]

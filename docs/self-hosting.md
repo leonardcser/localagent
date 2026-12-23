@@ -32,7 +32,10 @@ the port to loopback only.
 - The gateway is single-user and has no login. Keep it on loopback or behind
   an authenticated reverse proxy that preserves the `Host` header.
 - Agents can write workspace files and change planner data. Only connect
-  trusted model providers. Models get no shell access.
+  trusted model providers. Models get no direct shell access. An optional
+  [coding node](config.md#coding-nodes) can submit instructions to coding
+  agents with their own tool permissions. Protect both chat and the decision
+  endpoint with the same user authentication.
 - CalDAV passwords are stored in the gateway's database.
 - Keep `vapid.pem` outside the agent workspace.
 

@@ -4,6 +4,7 @@ use serde_json::{Value as V, json};
 use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 mod dictation;
+mod nodes;
 mod planner;
 mod recovery;
 mod voice;

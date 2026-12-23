@@ -8,7 +8,9 @@ import MicOff from "@lucide/svelte/icons/mic-off";
 import Phone from "@lucide/svelte/icons/phone";
 import X from "@lucide/svelte/icons/x";
 import { onMount } from "svelte";
+import CodingDecision from "#lib/features/agent/CodingDecision.svelte";
 import ShownItems from "#lib/features/agent/ShownItems.svelte";
+import { live } from "#lib/stores/live.svelte.ts";
 import Spinner from "#lib/ui/Spinner.svelte";
 import { type VoiceRequest, voice } from "./voice.svelte.ts";
 
@@ -64,8 +66,13 @@ onMount(() => {
     <span class="who" class:on={voice.assistantSpeaking}>Assistant</span>
   </header>
 
-  {#if voice.shown}
-    <div class="shown"><ShownItems view={voice.shown} /></div>
+  {#if live.confirmations.length || voice.shown}
+    <div class="shown space-y-3">
+      {#each live.confirmations as card (card.id)}
+        <CodingDecision {...card} />
+      {/each}
+      {#if voice.shown}<ShownItems view={voice.shown} />{/if}
+    </div>
   {/if}
 
   <div class="captions" bind:this={captionsEl} aria-live="polite">

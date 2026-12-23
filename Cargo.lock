@@ -1725,6 +1725,7 @@ dependencies = [
  "cap-std",
  "chrono",
  "chrono-tz",
+ "constant_time_eq",
  "croner",
  "earshot",
  "futures-util",
@@ -1735,9 +1736,11 @@ dependencies = [
  "reqwest",
  "rrule",
  "rusqlite",
+ "rustls",
  "schemars",
  "serde",
  "serde_json",
+ "smelt-control",
  "smelt-sdk",
  "tempfile",
  "tokio",
@@ -3032,9 +3035,33 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
+name = "smelt-control"
+version = "0.0.0-dev"
+source = "git+https://github.com/leonardcser/smelt.git?rev=7f342887eea7929e303997aa9b99f8e922256f4d#7f342887eea7929e303997aa9b99f8e922256f4d"
+dependencies = [
+ "ring",
+ "serde",
+ "serde_json",
+ "smelt-jsonrpc",
+ "smelt-paths",
+ "smelt-protocol",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "smelt-jsonrpc"
+version = "0.0.0-dev"
+source = "git+https://github.com/leonardcser/smelt.git?rev=7f342887eea7929e303997aa9b99f8e922256f4d#7f342887eea7929e303997aa9b99f8e922256f4d"
+dependencies = [
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "smelt-kernel"
 version = "0.0.0-dev"
-source = "git+https://github.com/leonardcser/smelt.git?rev=ae9ab7d2703d90d2b068ab9e66a7625c6bec7bf9#ae9ab7d2703d90d2b068ab9e66a7625c6bec7bf9"
+source = "git+https://github.com/leonardcser/smelt.git?rev=7f342887eea7929e303997aa9b99f8e922256f4d#7f342887eea7929e303997aa9b99f8e922256f4d"
 dependencies = [
  "futures-util",
  "serde",
@@ -3049,7 +3076,7 @@ dependencies = [
 [[package]]
 name = "smelt-llm"
 version = "0.0.0-dev"
-source = "git+https://github.com/leonardcser/smelt.git?rev=ae9ab7d2703d90d2b068ab9e66a7625c6bec7bf9#ae9ab7d2703d90d2b068ab9e66a7625c6bec7bf9"
+source = "git+https://github.com/leonardcser/smelt.git?rev=7f342887eea7929e303997aa9b99f8e922256f4d#7f342887eea7929e303997aa9b99f8e922256f4d"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -3078,22 +3105,22 @@ dependencies = [
 [[package]]
 name = "smelt-paths"
 version = "0.0.0-dev"
-source = "git+https://github.com/leonardcser/smelt.git?rev=ae9ab7d2703d90d2b068ab9e66a7625c6bec7bf9#ae9ab7d2703d90d2b068ab9e66a7625c6bec7bf9"
+source = "git+https://github.com/leonardcser/smelt.git?rev=7f342887eea7929e303997aa9b99f8e922256f4d#7f342887eea7929e303997aa9b99f8e922256f4d"
 dependencies = [
  "dirs",
- "smelt-text",
+ "libc",
  "tempfile",
 ]
 
 [[package]]
 name = "smelt-perf"
 version = "0.3.1"
-source = "git+https://github.com/leonardcser/smelt.git?rev=ae9ab7d2703d90d2b068ab9e66a7625c6bec7bf9#ae9ab7d2703d90d2b068ab9e66a7625c6bec7bf9"
+source = "git+https://github.com/leonardcser/smelt.git?rev=7f342887eea7929e303997aa9b99f8e922256f4d#7f342887eea7929e303997aa9b99f8e922256f4d"
 
 [[package]]
 name = "smelt-protocol"
 version = "0.0.0-dev"
-source = "git+https://github.com/leonardcser/smelt.git?rev=ae9ab7d2703d90d2b068ab9e66a7625c6bec7bf9#ae9ab7d2703d90d2b068ab9e66a7625c6bec7bf9"
+source = "git+https://github.com/leonardcser/smelt.git?rev=7f342887eea7929e303997aa9b99f8e922256f4d#7f342887eea7929e303997aa9b99f8e922256f4d"
 dependencies = [
  "base64 0.23.1",
  "serde",
@@ -3105,7 +3132,7 @@ dependencies = [
 [[package]]
 name = "smelt-sdk"
 version = "0.0.0-dev"
-source = "git+https://github.com/leonardcser/smelt.git?rev=ae9ab7d2703d90d2b068ab9e66a7625c6bec7bf9#ae9ab7d2703d90d2b068ab9e66a7625c6bec7bf9"
+source = "git+https://github.com/leonardcser/smelt.git?rev=7f342887eea7929e303997aa9b99f8e922256f4d#7f342887eea7929e303997aa9b99f8e922256f4d"
 dependencies = [
  "schemars",
  "serde",
@@ -3119,7 +3146,7 @@ dependencies = [
 [[package]]
 name = "smelt-style"
 version = "0.6.3"
-source = "git+https://github.com/leonardcser/smelt.git?rev=ae9ab7d2703d90d2b068ab9e66a7625c6bec7bf9#ae9ab7d2703d90d2b068ab9e66a7625c6bec7bf9"
+source = "git+https://github.com/leonardcser/smelt.git?rev=7f342887eea7929e303997aa9b99f8e922256f4d#7f342887eea7929e303997aa9b99f8e922256f4d"
 dependencies = [
  "unicode-segmentation",
  "unicode-width",
@@ -3128,7 +3155,7 @@ dependencies = [
 [[package]]
 name = "smelt-text"
 version = "0.0.0-dev"
-source = "git+https://github.com/leonardcser/smelt.git?rev=ae9ab7d2703d90d2b068ab9e66a7625c6bec7bf9#ae9ab7d2703d90d2b068ab9e66a7625c6bec7bf9"
+source = "git+https://github.com/leonardcser/smelt.git?rev=7f342887eea7929e303997aa9b99f8e922256f4d#7f342887eea7929e303997aa9b99f8e922256f4d"
 dependencies = [
  "similar",
  "smelt-style",
@@ -3271,7 +3298,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -3394,6 +3421,7 @@ dependencies = [
  "futures-util",
  "log",
  "rustls",
+ "rustls-native-certs",
  "rustls-pki-types",
  "tokio",
  "tokio-rustls",

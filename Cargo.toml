@@ -10,6 +10,7 @@ base64 = "0.23.1"
 cap-std = "4.0.3"
 chrono = "0.4.46"
 chrono-tz = "0.10.4"
+constant_time_eq = "0.4.2"
 croner = "5.0.2"
 earshot = "2.0.0"
 futures-util = "0.3.34"
@@ -20,16 +21,19 @@ regex = "1.13.2"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "multipart", "stream"] }
 rrule = "0.14"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs"] }
 schemars = "1.2.3"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-smelt-sdk = { version = "0.0.0-dev", default-features = false, features = ["typed-tools"], git = "https://github.com/leonardcser/smelt.git", rev = "ae9ab7d2703d90d2b068ab9e66a7625c6bec7bf9" }
+smelt-control = { git = "https://github.com/leonardcser/smelt.git", rev = "7f342887eea7929e303997aa9b99f8e922256f4d", version = "0.0.0-dev" }
+smelt-sdk = { version = "0.0.0-dev", default-features = false, features = ["typed-tools"], git = "https://github.com/leonardcser/smelt.git", rev = "7f342887eea7929e303997aa9b99f8e922256f4d" }
 tokio = { version = "1.54.2", features = ["full"] }
 tokio-stream = { version = "0.1.19", features = ["sync"] }
-tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
+tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-native-roots", "rustls-tls-webpki-roots"] }
 tower-http = { version = "0.7.1", features = ["fs"] }
-uuid = { version = "1.29.3", features = ["v4"] }
+uuid = { version = "1.29.3", features = ["v4", "v7"] }
 web-push = { version = "0.11.0", default-features = false, features = ["isahc-client"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"
+tokio = { version = "1.54.2", features = ["test-util"] }
