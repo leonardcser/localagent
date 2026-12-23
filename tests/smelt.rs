@@ -176,7 +176,7 @@ impl Chat {
 
 #[tokio::test]
 #[ignore = "needs a real smelt in SMELT_BIN"]
-async fn chat_starts_approves_and_follows_a_session_across_a_restart() {
+async fn chat_starts_approves_follows_and_closes_a_session() {
     let smelt = std::env::var("SMELT_BIN").expect("SMELT_BIN is an absolute path");
     let root = tempfile::tempdir().unwrap();
     let home = Home(root.path().canonicalize().unwrap());
@@ -254,6 +254,24 @@ async fn chat_starts_approves_and_follows_a_session_across_a_restart() {
         chat.allow("Still there?").await;
         let reply = chat.message("Tool said").await;
         assert!(reply.contains("Heard you."), "{reply}");
+
+        let worker = home.workers().pop().unwrap().pid;
+        loop {
+            // smelt refuses while it still saves the last turn.
+            let close = json!({"session":1,"change":{"action":"close"}});
+            chat.call("coding_control", close).await;
+            chat.allow("Close session").await;
+            if chat.message("Tool said").await.contains("accepted") {
+                break;
+            }
+        }
+        until(|| (!Path::new(&format!("/proc/{worker}")).exists()).then_some(())).await;
+        loop {
+            chat.call("coding_sessions", json!({"action":"list"})).await;
+            if chat.message("Tool said").await.contains(r#"\"total\":0"#) {
+                break;
+            }
+        }
     })
     .await
     .unwrap();

@@ -44,11 +44,13 @@ pub(super) async fn start(app: &Shared, start: Launch, cancel: CancellationToken
     let project = discovery::launchable(&projects, &project)?;
     let id = uuid::Uuid::now_v7().simple().to_string();
     let mut body = format!("Start headless smelt · {node} · {project}");
+    let mut spoken = format!("Start a session in {project} on {node}");
     if let Some(prompt) = &text {
         validate_text(prompt)?;
         body.push_str(&format!("\n\nQueue instruction\n\n{prompt}"));
+        spoken.push_str(&format!(", and tell it: {prompt}"));
     }
-    confirm(app, &id, body, cancel).await?;
+    confirm(app, &id, body, spoken, cancel).await?;
     let call = Call::Start {
         project: project.clone(),
         request: id.clone(),

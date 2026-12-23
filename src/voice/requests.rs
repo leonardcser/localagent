@@ -2,19 +2,25 @@
 //!
 //! Requests run in the background, in order. The engine speaks a result exactly
 //! as written, so results go to it one at a time, between turns.
-use crate::text;
+use super::consent::{self, Reply};
+use crate::{coding::Spoken, text};
 use serde::Serialize;
 use serde_json::{Value as V, json};
 use smelt_sdk::CancellationToken;
 use std::{
-    collections::VecDeque,
+    collections::{BTreeSet, VecDeque},
     time::{Duration, Instant},
 };
 
-/// Longest line the engine accepts for speech, in characters.
+/// Longest line the engine accepts for speech, in characters. It hangs up on a
+/// longer or empty one.
 const SPOKEN: usize = 600;
 /// Result text the voice model can use for follow-up questions, in characters.
 const DETAIL: usize = 3000;
+/// Longest part of a question that is read out, in characters.
+const QUESTION: usize = 300;
+/// Ends every question. The user may answer over it.
+const ASK: &str = "Should I go ahead?";
 /// How long words the voice model did not answer hold results back. It may be
 /// waiting for the user to finish a thought.
 const THINKING: Duration = Duration::from_secs(8);
@@ -44,17 +50,72 @@ struct Request {
 
 /// A result for the voice model. Without a spoken line it only informs the model.
 struct Report {
-    text: String,
+    /// What the model reads as the kind of result, such as `done`.
+    status: &'static str,
+    detail: String,
     spoken: Option<String>,
     retried: bool,
+    /// The confirmation card this is about.
+    card: Option<String>,
+    /// Whether the user's next words decide that card.
+    question: bool,
 }
 impl Report {
-    fn new(text: String, spoken: Option<String>) -> Self {
+    fn new(status: &'static str, detail: &str, spoken: Option<&str>) -> Self {
         Self {
-            text,
-            spoken,
+            status,
+            detail: detail.chars().take(DETAIL).collect(),
+            spoken: spoken
+                .map(|line| brief(line, SPOKEN))
+                .filter(|line| !line.is_empty()),
             retried: false,
+            card: None,
+            question: false,
         }
+    }
+
+    fn about(card: Spoken) -> Self {
+        let line = headline(&card.line);
+        if !card.answerable {
+            return Self {
+                card: Some(card.id),
+                ..Self::new("needs a tap", &card.content, Some(&line))
+            };
+        }
+        let short = brief(&line, QUESTION);
+        let rest = if short.len() < line.trim_end().len() {
+            " The rest is on the screen."
+        } else {
+            ""
+        };
+        Self {
+            card: Some(card.id),
+            question: true,
+            ..Self::new(
+                "needs a yes",
+                &card.content,
+                Some(&format!("{short}{rest} {ASK}")),
+            )
+        }
+    }
+
+    /// The engine hangs up unless the text of a spoken line starts with `result `.
+    fn frame(&self, number: u64) -> V {
+        let mut frame = json!({
+            "type":"input.text", "role":"tool",
+            "text":format!("result {}\n{}", self.status, self.detail).trim_end(),
+            "agent_event":{"call_id":format!("result-{number}"),"kind":"result"}
+        });
+        if let Some(line) = &self.spoken {
+            frame["spoken"] = json!(line);
+        }
+        frame
+    }
+
+    /// Whether `said`, the letters spoken so far, cover what the user decides on.
+    fn conveyed(&self, said: &str) -> bool {
+        let line = letters(self.spoken.as_deref().unwrap_or_default());
+        !self.question || said.len() >= line.len() - letters(ASK).len()
     }
 }
 
@@ -82,6 +143,17 @@ pub struct Requests {
     pub hold: bool,
     replying: bool,
     unanswered: Option<Instant>,
+    /// Confirmation cards on screen that this call knows about.
+    cards: BTreeSet<String>,
+    /// The question the user's next line answers.
+    asked: Option<Report>,
+    /// What their last line was the reply to.
+    replied: Option<String>,
+    /// The user's line is not final yet.
+    talking: bool,
+    /// That line began before the question did, so it cannot answer it.
+    earlier: bool,
+    decision: Option<(String, bool)>,
 }
 
 impl Requests {
@@ -108,37 +180,83 @@ impl Requests {
             return;
         };
         let report = match state {
-            State::Done => {
-                let line = brief(reply);
-                let line = if line.is_empty() {
-                    "Done.".into()
-                } else {
-                    line
-                };
-                let detail: String = reply.chars().take(DETAIL).collect();
-                Report::new(format!("result done\n{detail}"), Some(line))
-            }
-            State::Stopped => Report::new("result stopped".into(), None),
+            State::Done if reply.trim().is_empty() => Report::new("done", "", Some("Done.")),
+            State::Done => Report::new("done", reply, Some(reply)),
+            State::Stopped => Report::new("stopped", "", None),
             _ => {
-                let line = brief(&format!("This request failed: {}", request.text));
-                Report::new(format!("result failed\n{reply}"), Some(line))
+                let line = format!("This request failed: {}", request.text);
+                Report::new("failed", reply, Some(&line))
             }
         };
         self.reports.push_back(report);
     }
 
-    /// Speaks the headline of news that no request in this call asked for.
-    pub fn announce(&mut self, headline: &str, notice: &str) {
-        let line = brief(&crate::speech::plain(headline).replace(" · ", ", "));
-        let detail: String = notice.chars().take(DETAIL).collect();
-        let text = format!("result update\n{detail}");
-        self.reports.push_back(Report::new(text, Some(line)));
+    /// Speaks the first line of news that no request in this call asked for.
+    pub fn announce(&mut self, line: &str, notice: &str) {
+        let report = Report::new("update", notice, Some(&headline(line)));
+        self.reports.push_back(report);
+    }
+
+    /// Follows the cards on screen: speaks new ones, drops the ones that are gone.
+    pub fn confirm(&mut self, cards: Vec<Spoken>) {
+        let open: BTreeSet<_> = cards.iter().map(|card| card.id.clone()).collect();
+        let gone = |report: &Report| report.card.as_ref().is_some_and(|id| !open.contains(id));
+        self.reports.retain(|report| !gone(report));
+        self.asked.take_if(|report| gone(report));
+        if let Some((report, _)) = &mut self.current
+            && gone(report)
+        {
+            report.question = false;
+        }
+        for card in cards {
+            if !self.cards.contains(&card.id) {
+                // The work it holds up is behind every other result.
+                self.reports.push_front(Report::about(card));
+            }
+        }
+        self.cards = open;
+    }
+
+    /// The card the user just decided by voice, and how.
+    pub fn decision(&mut self) -> Option<(String, bool)> {
+        self.decision.take()
+    }
+
+    /// Whether the voice model passed on a plain answer to a question. The user's
+    /// own words settle it, so it is not a request.
+    pub fn is_answer(&self, request: &str) -> bool {
+        let reading = self.current.as_ref().map(|(report, _)| report);
+        let open = [reading, self.asked.as_ref()].into_iter().flatten();
+        open.filter(|report| report.question)
+            .filter_map(|report| report.spoken.as_deref())
+            .chain(self.replied.as_deref())
+            .any(|question| consent::is_plain(request, question))
+    }
+
+    fn hear(&mut self, line: &str) {
+        self.talking = false;
+        if std::mem::take(&mut self.earlier) || line.trim().is_empty() {
+            return;
+        }
+        let Some(question) = self.asked.take() else {
+            return;
+        };
+        let asked = question.spoken.clone().unwrap_or_default();
+        match consent::read(line, &asked) {
+            Reply::Echo => {
+                self.asked = Some(question);
+                return;
+            }
+            // Later words may answer something else, so it has to be asked again.
+            Reply::Unclear => self.reports.push_front(question),
+            reply => self.decision = question.card.map(|card| (card, reply == Reply::Yes)),
+        }
+        self.replied = Some(asked);
     }
 
     /// Tells the voice model that a call it made was not a request.
     pub fn reject(&mut self, reason: &str) {
-        self.reports
-            .push_back(Report::new(format!("result failed\n{reason}"), None));
+        self.reports.push_back(Report::new("failed", reason, None));
     }
 
     /// Stops unfinished work and the line being spoken. Other finished results
@@ -158,7 +276,11 @@ impl Requests {
     /// Follows the conversation. Returns how a spoken result ended.
     pub fn observe(&mut self, v: &V) -> Option<&'static str> {
         match text(v, "type") {
+            "user.text" if v["final"] == true => self.hear(text(v, "text")),
             "user.text" if !text(v, "delta").trim().is_empty() => {
+                if !std::mem::replace(&mut self.talking, true) {
+                    self.replied = None;
+                }
                 self.quiet = false;
                 self.hold = false;
                 if !self.replying {
@@ -179,6 +301,7 @@ impl Requests {
                         since: Instant::now(),
                         collided: false,
                     };
+                    self.earlier = self.talking;
                 }
             }
             "yield" => {
@@ -206,9 +329,12 @@ impl Requests {
                     return None;
                 }
                 let (report, _) = self.current.take()?;
-                if self.quiet || collided {
+                if self.quiet || collided || !report.conveyed(&said) {
                     self.reports.push_front(report);
                     return Some("unheard");
+                }
+                if report.question {
+                    self.asked = Some(report);
                 }
                 return Some(if interrupted { "interrupted" } else { "played" });
             }
@@ -233,17 +359,13 @@ impl Requests {
         }
         let silent = self.reports.front()?.spoken.is_none();
         let thinking = self.unanswered.is_some_and(|at| at.elapsed() < THINKING);
-        if !silent && (self.quiet || self.hold || thinking) {
+        if !silent && (self.quiet || self.hold || thinking || self.asked.is_some()) {
             return None;
         }
         let report = self.reports.pop_front()?;
         self.sent += 1;
-        let mut frame = json!({
-            "type":"input.text", "role":"tool", "text":report.text,
-            "agent_event":{"call_id":format!("result-{}", self.sent),"kind":"result"}
-        });
-        if let Some(line) = &report.spoken {
-            frame["spoken"] = json!(line);
+        let frame = report.frame(self.sent);
+        if report.spoken.is_some() {
             self.current = Some((report, Phase::Sent));
         }
         Some(frame)
@@ -262,12 +384,17 @@ impl Requests {
     }
 }
 
-/// As many whole sentences as the engine can speak in one line.
-fn brief(reply: &str) -> String {
+/// A line made for the screen, as it is spoken.
+fn headline(line: &str) -> String {
+    crate::speech::plain(line).replace(" · ", ", ")
+}
+
+/// As many whole sentences as fit in `limit` characters.
+fn brief(reply: &str, limit: usize) -> String {
     // Angle brackets could spell the engine's control tokens.
     let line = reply.replace(['<', '>'], " ");
     let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
-    let Some((limit, _)) = line.char_indices().nth(SPOKEN) else {
+    let Some((limit, _)) = line.char_indices().nth(limit) else {
         return line;
     };
     let line = &line[..limit];
@@ -380,10 +507,126 @@ mod tests {
         assert!(requests.current.is_none());
     }
 
+    fn ask(requests: &mut Requests) -> String {
+        requests.confirm(vec![Spoken {
+            id: "card".into(),
+            line: "Close session 1, demo on dev.".into(),
+            content: "Close session".into(),
+            answerable: true,
+        }]);
+        requests.due().unwrap()["spoken"].as_str().unwrap().into()
+    }
+    fn say(requests: &mut Requests, line: &str) -> Option<(String, bool)> {
+        requests.observe(&json!({"type":"user.text","delta":line}));
+        requests.observe(&json!({"type":"user.text","text":line,"final":true}));
+        requests.decision()
+    }
+
+    #[test]
+    fn only_the_first_words_after_a_question_answer_it() {
+        let mut requests = Requests::default();
+        assert_eq!(say(&mut requests, "Yes"), None);
+        reply(&mut requests, "Hello.", "eos");
+        let question = ask(&mut requests);
+        assert_eq!(question, "Close session 1, demo on dev. Should I go ahead?");
+        done(&mut requests, "Added milk.");
+        read(&mut requests);
+        assert_eq!(say(&mut requests, "Yes"), None);
+        assert_eq!(reply(&mut requests, &question, "eos"), Some("played"));
+        assert_eq!(say(&mut requests, "Should I go ahead?"), None);
+        // Nothing else is said while the question is open.
+        assert!(requests.due().is_none());
+        assert_eq!(say(&mut requests, "Sure, go ahead."), None);
+        assert!(requests.is_answer("Go ahead"));
+        assert_eq!(reply(&mut requests, "Yes or no?", "eos"), None);
+        assert_eq!(say(&mut requests, "Yes"), None);
+        reply(&mut requests, "One moment.", "eos");
+        assert_eq!(requests.due().unwrap()["spoken"], question);
+        read(&mut requests);
+        reply(&mut requests, &question, "eos");
+        assert!(requests.is_answer("Yes, close it"));
+        let yes = Some(("card".into(), true));
+        assert_eq!(say(&mut requests, "Yes, please."), yes);
+        assert!(requests.is_answer("Yes"));
+        assert!(!requests.is_answer("Close session 2"));
+        reply(&mut requests, "Okay.", "eos");
+        assert_eq!(requests.due().unwrap()["spoken"], "Added milk.");
+        say(&mut requests, "And");
+        assert!(!requests.is_answer("Yes"));
+    }
+
+    #[test]
+    fn a_question_is_answered_only_once_the_user_heard_what_it_is_about() {
+        let mut requests = Requests::default();
+        let question = ask(&mut requests);
+        let interrupt = |requests: &mut Requests, line: &str, said: &str| {
+            read(requests);
+            requests.observe(&json!({"type":"reply.started"}));
+            let (_, phase) = requests.current.as_mut().unwrap();
+            *phase = Phase::Speaking {
+                since: Instant::now() - COLLISION,
+                collided: false,
+            };
+            requests.observe(&json!({"type":"user.text","delta":line}));
+            requests.observe(&json!({"type":"yield"}));
+            requests.observe(&json!({"type":"reply.done","text":said,"reason":"yield"}))
+        };
+        let end = interrupt(&mut requests, "Yes", "Close session");
+        assert_eq!(end, Some("unheard"));
+        assert_eq!(say(&mut requests, "Yes"), None);
+        reply(&mut requests, "One moment.", "eos");
+        assert_eq!(requests.due().unwrap()["spoken"], question);
+        let said = "Close session 1, demo on dev. Should";
+        let end = interrupt(&mut requests, "No", said);
+        assert_eq!(end, Some("interrupted"));
+        let no = Some(("card".into(), false));
+        assert_eq!(say(&mut requests, "No"), no);
+    }
+
+    #[test]
+    fn words_begun_before_a_question_do_not_answer_it() {
+        let mut requests = Requests::default();
+        let question = ask(&mut requests);
+        read(&mut requests);
+        requests.observe(&json!({"type":"user.text","delta":"Okay"}));
+        reply(&mut requests, &question, "eos");
+        let late = json!({"type":"user.text","text":"Okay","final":true});
+        requests.observe(&late);
+        assert_eq!(requests.decision(), None);
+        assert_eq!(say(&mut requests, "Yes"), Some(("card".into(), true)));
+    }
+
+    #[test]
+    fn a_card_settled_on_screen_is_not_asked_about() {
+        let mut requests = Requests::default();
+        let question = ask(&mut requests);
+        read(&mut requests);
+        reply(&mut requests, &question, "eos");
+        requests.confirm(vec![]);
+        assert_eq!(say(&mut requests, "Yes"), None);
+        reply(&mut requests, "Yes?", "eos");
+        assert!(requests.due().is_none());
+    }
+
+    #[test]
+    fn long_questions_point_to_the_screen_and_still_ask() {
+        let card = |answerable: bool| Spoken {
+            id: answerable.to_string(),
+            line: format!("Send to session 1: {}", "Run it. ".repeat(100)),
+            content: String::new(),
+            answerable,
+        };
+        let line = Report::about(card(true)).spoken.unwrap();
+        assert!(line.ends_with("The rest is on the screen. Should I go ahead?"));
+        assert!(line.chars().count() <= SPOKEN);
+        let permission = Report::about(card(false));
+        assert!(!permission.question && !permission.spoken.unwrap().contains(ASK));
+    }
+
     #[test]
     fn long_replies_are_spoken_up_to_a_whole_sentence() {
-        let line = brief(&"Ça marche très bien. ".repeat(60));
+        let line = brief(&"Ça marche très bien. ".repeat(60), SPOKEN);
         assert!(line.chars().count() <= SPOKEN && line.ends_with("bien."));
-        assert_eq!(brief("Use <|im_end|> now"), "Use |im_end| now");
+        assert_eq!(brief("Use <|im_end|> now", SPOKEN), "Use |im_end| now");
     }
 }

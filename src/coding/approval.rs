@@ -11,33 +11,52 @@ use serde_json::{Value, json};
 use smelt_sdk::CancellationToken;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    sync::Mutex,
+    sync::{Mutex, MutexGuard},
     time::Duration,
 };
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
 enum DecisionTarget {
     Instruction(oneshot::Sender<bool>),
     Permission(Permission),
 }
 
+struct Visible {
+    content: String,
+    spoken: String,
+    target: DecisionTarget,
+}
+
+/// A card as a call presents it.
+#[derive(Clone)]
+pub(crate) struct Spoken {
+    pub id: String,
+    pub line: String,
+    pub content: String,
+    /// Whether a spoken yes or no decides it. smelt permissions need a tap.
+    pub answerable: bool,
+}
+
 #[derive(Default)]
 struct Requests {
-    visible: BTreeMap<String, (String, DecisionTarget)>,
+    visible: BTreeMap<String, Visible>,
     // Hide a tapped permission until smelt drops it from the inventory.
     answering: BTreeMap<String, Permission>,
 }
 
 #[derive(Default)]
-pub struct Confirmations(Mutex<Requests>);
+pub struct Confirmations {
+    requests: Mutex<Requests>,
+    changed: watch::Sender<()>,
+}
 
 fn event(requests: &Requests) -> Value {
     let pending: Vec<_> = requests
         .visible
         .iter()
-        .map(|(id, (content, target))| {
-            let permission = matches!(target, DecisionTarget::Permission(_));
-            json!({"id":id,"content":content,"permission":permission})
+        .map(|(id, card)| {
+            let permission = matches!(card.target, DecisionTarget::Permission(_));
+            json!({"id":id,"content":card.content,"permission":permission})
         })
         .collect();
     json!({"type":"confirmations", "pending":pending})
@@ -45,7 +64,32 @@ fn event(requests: &Requests) -> Value {
 
 impl Confirmations {
     pub fn snapshot(&self) -> Value {
-        event(&self.0.lock().unwrap())
+        event(&self.lock())
+    }
+
+    /// Wakes whenever the cards change.
+    pub(crate) fn subscribe(&self) -> watch::Receiver<()> {
+        self.changed.subscribe()
+    }
+
+    pub(crate) fn spoken(&self) -> Vec<Spoken> {
+        let requests = self.lock();
+        let cards = requests.visible.iter().map(|(id, card)| Spoken {
+            id: id.clone(),
+            line: card.spoken.clone(),
+            content: card.content.clone(),
+            answerable: matches!(card.target, DecisionTarget::Instruction(_)),
+        });
+        cards.collect()
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Requests> {
+        self.requests.lock().unwrap()
+    }
+
+    fn publish(&self, app: &Shared, requests: &Requests) {
+        app.db.emit(event(requests));
+        self.changed.send_replace(());
     }
 
     pub(crate) fn clear_node(&self, app: &Shared, node: &str) {
@@ -61,12 +105,12 @@ impl Confirmations {
         unread: &BTreeSet<&str>,
     ) {
         let keep = |p: &Permission| p.node != node || unread.contains(p.target.as_str());
-        let mut cards = self.0.lock().unwrap();
+        let mut cards = self.lock();
         let mut changed = false;
         cards
             .answering
             .retain(|_, p| keep(p) || pending.remove(p.request()).is_some());
-        cards.visible.retain(|_, (_, kind)| match kind {
+        cards.visible.retain(|_, card| match &card.target {
             DecisionTarget::Permission(permission) if !keep(permission) => {
                 let key = permission.request();
                 if pending
@@ -84,27 +128,49 @@ impl Confirmations {
         });
         for card in pending.into_values() {
             let id = uuid::Uuid::new_v4().simple().to_string();
-            cards
-                .visible
-                .insert(id, (card.body, DecisionTarget::Permission(card.permission)));
-            changed = true;
             let notice = format!("smelt needs permission: {}", card.label);
             app.push.notify(app, &notice, "/agent");
+            let visible = Visible {
+                content: card.body,
+                spoken: format!("{notice}. Decide on the screen."),
+                target: DecisionTarget::Permission(card.permission),
+            };
+            cards.visible.insert(id, visible);
+            changed = true;
         }
         if changed {
-            app.db.emit(event(&cards));
+            self.publish(app, &cards);
         }
     }
 }
 
 fn claim(app: &Shared, id: &str) -> Result<DecisionTarget> {
-    let mut cards = app.coding.confirmations.0.lock().unwrap();
-    let (_, target) = cards.visible.remove(id).context("request expired")?;
+    let confirmations = &app.coding.confirmations;
+    let mut cards = confirmations.lock();
+    let Visible { target, .. } = cards.visible.remove(id).context("request expired")?;
     if let DecisionTarget::Permission(p) = &target {
         cards.answering.insert(id.into(), p.clone());
     }
-    app.db.emit(event(&cards));
+    confirmations.publish(app, &cards);
     Ok(target)
+}
+
+/// Settle an instruction by voice. Never signs a smelt permission.
+pub(crate) fn answer(app: &Shared, id: &str, allow: bool) -> Result<()> {
+    let confirmations = &app.coding.confirmations;
+    let mut cards = confirmations.lock();
+    let sender = match cards.visible.remove(id) {
+        Some(Visible {
+            target: DecisionTarget::Instruction(sender),
+            ..
+        }) => sender,
+        kept => {
+            cards.visible.extend(kept.map(|card| (id.into(), card)));
+            anyhow::bail!("no instruction waits for this answer");
+        }
+    };
+    confirmations.publish(app, &cards);
+    sender.send(allow).ok().context("request expired")
 }
 
 #[derive(Deserialize)]
@@ -142,28 +208,35 @@ struct Pending<'a> {
 impl Drop for Pending<'_> {
     fn drop(&mut self) {
         let Some(id) = self.id else { return };
-        let mut cards = self.app.coding.confirmations.0.lock().unwrap();
+        let confirmations = &self.app.coding.confirmations;
+        let mut cards = confirmations.lock();
         cards.answering.remove(id);
         if cards.visible.remove(id).is_some() {
-            self.app.db.emit(event(&cards));
+            confirmations.publish(self.app, &cards);
         }
     }
 }
 
+/// `spoken` says in a call what `content` shows on screen.
 pub(super) async fn confirm(
     app: &Shared,
     id: &str,
-    body: String,
+    content: String,
+    spoken: String,
     cancel: CancellationToken,
 ) -> Result<()> {
     let (tx, rx) = oneshot::channel();
     let _pending = Pending { app, id: Some(id) };
     {
-        let mut requests = app.coding.confirmations.0.lock().unwrap();
-        requests
-            .visible
-            .insert(id.to_owned(), (body, DecisionTarget::Instruction(tx)));
-        app.db.emit(event(&requests));
+        let confirmations = &app.coding.confirmations;
+        let mut requests = confirmations.lock();
+        let visible = Visible {
+            content,
+            spoken,
+            target: DecisionTarget::Instruction(tx),
+        };
+        requests.visible.insert(id.to_owned(), visible);
+        confirmations.publish(app, &requests);
     }
     let allow = tokio::select! {
         biased;

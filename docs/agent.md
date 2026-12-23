@@ -60,6 +60,7 @@ With a [coding node](config.md#coding-nodes), ask in chat or by voice:
 - “Queue a documentation pass.” Or “Steer the current turn to focus on tests.”
 - “Notify me when session 13 finishes.” Or “Watch every turn in this project.”
 - “What's waiting for permission? What happened on turn 7 of session 13?”
+- “Close session 13.” Or “Remove the parser session.”
 - “Which projects can I start on dev? Start a session in demo to review tests.”
 
 `coding_sessions` lists live, opted-in smelt sessions, not the planner's time
@@ -95,8 +96,9 @@ names match, use the exact spelling or a session number.
   A watched turn submitted by LocalAgent produces one completion notice.
 - `requests` inspects pending smelt permissions. If signing is configured,
   chat and voice show a separate **Allow once** / **Deny** card while the
-  request is live. Only a tap signs a decision. The card disappears on every
-  device while smelt processes the answer. A terminal can answer first.
+  request is live. Only a tap signs a decision. During a call the assistant
+  says that a card is waiting. The card disappears on every device while smelt
+  processes the answer. A terminal can answer first.
 - `projects` lists the projects each node can start a session in. A spoken name
   such as “harness lab” finds `harness-lab`; if two fit, the assistant asks. To
   start a headless worker, use
@@ -110,10 +112,14 @@ Chat gives the key result first. Voice defaults to one or two short sentences.
 Ask for details or exact wording when you want them.
 
 `coding_control` is opt-in. Check the proposed action in chat or on the call
-screen, then tap **Allow once** or **Decline** within 90 seconds. Pending
+screen, then tap **Allow once** or **Decline** within 90 seconds. During a
+call you can also [answer by voice](#confirm-by-voice). Pending
 confirmations survive a page reload, not a gateway restart. They aren't saved
 as chat messages. Sending queues a new turn. Steering and cancelling apply only
-to the exact active turn; withdrawing targets one submission. This does not
+to the exact active turn; withdrawing targets one submission. Closing shuts
+down an idle session and takes it off the list. Its conversation stays saved in
+smelt. A session with work, unsaved changes or a draft in its terminal stays
+open, as does an ephemeral or read-only one. This does not
 approve smelt permission requests. Stopping LocalAgent or hanging up doesn't
 cancel work already sent.
 
@@ -180,7 +186,8 @@ new session, even when the model is already loaded. A short chime plays
 once the voice engine is ready to listen. If speech arrives in a burst, it
 plays in order. You can talk over the assistant to interrupt playback
 without stopping the task. Ask about tasks, habits or goals and they appear on
-the call screen while the assistant sums them up.
+the call screen while the assistant names them. For a long list it gives the
+count and the most important ones, and offers the rest.
 
 Captions appear as you speak. With transcription configured, each line can
 be corrected after a pause. The assistant listens directly to your audio and
@@ -195,6 +202,19 @@ result is spoken once, when neither of you is talking. Say "let me think" and
 results wait until you speak again. If you interrupt a result, it is not
 repeated, but you can ask about it or read it in chat.
 
+### Confirm by voice
+
+When a [coding action](#coding-sessions) needs your approval, the assistant
+says what it is about to do and asks if it should go ahead. Say “yes” or “no”,
+or tap the card. Only a clear yes counts, in English, French, German, Italian
+or Spanish, and only as the first thing you say after the question. “Okay” and
+“go ahead” aren't enough on their own. After anything unclear, or if you
+interrupt before hearing what it is about, it asks again until the 90 seconds
+are over. LocalAgent reads the answer from your transcribed words, not from the
+voice model, and ignores its own question if the microphone picks it up. Long
+instructions are read in part and shown in full on the call screen. smelt's own
+permission requests are announced but always need a tap.
+
 The voice model starts each call fresh, but the agent remembers earlier chats
 and calls. Delegated requests and results appear in chat, including work that
 finishes after hang-up. A correction runs after earlier requests, so it can
@@ -203,7 +223,8 @@ Cancellation cannot undo completed changes.
 
 To find out why a call went wrong, look in `calls/` in the data directory. It
 holds one timeline for each of the last 50 calls: captions, requests, results
-and engine lag, without audio.
+and engine lag, without audio. A last line of `engine.closed` means the voice
+engine dropped the call.
 
 ## Memory
 

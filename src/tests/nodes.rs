@@ -1,4 +1,4 @@
-use super::*;
+use super::{voice::Engine, *};
 use crate::{
     coding::{Call, Change, Read, session::sample},
     nodes::Registry,
@@ -98,6 +98,7 @@ fn node_protocol_rejects_unlisted_methods_and_extra_parameters() {
         json!({"Read":{"target":"live","read":{"action":"get"},"wait":true}}),
         json!({"Control":{"request":"req","target":"live","change":{"action":"answer"}}}),
         json!({"Control":{"request":"req","target":"live","change":{"action":"cancel","turn":1,"force":true}}}),
+        json!({"Control":{"request":"req","target":"live","change":{"action":"close","force":true}}}),
     ] {
         assert!(serde_json::from_value::<Call>(call).is_err());
     }
@@ -348,6 +349,9 @@ async fn permission_cards_follow_smelt_and_sign_only_the_tapped_choice() {
     let first = pending();
     assert_eq!(first.as_array().unwrap().len(), 1);
     assert_eq!(first[0]["permission"], true);
+    // Words in a call never sign a decision.
+    assert!(crate::coding::answer(&app, first[0]["id"].as_str().unwrap(), true).is_err());
+    assert_eq!(pending(), first);
     let content = first[0]["content"].as_str().unwrap();
     assert!(content.contains("first") && !content.contains("a:tool:1"));
 
@@ -461,11 +465,7 @@ async fn voice_send_tracks_the_approved_request_before_dispatch() {
             tokio::join!(turn, async {
                 let get = request(&mut peer).await;
                 assert_eq!(get["call"], read("live", json!({"action":"get"})));
-                let context =
-                    json!({"tokens":null,"window":null,"stale":false,"recalculating":false});
-                let details = json!({"context":context,"cost_usd":0.0,"read_only":false,
-                    "ephemeral":false,"unflushed":false});
-                respond(&mut peer, &get, sample(details)).await;
+                respond(&mut peer, &get, details(json!({}))).await;
                 let card = loop {
                     let e = events.recv().await.unwrap();
                     if e["type"] == "confirmations" {
@@ -581,4 +581,114 @@ async fn voice_send_tracks_the_approved_request_before_dispatch() {
             assert!(app.db.list("coding-submission").unwrap().is_empty());
         }
     }
+}
+
+/// A session as it describes itself, with `fields` on top.
+fn details(fields: V) -> V {
+    let mut all = json!({"context":{"tokens":null,"window":null,"stale":false,"recalculating":false},
+        "cost_usd":0.0,"read_only":false,"ephemeral":false,"unflushed":false});
+    let fields = fields.as_object().unwrap().clone();
+    all.as_object_mut().unwrap().extend(fields);
+    sample(all)
+}
+
+#[tokio::test]
+async fn a_spoken_yes_closes_a_session_and_a_no_leaves_it_open() {
+    for (words, closes) in [("Yes, please.", true), ("No.", false)] {
+        let close = json!({"session":1, "change":{"action":"close"}});
+        let (_dir, mut app, log) = fixture(
+            vec![
+                tool("coding_sessions", json!({"action":"list"})),
+                tool("coding_control", close),
+                json!({"content":"All settled."}),
+            ],
+            4,
+        )
+        .await;
+        let listener = Engine::listen(&mut app).await;
+        Arc::get_mut(&mut app).unwrap().nodes = Registry::test_node("dev", KEY);
+        let url = serve(gateway::router(app.clone())).await;
+        let mut peer = connect(&url, true).await;
+        publish(&app, &mut peer, json!([sample(json!({}))])).await;
+        let (mut browser, mut engine, _) = Engine::call(&url, &listener).await;
+        // The call goes on only while the browser takes its events.
+        tokio::spawn(async move { while browser.next().await.is_some() {} });
+        timeout(Duration::from_secs(5), async {
+            let remove = json!({"text":"Remove the demo session"});
+            engine
+                .say(json!({"type":"tool_call","name":"delegate","arguments":remove}))
+                .await;
+            let get = request(&mut peer).await;
+            assert_eq!(get["call"], read("live", json!({"action":"get"})));
+            respond(&mut peer, &get, details(json!({}))).await;
+
+            let asked = engine.hear().await;
+            let question = "Close and remove session 1, demo on dev. Its conversation stays saved. Should I go ahead?";
+            assert_eq!(asked["spoken"], question);
+            for v in [
+                json!({"type":"input.read","role":"tool"}),
+                json!({"type":"reply.started"}),
+                json!({"type":"reply.done","text":question,"reason":"eos"}),
+                json!({"type":"user.text","delta":words,"final":false}),
+                // The voice model passes the answer on, before the line is final.
+                json!({"type":"tool_call","name":"delegate","arguments":{"text":words}}),
+                json!({"type":"user.text","text":words,"final":true}),
+            ] {
+                engine.say(v).await;
+            }
+            if closes {
+                let write = request(&mut peer).await;
+                assert_eq!(write["call"]["Control"]["target"], "live");
+                assert_eq!(write["call"]["Control"]["change"], json!({"action":"close"}));
+                respond(&mut peer, &write, json!({"accepted":true})).await;
+            }
+            let result = engine.hear().await;
+            assert_eq!(result["spoken"], "All settled.");
+        })
+        .await
+        .expect("call stalled");
+        assert_eq!(app.coding.confirmations.snapshot()["pending"], json!([]));
+        let log = log.lock().unwrap();
+        // The relayed answer is not a request of its own.
+        assert_eq!(log.len(), 3);
+        let outcome = log[2]["messages"].to_string();
+        let expected = if closes {
+            "accepted"
+        } else {
+            "user declined the change"
+        };
+        assert!(outcome.contains(expected), "{outcome}");
+    }
+}
+
+#[tokio::test]
+async fn a_session_with_work_is_not_offered_for_closing() {
+    let close = json!({"session":1, "change":{"action":"close"}});
+    let (_dir, mut app, log) = fixture(
+        vec![
+            tool("coding_sessions", json!({"action":"list"})),
+            tool("coding_control", close),
+            json!({"content":"It is busy."}),
+        ],
+        4,
+    )
+    .await;
+    Arc::get_mut(&mut app).unwrap().nodes = Registry::test_node("dev", KEY);
+    let url = serve(gateway::router(app.clone())).await;
+    let mut peer = connect(&url, true).await;
+    publish(&app, &mut peer, json!([sample(json!({}))])).await;
+    let ask = smelt_sdk::Content::text("Remove session 1");
+    let turn = agent::deliver(&app, agent::Role::Chat, ask);
+    let (reply, ()) = timeout(Duration::from_secs(5), async {
+        tokio::join!(turn, async {
+            let get = request(&mut peer).await;
+            let busy = details(json!({"state":"busy","turn":3}));
+            respond(&mut peer, &get, busy).await;
+        })
+    })
+    .await
+    .unwrap();
+    assert_eq!(reply.unwrap(), "It is busy.");
+    let messages = log.lock().unwrap()[2]["messages"].to_string();
+    assert!(messages.contains("session still has work"), "{messages}");
 }

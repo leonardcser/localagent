@@ -71,6 +71,9 @@ and the optional `node` process. `LOCALAGENT_HOME` defaults to
   Commit delivery and its checkpoint together; only notify after commit.
 - `src/media.rs`, `src/voice.rs`, `src/push.rs`: uploads, image jobs,
   speech integrations, duplex voice and browser notifications.
+  `voice/requests.rs` builds every frame the voice engine reads or speaks. The
+  engine hangs up on a frame it rejects, so tests use the equally strict
+  `Engine`. Only `voice/consent.rs` decides what counts as a spoken yes.
 - `src/tests.rs`: mock provider and gateway tests. Use isolated data directories.
 
 The SvelteKit frontend lives in `web/`. Use Bun, Biome and the static adapter.

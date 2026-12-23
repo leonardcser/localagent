@@ -1,3 +1,4 @@
+mod consent;
 mod log;
 mod refine;
 mod requests;
@@ -34,7 +35,7 @@ pub async fn connect(State(a): State<Shared>, ws: WebSocketUpgrade) -> Response 
         let mut transcript = Transcript::default();
         let mut refiner = refine::Refiner::default();
         if let Err(e) = session(&a, &mut socket, &mut transcript, &mut refiner).await {
-            eprintln!("voice: {e}");
+            eprintln!("voice: {e:#}");
             let error =
                 json!({"type":"error","code":"unavailable","message":"Voice service unavailable"});
             let _ = socket.send(event(error)).await;
@@ -104,6 +105,9 @@ async fn session(
     let (jobs, queue) = mpsc::channel(8);
     let (updates, mut progress) = mpsc::channel(8);
     let mut coding = a.coding.updates.subscribe();
+    let mut cards = a.coding.confirmations.subscribe();
+    // Cards from before the call are on its screen too.
+    cards.mark_changed();
     // Finish accepted work in order even if the caller hangs up.
     tokio::spawn(worker(a.clone(), queue, updates));
     let deadline = tokio::time::sleep(Duration::from_secs(60));
@@ -143,6 +147,7 @@ async fn session(
                 None => anyhow::bail!("voice worker stopped"),
             },
             Ok(notice) = coding.recv() => requests.announce(crate::coding::headline(&notice), &notice),
+            Ok(()) = cards.changed(), if ready => requests.confirm(a.coding.confirmations.spoken()),
             frame = engine.next() => match frame.transpose()? {
                 Some(Frame::Binary(b)) if ready && !requests.quiet => client.send(Message::Binary(b)).await?,
                 Some(Frame::Text(msg)) => {
@@ -158,7 +163,11 @@ async fn session(
                             ready = true;
                             client.send(event(json!({"type":"session.ready"}))).await?;
                         }
-                        "error" => { client.send(event(v)).await?; break; }
+                        "error" => {
+                            eprintln!("voice engine: {}", text(&v, "message"));
+                            client.send(event(v)).await?;
+                            break;
+                        }
                         "user.text" if ready => {
                             if v["final"] == true {
                                 line_id += 1;
@@ -188,6 +197,8 @@ async fn session(
                                 requests.hold = true;
                             } else if request.is_empty() {
                                 requests.reject("Invalid delegation");
+                            } else if requests.is_answer(request) {
+                                log.write("gateway", &json!({"type":"answer.relayed"}));
                             } else {
                                 let (id, cancel) = requests.add(request);
                                 if jobs.try_send(Job { id, request: request.into(), cancel }).is_err() {
@@ -199,8 +210,21 @@ async fn session(
                         _ => {}
                     }
                 }
-                Some(Frame::Close(_)) | None => break,
+                Some(Frame::Close(_)) | None => {
+                    log.write("gateway", &json!({"type":"engine.closed"}));
+                    anyhow::bail!("the engine ended the call");
+                }
                 _ => {}
+            }
+        }
+        if let Some((card, allow)) = requests.decision() {
+            log.write(
+                "gateway",
+                &json!({"type":"confirmation.answered","allow":allow}),
+            );
+            // A tap or the time limit can settle the card first.
+            if let Err(e) = crate::coding::answer(a, &card, allow) {
+                eprintln!("voice confirmation: {e}");
             }
         }
         // Microphone audio keeps this loop turning, so waiting results need no timer.

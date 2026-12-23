@@ -1,6 +1,54 @@
 use super::*;
 use futures_util::{SinkExt, StreamExt};
-use tokio_tungstenite::{accept_async, connect_async, tungstenite::Message};
+use tokio::net::{TcpListener, TcpStream};
+use tokio_tungstenite::{
+    MaybeTlsStream, WebSocketStream, accept_async, connect_async, tungstenite::Message,
+};
+
+/// A voice engine as strict as AmphionLive about the lines it is given to speak.
+pub(super) struct Engine(WebSocketStream<TcpStream>);
+impl Engine {
+    pub async fn listen(app: &mut Shared) -> TcpListener {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        Arc::get_mut(app).unwrap().cfg.voice.url = format!("ws://{address}");
+        listener
+    }
+
+    /// Starts a call at the gateway. Returns what the engine was told first.
+    pub async fn call(
+        url: &str,
+        listener: &TcpListener,
+    ) -> (WebSocketStream<MaybeTlsStream<TcpStream>>, Self, V) {
+        let url = format!("{}/api/voice", url.replace("http:", "ws:"));
+        let (browser, _) = connect_async(url).await.unwrap();
+        let stream = listener.accept().await.unwrap().0;
+        let mut engine = Self(accept_async(stream).await.unwrap());
+        let start = engine.hear().await;
+        engine
+            .say(json!({"type":"session.ready","input_sample_rate":16000,
+                "output_sample_rate":48000,"result_speech":true,"agent_event_queue":true}))
+            .await;
+        (browser, engine, start)
+    }
+
+    pub async fn say(&mut self, event: V) {
+        let frame = Message::text(event.to_string());
+        self.0.send(frame).await.unwrap();
+    }
+
+    pub async fn hear(&mut self) -> V {
+        let frame = self.0.next().await.unwrap().unwrap();
+        let v: V = serde_json::from_str(frame.to_text().unwrap()).unwrap();
+        if let Some(line) = v.get("spoken") {
+            let length = line.as_str().unwrap().chars().count();
+            let result = v["text"].as_str().unwrap().starts_with("result ");
+            let accepted = v["role"] == "tool" && result && (1..=600).contains(&length);
+            assert!(accepted, "the engine would hang up: {v}");
+        }
+        v
+    }
+}
 
 fn saved_history(app: &Shared) -> String {
     let history = app.db.get("sessions", "chat").unwrap();
@@ -35,12 +83,10 @@ async fn read_aloud_sends_only_speakable_content() {
 async fn delayed_correction_revises_only_its_line_while_audio_continues() {
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         let (_dir, mut app, _) = fixture(vec![], 0).await;
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let listener = Engine::listen(&mut app).await;
         let release = Arc::new(tokio::sync::Notify::new());
         let wait = release.clone();
-        let cfg = &mut Arc::get_mut(&mut app).unwrap().cfg;
-        cfg.voice.url = format!("ws://{}", listener.local_addr().unwrap());
-        cfg.stt.url = serve(Router::new().route(
+        Arc::get_mut(&mut app).unwrap().cfg.stt.url = serve(Router::new().route(
             "/",
             post(move |mut form: axum::extract::Multipart| async move {
                 let wav = form
@@ -71,19 +117,8 @@ async fn delayed_correction_revises_only_its_line_while_audio_continues() {
             }),
         ))
         .await;
-        let url = serve(gateway::router(app.clone()))
-            .await
-            .replace("http://", "ws://");
-        let (mut browser, _) = connect_async(format!("{url}/api/voice")).await.unwrap();
-        let mut peer = accept_async(listener.accept().await.unwrap().0)
-            .await
-            .unwrap();
-        peer.next().await.unwrap().unwrap();
-        peer.send(Message::text(
-            r#"{"type":"session.ready","input_sample_rate":16000,"output_sample_rate":48000,"result_speech":true,"agent_event_queue":true}"#,
-        ))
-        .await
-        .unwrap();
+        let url = serve(gateway::router(app.clone())).await;
+        let (mut browser, mut engine, _) = Engine::call(&url, &listener).await;
         for kind in ["starting", "session.ready"] {
             assert!(
                 browser
@@ -100,13 +135,13 @@ async fn delayed_correction_revises_only_its_line_while_audio_continues() {
             .send(Message::Binary(vec![7; 32000].into()))
             .await
             .unwrap();
-        assert_eq!(peer.next().await.unwrap().unwrap().len(), 32000);
+        assert_eq!(engine.0.next().await.unwrap().unwrap().len(), 32000);
         for v in [
             json!({"type":"user.text","delta":"Call Joe","final":false}),
             json!({"type":"user.text","text":"Call Joe","final":true}),
             json!({"type":"user.text","delta":"Tomorrow","final":false}),
         ] {
-            peer.send(Message::text(v.to_string())).await.unwrap();
+            engine.say(v).await;
             assert!(
                 browser
                     .next()
@@ -118,7 +153,8 @@ async fn delayed_correction_revises_only_its_line_while_audio_continues() {
                     .contains("user.text")
             );
         }
-        peer.send(Message::Binary(vec![1, 2].into())).await.unwrap();
+        let audio = Message::Binary(vec![1, 2].into());
+        engine.0.send(audio).await.unwrap();
         assert_eq!(
             browser.next().await.unwrap().unwrap().into_data(),
             vec![1, 2]
@@ -128,9 +164,7 @@ async fn delayed_correction_revises_only_its_line_while_audio_continues() {
         let v: V = serde_json::from_str(update.to_text().unwrap()).unwrap();
         assert_eq!(v, json!({"type":"user.revised","line":1,"text":"Call Zoë"}));
         browser.close(None).await.unwrap();
-        while !saved_history(&app)
-            .contains("User: Call Zoë\\nUser: Tomorrow")
-        {
+        while !saved_history(&app).contains("User: Call Zoë\\nUser: Tomorrow") {
             tokio::task::yield_now().await;
         }
     })
@@ -146,29 +180,21 @@ async fn only_accepted_voice_work_survives_hangup() {
             2,
         )
         .await;
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        Arc::get_mut(&mut app).unwrap().cfg.voice.url =
-            format!("ws://{}", listener.local_addr().unwrap());
-        let url = serve(gateway::router(app.clone()))
-            .await
-            .replace("http://", "ws://");
+        let listener = Engine::listen(&mut app).await;
+        let url = serve(gateway::router(app.clone())).await;
         let busy = app.turns.chat.lock().await;
-        let (mut browser, _) = connect_async(format!("{url}/api/voice")).await.unwrap();
-        let (stream, _) = listener.accept().await.unwrap();
-        let mut peer = accept_async(stream).await.unwrap();
-        peer.next().await.unwrap().unwrap();
+        let (mut browser, mut engine, _) = Engine::call(&url, &listener).await;
         for v in [
-            json!({"type":"session.ready","input_sample_rate":16000,"output_sample_rate":48000,"result_speech":true,"agent_event_queue":true}),
             json!({"type":"tool_call","name":"unknown","arguments":{"text":"Do not run"}}),
             json!({"type":"tool_call","name":"delegate","arguments":{"text":"First"}}),
             json!({"type":"tool_call","name":"delegate","arguments":{"text":"Second"}}),
             json!({"type":"tool_call","name":"delegate","arguments":{"kind":"cancel","text":"Actually, stop, let me think for a moment."}}),
         ] {
-            peer.send(Message::text(v.to_string())).await.unwrap();
+            engine.say(v).await;
         }
         for status in ["result failed", "result stopped", "result stopped"] {
-            let result = peer.next().await.unwrap().unwrap();
-            assert!(result.to_text().unwrap().contains(status));
+            let result = engine.hear().await;
+            assert!(result["text"].as_str().unwrap().starts_with(status));
         }
         for v in [
             json!({"type":"reply.done","text":"Stale result"}),
@@ -177,7 +203,7 @@ async fn only_accepted_voice_work_survives_hangup() {
             json!({"type":"user.text","text":"The color is green.","final":true}),
             json!({"type":"reply.done","text":"Actually red.","reason":"yield"}),
         ] {
-            peer.send(Message::text(v.to_string())).await.unwrap();
+            engine.say(v).await;
         }
         let mut interrupted = false;
         loop {
@@ -189,7 +215,7 @@ async fn only_accepted_voice_work_survives_hangup() {
         assert!(interrupted);
         browser.close(None).await.unwrap();
         while !browser.next().await.unwrap().unwrap().is_close() {}
-        assert!(peer.next().await.unwrap().unwrap().is_close());
+        assert!(engine.0.next().await.unwrap().unwrap().is_close());
         drop(busy);
         loop {
             let recent = saved_history(&app);
@@ -236,37 +262,27 @@ async fn round_trip() {
         3,
     )
     .await;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let cfg = &mut Arc::get_mut(&mut app).unwrap().cfg;
-    cfg.voice.url = format!("ws://{}", listener.local_addr().unwrap());
+    let listener = Engine::listen(&mut app).await;
     let chat = |s| agent::deliver(&app, agent::Role::Chat, smelt_sdk::Content::text(s));
     chat("Which project?").await.unwrap();
     let busy = app.turns.chat.lock().await;
-    let url = serve(gateway::router(app.clone()))
-        .await
-        .replace("http://", "ws://");
-    let (mut browser, _) = connect_async(format!("{url}/api/voice")).await.unwrap();
-    let (stream, _) = listener.accept().await.unwrap();
-    let mut peer = accept_async(stream).await.unwrap();
-    let config: V =
-        serde_json::from_str(peer.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+    let url = serve(gateway::router(app.clone())).await;
+    let (mut browser, mut engine, config) = Engine::call(&url, &listener).await;
     assert_eq!(config["type"], "session.start");
     assert_eq!(config["mode"], "delegation");
     let instructions = config["instructions"].as_str().unwrap();
     assert!(!instructions.contains("Which project?") && !instructions.contains("Atlas"));
     for v in [
-        json!({"type":"session.ready","input_sample_rate":16000,"output_sample_rate":48000,"result_speech":true,"agent_event_queue":true}),
         json!({"type":"user.text","text":"Michael needs a call.","final":true}),
         json!({"type":"reply.done","text":"About Atlas?"}),
         json!({"type":"user.text","delta":"Yes.","final":false}),
         json!({"type":"tool_call","name":"delegate","arguments":{"text":"Create that task"}}),
     ] {
-        peer.send(Message::text(v.to_string())).await.unwrap();
+        engine.say(v).await;
     }
-    peer.send(Message::Binary(vec![5, 6].into())).await.unwrap();
-    peer.send(Message::text(r#"{"type":"yield"}"#))
-        .await
-        .unwrap();
+    let audio = Message::Binary(vec![5, 6].into());
+    engine.0.send(audio).await.unwrap();
+    engine.say(json!({"type":"yield"})).await;
     let mut listed = false;
     let mut heard = false;
     loop {
@@ -286,21 +302,18 @@ async fn round_trip() {
         .await
         .unwrap();
     assert_eq!(
-        peer.next().await.unwrap().unwrap().into_data(),
+        engine.0.next().await.unwrap().unwrap().into_data(),
         vec![42; 2560]
     );
     assert_eq!(calls.lock().unwrap().len(), 1);
     drop(busy);
-    let result: V =
-        serde_json::from_str(peer.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+    let result = engine.hear().await;
     assert_eq!(result["type"], "input.text");
     assert_eq!(result["role"], "tool");
     assert_eq!(result["text"], "result done\nCreated Call Michael.");
     assert_eq!(result["spoken"], "Created Call Michael.");
     assert_eq!(result["agent_event"]["kind"], "result");
-    peer.send(Message::text(r#"{"type":"audio.end","id":"3"}"#))
-        .await
-        .unwrap();
+    engine.say(json!({"type":"audio.end","id":"3"})).await;
     loop {
         let msg = browser.next().await.unwrap().unwrap().into_text().unwrap();
         if msg.contains("audio.end") {
@@ -311,8 +324,7 @@ async fn round_trip() {
         .send(Message::text(r#"{"type":"playback.drained","id":"3"}"#))
         .await
         .unwrap();
-    let played: V =
-        serde_json::from_str(peer.next().await.unwrap().unwrap().to_text().unwrap()).unwrap();
+    let played = engine.hear().await;
     assert_eq!(played, json!({"type":"playback.drained","id":"3"}));
     chat("What was that task?").await.unwrap();
     let calls = calls.lock().unwrap();
@@ -329,34 +341,26 @@ async fn round_trip() {
 #[tokio::test]
 async fn coding_news_is_spoken_as_one_line_during_a_call() {
     let (_dir, mut app, _) = fixture(vec![], 0).await;
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    Arc::get_mut(&mut app).unwrap().cfg.voice.url =
-        format!("ws://{}", listener.local_addr().unwrap());
-    let url = serve(gateway::router(app.clone()))
-        .await
-        .replace("http://", "ws://");
-    let (_browser, _) = connect_async(format!("{url}/api/voice")).await.unwrap();
-    let (stream, _) = listener.accept().await.unwrap();
-    let mut peer = accept_async(stream).await.unwrap();
-    peer.next().await.unwrap().unwrap();
-    let ready = json!({"type":"session.ready","input_sample_rate":16000,"output_sample_rate":48000,"result_speech":true,"agent_event_queue":true});
-    peer.send(Message::text(ready.to_string())).await.unwrap();
-    let updates = &app.coding.updates;
+    let listener = Engine::listen(&mut app).await;
+    let url = serve(gateway::router(app.clone())).await;
+    let (mut browser, mut engine, _) = Engine::call(&url, &listener).await;
     let notice = "Coding task finished: #1 · dev · demo\n\nAll 12 tests pass.";
-    let frame = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        while updates.send(notice.into()).is_err() {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while app.coding.updates.send(notice.into()).is_err() {
             tokio::task::yield_now().await;
         }
-        peer.next().await.unwrap().unwrap()
+        let news = engine.hear().await;
+        assert_eq!(news["spoken"], "Coding task finished: #1, dev, demo");
+        assert_eq!(news["text"], format!("result update\n{notice}"));
+        // The user is told when the engine drops the call.
+        engine.0.close(None).await.unwrap();
+        loop {
+            let event = browser.next().await.unwrap().unwrap();
+            if event.to_text().unwrap().contains(r#""type":"error""#) {
+                break;
+            }
+        }
     })
     .await
     .unwrap();
-    let news: V = serde_json::from_str(frame.to_text().unwrap()).unwrap();
-    assert_eq!(news["spoken"], "Coding task finished: #1, dev, demo");
-    assert!(
-        news["text"]
-            .as_str()
-            .unwrap()
-            .contains("All 12 tests pass.")
-    );
 }

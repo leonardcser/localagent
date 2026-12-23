@@ -71,8 +71,10 @@ These keys take objects with `url`, `key_env`, `model` and `user`:
   supporting OpenAI multipart WAV uploads and `stream=true` transcription
   deltas, such as vLLM with Whisper Large V3. Set `stt.model` to select a model
   or leave it empty for the router default. Without `stt`, calls use native
-  captions only. `tts` is for read-aloud, not live calls. The server must
-  support spoken results (`result_speech` in `session.ready`).
+  captions only. Calls need `--user-asr` to
+  [confirm by voice](agent.md#confirm-by-voice). `tts` is for read-aloud, not
+  live calls. The server must support spoken results (`result_speech` in
+  `session.ready`).
 - `location`: Home Assistant base URL, with the entity ID in `user`.
 
 The gateway resumes queued image requests on restart. The image provider must
@@ -121,7 +123,8 @@ SSH, an incoming port, a planner database or a LocalAgent model. The standalone
    `smelt session list` shows it.
    Then run `localagent node` in the foreground or as a user service.
    Ask the assistant to list coding sessions. A disconnected node reconnects
-   automatically; it never replays commands.
+   automatically; it never replays commands. After updating the gateway, update and
+   restart the node too: an older one refuses requests it doesn't know.
 
 The path segment `dev` must match the configured node name (letters, digits,
 `-`, `_`). The node uses public and system TLS roots, so a private LAN CA
@@ -156,7 +159,8 @@ Workers run independently of the gateway and the node. Existing live workers are
 discovered on reconnect; LocalAgent doesn't restart them or stop them on
 disconnect. systemd stops everything a service started along with it, so set
 `KillMode=process` in the node's unit to keep workers running.
-Use `smelt session stop <id>` locally to retire an idle worker. The node keeps
+To retire an idle worker, ask LocalAgent to close its session or use
+`smelt session stop <id>` locally. The node keeps
 one small record per launch under `launches/` in its data directory. It binds
 the launch ID to the project name and session ID, never the prompt. Launches prune
 records older than 24 hours. Expired IDs cannot start another worker. Keep

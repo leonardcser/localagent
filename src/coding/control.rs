@@ -26,13 +26,29 @@ pub(super) async fn request(
     let Details {
         session: live,
         read_only,
+        ephemeral,
         ..
     } = super::read(app, &node, &target, Read::Get {}).await?;
-    if matches!(change, Change::Send { .. } | Change::Steer { .. }) {
+    if matches!(
+        change,
+        Change::Send { .. } | Change::Steer { .. } | Change::Close {}
+    ) {
         ensure!(!read_only, "session is read-only");
     }
     if let Change::Cancel { turn } | Change::Steer { turn, .. } = &change {
         ensure!(live.turn == Some(*turn), "turn is no longer active");
+    }
+    // smelt has the last word, but do not ask about a close it would refuse.
+    if matches!(change, Change::Close {}) {
+        ensure!(!ephemeral, "an ephemeral session would be lost");
+        ensure!(
+            live.turn.is_none()
+                && live.queued == 0
+                && live.pending_permissions == 0
+                && live.running_agents == 0
+                && live.running_procs == 0,
+            "session still has work; let it finish or cancel it before closing"
+        );
     }
     let identity = format!("#{session} · {node}");
     let label = std::iter::once(identity.as_str())
@@ -44,11 +60,28 @@ pub(super) async fn request(
         )
         .collect::<Vec<_>>()
         .join(" · ");
-    let action = match &change {
-        Change::Send { text } => format!("Queue instruction\n\n{text}"),
-        Change::Steer { turn, text } => format!("Steer turn {turn}\n\n{text}"),
-        Change::Cancel { turn } => format!("Interrupt turn {turn}"),
-        Change::Withdraw { submission } => format!("Withdraw submission\n{submission}"),
+    let place = format!("session {session}, {} on {node}", live.project);
+    let (action, spoken) = match &change {
+        Change::Send { text } => (
+            format!("Queue instruction\n\n{text}"),
+            format!("Send to {place}: {text}"),
+        ),
+        Change::Steer { turn, text } => (
+            format!("Steer turn {turn}\n\n{text}"),
+            format!("Steer {place}: {text}"),
+        ),
+        Change::Cancel { turn } => (
+            format!("Interrupt turn {turn}"),
+            format!("Interrupt the running turn of {place}."),
+        ),
+        Change::Withdraw { submission } => (
+            format!("Withdraw submission\n{submission}"),
+            format!("Withdraw a submission from {place}."),
+        ),
+        Change::Close {} => (
+            "Close session\n\nIts conversation stays saved and can be reopened in smelt.".into(),
+            format!("Close and remove {place}. Its conversation stays saved."),
+        ),
     };
     let id = uuid::Uuid::new_v4().simple().to_string();
     let send = matches!(change, Change::Send { .. });
@@ -58,7 +91,7 @@ pub(super) async fn request(
         change,
     };
     call.validate()?;
-    confirm(app, &id, format!("{label}\n{action}"), cancel).await?;
+    confirm(app, &id, format!("{label}\n{action}"), spoken, cancel).await?;
     if !send {
         return app.nodes.call(&node, call).await;
     }

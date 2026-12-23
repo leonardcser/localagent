@@ -22,6 +22,7 @@ use std::{sync::Arc, time::Duration};
 use tokio::sync::broadcast;
 
 pub use approval::decide;
+pub(crate) use approval::{Spoken, answer};
 pub(crate) use discovery::speech_vocabulary;
 pub(crate) use monitor::{headline, observe};
 
@@ -119,6 +120,7 @@ pub enum Change {
     Steer { turn: u64, text: String },
     Cancel { turn: u64 },
     Withdraw { submission: String },
+    Close {},
 }
 
 impl Call {
@@ -192,7 +194,7 @@ pub fn tools(app: &Shared) -> Result<CombinedTools> {
     if app.nodes.control_enabled() {
         let app = Arc::downgrade(app);
         tools = tools.with(Tool::new("coding_control",
-            "Only for an explicit user command. Use a session number and change object, or start={node,project,text?} to launch a new headless session with an optional first instruction. A spoken project name is matched to those in coding_sessions projects; if it is unknown, list them and ask. send queues text. For quick commands or reads use {session,change:{action:send,text},wait:true} to get the result. For longer work omit wait. If still pending, report queued, not done; completion arrives automatically. Never resubmit to wait. steer adds text to the specified running turn; cancel interrupts that turn; withdraw stops only the specified submission. Needs a tap in chat or on the call screen. Never retry a lost acknowledgment.",
+            "Only for an explicit user command. Use a session number and change object, or start={node,project,text?} to launch a new headless session with an optional first instruction. A spoken project name is matched to those in coding_sessions projects; if it is unknown, list them and ask. send queues text. For quick commands or reads use {session,change:{action:send,text},wait:true} to get the result. For longer work omit wait. If still pending, report queued, not done; completion arrives automatically. Never resubmit to wait. steer adds text to the specified running turn; cancel interrupts that turn; withdraw stops only the specified submission; close shuts down an idle session, which is what removing, deleting or ending a session means. Its conversation stays saved in smelt, so say closed, not deleted. The tool itself asks the user to confirm, on screen and aloud in a call: never ask first. Never retry a lost acknowledgment.",
             move |change: Instruction, context| {
                 let app = app.upgrade();
                 async move { control::request(&app.context("application closed")?, change, context.cancel).await }

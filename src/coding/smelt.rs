@@ -55,6 +55,8 @@ pub async fn change(target: String, key: String, change: Change) -> Result<Value
         Change::Steer { turn, text } => json!(client.steer(turn, text).await?),
         Change::Cancel { turn } => json!(client.cancel(turn).await?),
         Change::Withdraw { submission } => json!(client.withdraw(&submission).await?),
+        // smelt refuses while the session has work or unsaved changes.
+        Change::Close {} => json!(client.stop().await?),
     })
 }
 
