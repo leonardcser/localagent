@@ -25,8 +25,8 @@ rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs
 schemars = "1.2.3"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-smelt-control = { git = "https://github.com/leonardcser/smelt.git", rev = "7f342887eea7929e303997aa9b99f8e922256f4d", version = "0.0.0-dev" }
-smelt-sdk = { version = "0.0.0-dev", default-features = false, features = ["typed-tools"], git = "https://github.com/leonardcser/smelt.git", rev = "7f342887eea7929e303997aa9b99f8e922256f4d" }
+smelt-control = { git = "https://github.com/leonardcser/smelt.git", rev = "cceabc3e1a0ff7628de956ad26b72cd366a8e22a", version = "0.0.0-dev" }
+smelt-sdk = { version = "0.0.0-dev", default-features = false, features = ["typed-tools"], git = "https://github.com/leonardcser/smelt.git", rev = "cceabc3e1a0ff7628de956ad26b72cd366a8e22a" }
 tokio = { version = "1.54.2", features = ["full"] }
 tokio-stream = { version = "0.1.19", features = ["sync"] }
 tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-native-roots", "rustls-tls-webpki-roots"] }

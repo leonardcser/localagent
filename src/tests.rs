@@ -16,20 +16,31 @@ async fn serve(router: Router) -> String {
     format!("http://{addr}")
 }
 type Requests = Arc<Mutex<Vec<V>>>;
+/// Text only in requests that summarize a history, or save notes from it.
+const SUMMARY: &str = "Summarize the earlier conversation";
+const NOTES: &str = "save any important context";
+
+/// A model that gives each reply once, in order. One with `to` waits for a
+/// request that contains this text, for requests that run side by side.
 async fn fixture(replies: Vec<V>, limit: usize) -> (TempDir, Shared, Requests) {
     let root = tempfile::tempdir().unwrap();
     let seen: Requests = Default::default();
     let log = seen.clone();
+    let replies = Arc::new(Mutex::new(replies));
     let router = Router::new().route(
         "/v1/chat/completions",
         post(move |Json(req): Json<V>| {
-            let mut calls = log.lock().unwrap();
             let stream = req["stream"] == true;
-            let delta = replies
-                .get(calls.len())
-                .cloned()
-                .unwrap_or_else(|| json!({"content":"unexpected"}));
-            calls.push(req);
+            let body = req.to_string();
+            let mut replies = replies.lock().unwrap();
+            let next = replies
+                .iter()
+                .position(|reply| reply["to"].as_str().is_none_or(|text| body.contains(text)));
+            let delta = next.map_or_else(
+                || json!({"content":"unexpected"}),
+                |next| replies.remove(next),
+            );
+            log.lock().unwrap().push(req);
             async move {
                 // A model that never answers, for a turn to be stopped mid-way.
                 if delta["hang"] == true {
@@ -61,6 +72,10 @@ async fn fixture(replies: Vec<V>, limit: usize) -> (TempDir, Shared, Requests) {
     state.model =
         smelt_sdk::ModelTarget::new("openai-compatible", format!("{url}/v1"), "test", "test");
     (root, app, seen)
+}
+fn to(text: &str, mut reply: V) -> V {
+    reply["to"] = json!(text);
+    reply
 }
 fn tool(name: &str, args: V) -> V {
     json!({"role":"assistant","tool_calls":[{"index":0,"id":uuid::Uuid::new_v4().to_string(),"type":"function","function":{"name":name,"arguments":args.to_string()}}]})
@@ -254,20 +269,23 @@ async fn compaction_saves_only_retiring_history_before_replying() {
     let path = format!("memory/{}.md", chrono::Local::now().format("%Y%m%d"));
     let (_dir, mut app, requests) = fixture(
         vec![
-            tool("append_file", json!({"path":path,"content":"Prefers tea"})),
-            json!({"content":"Noted"}),
-            json!({"content":"Earlier: prefers tea"}),
+            to(
+                NOTES,
+                tool("append_file", json!({"path":path,"content":"Prefers tea"})),
+            ),
+            to(NOTES, json!({"content":"Noted"})),
+            to(SUMMARY, json!({"content":"Earlier: prefers tea"})),
             json!({"content":"Tea"}),
         ],
         1,
     )
     .await;
-    Arc::get_mut(&mut app).unwrap().model.config.context_window = Some(2048);
+    Arc::get_mut(&mut app).unwrap().model.config.context_window = Some(40_000);
     let mut history = Vec::new();
     for i in 0..5 {
         history.push(smelt_sdk::Message::user(smelt_sdk::Content::text(format!(
             "entry {i}: {}",
-            "tea ".repeat(600)
+            "tea ".repeat(7000)
         ))));
         history.push(smelt_sdk::Message::assistant(
             Some(smelt_sdk::Content::text("OK")),
@@ -286,23 +304,23 @@ async fn compaction_saves_only_retiring_history_before_replying() {
     assert_eq!(app.workspace.read_to_string(&path).unwrap(), "Prefers tea");
     let log = requests.lock().unwrap();
     assert_eq!(log.len(), 4);
-    assert!(log[0]["messages"].to_string().contains("entry 0"));
-    assert!(!log[0]["messages"].to_string().contains("entry 4"));
-    assert_eq!(log[0]["tools"].as_array().unwrap().len(), 3);
-    assert_eq!(
-        log[2]["messages"].as_array().unwrap().last().unwrap()["content"],
-        include_str!("../prompts/summary.txt").trim()
-    );
+    for text in [NOTES, SUMMARY] {
+        let request = log.iter().find(|r| r.to_string().contains(text)).unwrap();
+        let messages = request["messages"].to_string();
+        assert!(messages.contains("entry 0") && !messages.contains("entry 4"));
+        let files_only = request["tools"].as_array().unwrap().len() == 3;
+        assert_eq!(files_only, text == NOTES);
+    }
     let saved = app.db.get("sessions", "cli").unwrap().unwrap().to_string();
     assert!(saved.contains("Earlier: prefers tea") && saved.contains("entry 4"));
     assert!(!saved.contains("entry 0"));
 }
 
-/// Chat history of ten exchanges, `tokens` long by the SDK's estimate.
+/// Chat history of forty exchanges, `tokens` long by the SDK's estimate.
 fn long_chat(app: &Shared, tokens: usize) {
-    let history = (0..10)
+    let history = (0..40)
         .flat_map(|i| {
-            let text = format!("entry {i}: {}", "tea ".repeat(tokens / 10));
+            let text = format!("entry {i}: {}", "tea ".repeat(tokens / 40));
             [
                 smelt_sdk::Message::user(smelt_sdk::Content::text(text)),
                 smelt_sdk::Message::assistant(Some(smelt_sdk::Content::text("OK")), None, None),
@@ -330,8 +348,8 @@ async fn long_chat_answers_first_and_is_summarized_afterwards() {
     let (_dir, mut app, requests) = fixture(
         vec![
             json!({"content":"Tea"}),
-            json!({"content":"Noted"}),
-            json!({"content":"Earlier: prefers tea"}),
+            to(NOTES, json!({"content":"Noted"})),
+            to(SUMMARY, json!({"content":"Earlier: prefers tea"})),
         ],
         2,
     )
@@ -342,7 +360,7 @@ async fn long_chat_answers_first_and_is_summarized_afterwards() {
     let reply = agent::deliver(&app, agent::Role::Chat, question).await;
     assert_eq!(reply.unwrap(), "Tea");
     let saved = summarized_chat(&app).await;
-    assert!(!saved.contains("entry 0") && saved.contains("entry 9"));
+    assert!(!saved.contains("entry 0") && saved.contains("entry 39"));
     assert!(saved.contains("what drink?") && saved.contains("Tea"));
     let log = requests.lock().unwrap();
     assert!(log[0]["messages"].to_string().contains("what drink?"));
@@ -351,9 +369,8 @@ async fn long_chat_answers_first_and_is_summarized_afterwards() {
 async fn stopping_a_turn_that_waits_for_a_summary_still_shortens_the_chat() {
     let (_dir, mut app, requests) = fixture(
         vec![
-            json!({"hang": true}),
-            json!({"content":"Noted"}),
-            json!({"content":"Earlier: prefers tea"}),
+            to(SUMMARY, json!({"hang": true})),
+            to(SUMMARY, json!({"content":"Earlier: prefers tea"})),
         ],
         2,
     )
@@ -367,13 +384,17 @@ async fn stopping_a_turn_that_waits_for_a_summary_still_shortens_the_chat() {
             agent::deliver(&app, agent::Role::Chat, question).await
         }
     });
-    while requests.lock().unwrap().is_empty() {
+    let summarizing = || {
+        let requests = requests.lock().unwrap();
+        requests.iter().any(|r| r.to_string().contains(SUMMARY))
+    };
+    while !summarizing() {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
     }
     assert!(agent::stop(&app));
     assert!(turn.await.unwrap().unwrap_err().is::<agent::Stopped>());
     let saved = summarized_chat(&app).await;
-    assert!(!saved.contains("entry 0") && saved.contains("entry 9"));
+    assert!(!saved.contains("entry 0") && saved.contains("entry 39"));
     assert!(!saved.contains("what drink?"));
 }
 

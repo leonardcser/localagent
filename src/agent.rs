@@ -24,7 +24,7 @@ pub struct Sessions {
     pub events: tokio::sync::Mutex<()>,
     pub checkin: tokio::sync::Mutex<()>,
     /// Held while chat history is summarized between turns.
-    summarizing: tokio::sync::Mutex<()>,
+    summarizing: Arc<tokio::sync::Mutex<()>>,
 }
 /// The user stopped the turn. With `acted`, its tool calls stay in the history.
 #[derive(Debug)]
@@ -56,7 +56,7 @@ struct SessionHooks {
     app: Weak<App>,
 }
 impl Hooks for SessionHooks {
-    fn before_compact<'a>(
+    fn on_compact<'a>(
         &'a self,
         context: CompactionContext<'a>,
     ) -> BoxFuture<'a, Result<(), ModelError>> {
@@ -163,10 +163,10 @@ async fn flush(app: &Shared, context: CompactionContext<'_>) -> Result<()> {
             include_str!("../prompts/memory-flush-system.txt").trim()
         ))
         .tools(tools::files(app, Some(path))?)
+        .session_id(context.session_id)
         .budget(Budget::new().max_rounds(3).timeout(Duration::from_secs(60)));
     agent
         .turn(include_str!("../prompts/memory-flush-user.txt"))
-        .session_id(context.session_id)
         .history(context.summarized_history.to_vec())
         .cancel(context.cancel.clone())
         .run()
@@ -200,9 +200,9 @@ pub async fn remember_call(app: &Shared, excerpt: String) -> Result<()> {
 pub(crate) async fn event(app: &Shared, message: &str) -> Result<(String, V)> {
     let out = app.client.agent(&app.model)
         .system_prompt("Relay this scheduled event to the user briefly and accurately. Do not claim to have taken any actions.")
+        .session_id("events")
         .budget(Budget::new().max_rounds(1).timeout(Duration::from_secs(60)))
         .turn(message)
-        .session_id("events")
         .history(history(app, "events")?)
         .run().await;
     let reply = out.final_text()?.into_owned();
@@ -221,65 +221,73 @@ fn compaction_limit(model: &smelt_sdk::ModelTarget) -> u32 {
         .context_window
         .map_or(16_384, |window| window / 4 * 3)
 }
-fn compaction(model: &smelt_sdk::ModelTarget) -> Compaction {
+fn compaction(limit: u32) -> Compaction {
     Compaction {
-        threshold: Some(Threshold::Tokens(compaction_limit(model))),
-        keep_recent: 8,
+        threshold: Some(Threshold::Tokens(limit)),
+        keep_tokens: 8_000,
         prompt: CompactionPrompt::Replace(include_str!("../prompts/summary.txt").trim().into()),
         prefix: "Summary of earlier conversation:".into(),
-        ..Default::default()
     }
 }
-async fn assistant(app: &Shared) -> Result<&Agent> {
-    app.turns
+/// The assistant for one conversation. Its turns and summaries send the same
+/// system prompt and tools, so they share the prompt cache.
+async fn assistant(app: &Shared, key: &str) -> Result<Agent> {
+    let agent = app
+        .turns
         .assistant
         .get_or_try_init(|| async {
-            Ok(app
-                .client
-                .agent(&app.model)
-                .tools(tools::assistant(app)?)
-                .hooks(SessionHooks {
-                    app: Arc::downgrade(app),
-                })
-                .budget(
-                    Budget::new()
-                        .max_rounds(app.cfg.max_iterations)
-                        .timeout(Duration::from_secs(300)),
-                )
-                .compaction(compaction(&app.model)))
+            Ok::<_, anyhow::Error>(
+                app.client
+                    .agent(&app.model)
+                    .tools(tools::assistant(app)?)
+                    .hooks(SessionHooks {
+                        app: Arc::downgrade(app),
+                    })
+                    .budget(
+                        Budget::new()
+                            .max_rounds(app.cfg.max_iterations)
+                            .timeout(Duration::from_secs(300)),
+                    )
+                    .compaction(compaction(compaction_limit(&app.model))),
+            )
         })
-        .await
+        .await?;
+    Ok(agent.clone().system_prompt(prompt(app)).session_id(key))
 }
 
-/// Whether chat history fills two thirds of the limit.
-fn chat_is_long(app: &Shared) -> Result<bool> {
-    // The same estimate the SDK uses: four bytes per token.
-    let tokens = json!(history(app, "chat")?).to_string().len() / 4;
-    Ok(tokens >= compaction_limit(&app.model) as usize / 3 * 2)
-}
-/// Summarizes older chat history before a turn has to wait for it. Runs beside
-/// turns: they only append, so the summary replaces the part it covers and
-/// keeps what was added meanwhile.
+/// Summarizes older chat history once it fills two thirds of the limit, before
+/// a turn has to wait for it. The request runs beside turns, which only append.
 async fn summarize_ahead(app: &Shared) -> Result<()> {
-    let Ok(_running) = app.turns.summarizing.try_lock() else {
+    let Ok(running) = app.turns.summarizing.clone().try_lock_owned() else {
+        return Ok(());
+    };
+    let (key, _) = Role::Chat.session(&app.turns);
+    let before = history(app, key)?;
+    let early = compaction(compaction_limit(&app.model) / 3 * 2);
+    let agent = assistant(app, key).await?.compaction(early);
+    if !agent.needs_summary(&before) {
+        return Ok(());
+    }
+    let app = app.clone();
+    tokio::spawn(async move {
+        let _running = running;
+        if let Err(e) = summarize(&app, &agent, &before).await {
+            eprintln!("summarize chat: {e}");
+        }
+    });
+    Ok(())
+}
+async fn summarize(app: &Shared, agent: &Agent, before: &[HistoryItem]) -> Result<()> {
+    let summary = agent.summarize(before);
+    let Some(summary) = tokio::time::timeout(Duration::from_secs(300), summary).await?? else {
         return Ok(());
     };
     let (key, session) = Role::Chat.session(&app.turns);
-    let before = history(app, key)?;
-    let mut after = before.clone();
-    let agent = assistant(app).await?;
-    if !tokio::time::timeout(Duration::from_secs(300), agent.compact(&mut after)).await?? {
-        return Ok(());
-    }
-    // One summary, then the recent items it doesn't cover.
-    let covered = before.len() + 1 - after.len();
-    after.truncate(1);
     let _lock = session.lock().await;
-    let current = history(app, key)?;
-    // A turn that summarized on its own already replaced this part.
-    if current.starts_with(&before[..covered]) {
-        after.extend_from_slice(&current[covered..]);
-        app.db.put("sessions", key, &json!(after))?;
+    let mut current = history(app, key)?;
+    // It no longer applies if a turn summarized on its own meanwhile.
+    if summary.apply(&mut current) {
+        app.db.put("sessions", key, &json!(current))?;
     }
     Ok(())
 }
@@ -319,11 +327,9 @@ async fn run(
     let mut calls = HashMap::new();
     let mut history = history(app, key)?;
     turn_context(app, &mut history, role);
-    let outcome = assistant(app)
+    let outcome = assistant(app, key)
         .await?
         .turn(input)
-        .system_prompt(prompt(app))
-        .session_id(key)
         .history(history)
         .cancel(cancel)
         .on_event(|event| {
@@ -428,13 +434,10 @@ pub async fn deliver_cancellable(
 ) -> Result<String> {
     let result = take_turn(app, role, input, cancel).await;
     // Also after a stopped turn, which drops a summary it was waiting for.
-    if role != Role::Cli && chat_is_long(app).unwrap_or(false) {
-        let app = app.clone();
-        tokio::spawn(async move {
-            if let Err(e) = summarize_ahead(&app).await {
-                eprintln!("summarize chat: {e}");
-            }
-        });
+    if role != Role::Cli
+        && let Err(e) = summarize_ahead(app).await
+    {
+        eprintln!("summarize chat: {e}");
     }
     result
 }

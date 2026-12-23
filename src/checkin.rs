@@ -136,8 +136,8 @@ pub(crate) async fn decide(app: &Shared, payload: V) -> Result<String> {
                 .max_rounds(app.cfg.max_iterations)
                 .timeout(Duration::from_secs(90)),
         )
-        .turn(payload.to_string())
         .session_id("checkin")
+        .turn(payload.to_string())
         .run()
         .await;
     let Some(message) = outcome.tool_result::<Option<String>>()? else {

@@ -230,6 +230,6 @@ engine dropped the call.
 
 Text chat and voice share one history. A short transcript of the latest call
 is saved for follow-ups, not posted as chat messages. CLI and scheduled events
-keep independent histories. Before summarizing older exchanges, the agent tries
+keep independent histories. While summarizing older exchanges, the agent tries
 to save important details to daily notes in `workspace/memory`. Long chats are
 summarized in the background after a turn, so the next message doesn't wait.

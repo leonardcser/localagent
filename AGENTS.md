@@ -52,8 +52,8 @@ and the optional `node` process. `LOCALAGENT_HOME` defaults to
   link.
 - `src/gateway.rs`: Axum HTTP and SSE, serving the SPA from `build/web`.
   Keep the wire contract aligned with `web/src/lib/api`.
-- `src/agent.rs`: smelt turn budgets, owned history, activity, pre-compaction
-  memory flush and shared chat/voice context. `prompts/` is compiled into the binary.
+- `src/agent.rs`: smelt turn budgets, owned history, activity, memory flush
+  during compaction and shared chat/voice context. `prompts/` is compiled into the binary.
 - `src/tools.rs`: schema-derived SDK tools. File operations use a capability
   rooted at `workspace`. Check-ins only get a terminal decision tool.
 - `src/store.rs`: SQLite transactions and change notifications. Keep SDK
