@@ -74,6 +74,7 @@ and the optional `node` process. `LOCALAGENT_HOME` defaults to
   `voice/requests.rs` builds every frame the voice engine reads or speaks. The
   engine hangs up on a frame it rejects, so tests use the equally strict
   `Engine`. Only `voice/consent.rs` decides what counts as a spoken yes.
+  `voice/handoff.rs` has the agent's model catch requests the voice model missed.
 - `src/tests.rs`: mock provider and gateway tests. Use isolated data directories.
 
 The SvelteKit frontend lives in `web/`. Use Bun, Biome and the static adapter.

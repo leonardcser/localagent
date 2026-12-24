@@ -2,7 +2,10 @@
 //!
 //! Requests run in the background, in order. The engine speaks a result exactly
 //! as written, so results go to it one at a time, between turns.
-use super::consent::{self, Reply};
+use super::{
+    consent::{self, Reply},
+    pause,
+};
 use crate::{coding::Spoken, text};
 use serde::Serialize;
 use serde_json::{Value as V, json};
@@ -140,7 +143,7 @@ pub struct Requests {
     /// After a cancellation, nothing is played until the user speaks again.
     pub quiet: bool,
     /// The user asked for a moment: results wait until they speak again.
-    pub hold: bool,
+    hold: bool,
     replying: bool,
     unanswered: Option<Instant>,
     /// Confirmation cards on screen that this call knows about.
@@ -276,7 +279,10 @@ impl Requests {
     /// Follows the conversation. Returns how a spoken result ended.
     pub fn observe(&mut self, v: &V) -> Option<&'static str> {
         match text(v, "type") {
-            "user.text" if v["final"] == true => self.hear(text(v, "text")),
+            "user.text" if v["final"] == true => {
+                self.hold = pause::asks_for_time(text(v, "text"));
+                self.hear(text(v, "text"));
+            }
             "user.text" if !text(v, "delta").trim().is_empty() => {
                 if !std::mem::replace(&mut self.talking, true) {
                     self.replied = None;
@@ -461,6 +467,18 @@ mod tests {
         assert!(requests.due().is_none());
         requests.observe(&json!({"type":"reply.done","text":"Yes?","reason":"eos"}));
         assert!(requests.due().is_some());
+    }
+
+    #[test]
+    fn results_wait_while_the_user_thinks() {
+        let mut requests = Requests::default();
+        done(&mut requests, "Added milk.");
+        say(&mut requests, "Let me think.");
+        reply(&mut requests, "Sure.", "eos");
+        assert!(requests.due().is_none());
+        say(&mut requests, "And eggs.");
+        reply(&mut requests, "On it.", "eos");
+        assert_eq!(requests.due().unwrap()["spoken"], "Added milk.");
     }
 
     #[test]

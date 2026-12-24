@@ -1,5 +1,7 @@
 mod consent;
+mod handoff;
 mod log;
+mod pause;
 mod refine;
 mod requests;
 
@@ -61,12 +63,17 @@ fn event(v: V) -> Message {
     Message::Text(v.to_string().into())
 }
 
+/// Adds what the agent can do to the prompt the voice model was trained on, which
+/// teaches it when to delegate. `instructions` would replace that prompt.
+///
 /// The call starts without earlier chat, which the agent has. Shown past requests
 /// or replies, the voice model repeats them as if they were new.
 fn start() -> Frame {
     frame_json(json!({
         "type":"session.start", "mode":"delegation", "voice":"default",
-        "base_prompt":false, "instructions":include_str!("../prompts/voice-persona.txt"),
+        "scene_instructions":include_str!("../prompts/voice-persona.txt").trim(),
+        // The call log then holds the prompt the model really got.
+        "show_prompt":true,
         // The end of a reply then means that the user heard it.
         "playback_feedback":true,
         // The model decides when to speak. Talking over it always stops it.
@@ -101,6 +108,7 @@ async fn session(
     let mut line_id = 0u64;
     let mut ready = false;
     let mut requests = Requests::default();
+    let mut handoff = handoff::Handoff::default();
     let mut log = log::Log::open(&a.root);
     let (jobs, queue) = mpsc::channel(8);
     let (updates, mut progress) = mpsc::channel(8);
@@ -138,7 +146,16 @@ async fn session(
             Some(result) = refiner.jobs.join_next(), if !refiner.jobs.is_empty() => {
                 if let Ok(Some((id, line))) = result {
                     transcript.revise(id, &line);
-                    client.send(event(json!({"type":"user.revised","line":id,"text":line}))).await?;
+                    let v = json!({"type":"user.revised","line":id,"text":line});
+                    log.write("gateway", &v);
+                    client.send(event(v)).await?;
+                }
+            }
+            Some(result) = handoff.checks.join_next(), if !handoff.checks.is_empty() => {
+                if let Ok(Some(request)) = result && !requests.is_answer(&request) {
+                    log.write("gateway", &json!({"type":"request.recovered","text":request}));
+                    transcript.handed_over(&request);
+                    submit(&mut requests, &jobs, &request);
                 }
             }
             update = progress.recv() => match update {
@@ -153,6 +170,7 @@ async fn session(
                 Some(Frame::Text(msg)) => {
                     let mut v: V = serde_json::from_str(&msg)?;
                     log.write("engine", &v);
+                    handoff.observe(&v);
                     if let Some(end) = requests.observe(&v) {
                         log.write("gateway", &json!({"type":"result.spoken","end":end}));
                     }
@@ -190,20 +208,16 @@ async fn session(
                             let request = text(args, "text").trim();
                             if v["name"] != "delegate" {
                                 requests.reject("Invalid delegation");
-                            } else if asks(args, "cancel") {
+                            } else if cancels(args) {
                                 requests.cancel();
                                 client.send(event(json!({"type":"yield"}))).await?;
-                            } else if asks(args, "wait") {
-                                requests.hold = true;
                             } else if request.is_empty() {
                                 requests.reject("Invalid delegation");
                             } else if requests.is_answer(request) {
                                 log.write("gateway", &json!({"type":"answer.relayed"}));
                             } else {
-                                let (id, cancel) = requests.add(request);
-                                if jobs.try_send(Job { id, request: request.into(), cancel }).is_err() {
-                                    requests.finish(id, Status::Failed, "Too many pending requests");
-                                }
+                                transcript.handed_over(request);
+                                submit(&mut requests, &jobs, request);
                             }
                         }
                         "tool_call.rejected" if ready && !requests.quiet => requests.reject("Invalid delegation"),
@@ -218,6 +232,7 @@ async fn session(
             }
         }
         if let Some((card, allow)) = requests.decision() {
+            handoff.settle();
             log.write(
                 "gateway",
                 &json!({"type":"confirmation.answered","allow":allow}),
@@ -227,7 +242,10 @@ async fn session(
                 eprintln!("voice confirmation: {e}");
             }
         }
-        // Microphone audio keeps this loop turning, so waiting results need no timer.
+        // Microphone audio keeps this loop turning, so nothing here needs a timer.
+        if handoff.due() {
+            handoff.check(a, transcript.recent());
+        }
         if let Some(v) = requests.due() {
             log.write("gateway", &v);
             engine.send(frame_json(v)).await?;
@@ -240,12 +258,25 @@ async fn session(
     Ok(())
 }
 
+/// Queues work for the agent.
+fn submit(requests: &mut Requests, jobs: &mpsc::Sender<Job>, request: &str) {
+    let (id, cancel) = requests.add(request);
+    let job = Job {
+        id,
+        request: request.into(),
+        cancel,
+    };
+    if jobs.try_send(job).is_err() {
+        requests.finish(id, Status::Failed, "Too many pending requests");
+    }
+}
+
 fn frame_json(v: V) -> Frame {
     Frame::Text(v.to_string().into())
 }
-/// The voice model says what a call is for in its kind, or in one word.
-fn asks(args: &V, kind: &str) -> bool {
-    args["kind"] == kind || text(args, "text").trim().eq_ignore_ascii_case(kind)
+/// The voice model cancels with the kind of its call, or in one word.
+fn cancels(args: &V) -> bool {
+    args["kind"] == "cancel" || text(args, "text").trim().eq_ignore_ascii_case("cancel")
 }
 
 fn drained(id: &V) -> Frame {
@@ -273,17 +304,29 @@ impl Transcript {
         };
         let line = text(v, "text").trim();
         if !line.is_empty() {
-            if self.lines.len() == 24 {
-                self.lines.pop_front();
-            }
-            self.lines
-                .push_back((v["line"].as_u64(), format!("{speaker}: {line}")));
+            self.push(v["line"].as_u64(), format!("{speaker}: {line}"));
         }
+    }
+    /// Captions can arrive after the request they belong to.
+    fn handed_over(&mut self, request: &str) {
+        self.push(None, format!("Handed to the agent: {request}"));
+    }
+    fn push(&mut self, id: Option<u64>, line: String) {
+        if self.lines.len() == 24 {
+            self.lines.pop_front();
+        }
+        self.lines.push_back((id, line));
     }
     fn revise(&mut self, id: u64, line: &str) {
         if let Some((_, current)) = self.lines.iter_mut().find(|(key, _)| *key == Some(id)) {
             *current = format!("User: {line}");
         }
+    }
+    /// The last few lines, for what the user's last words refer to.
+    fn recent(&self) -> String {
+        let lines = self.lines.iter().map(|(_, line)| line.as_str());
+        let skip = self.lines.len().saturating_sub(10);
+        lines.skip(skip).collect::<Vec<_>>().join("\n")
     }
     fn excerpt(&self) -> String {
         let mut lines = self

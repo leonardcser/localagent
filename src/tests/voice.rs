@@ -270,8 +270,10 @@ async fn round_trip() {
     let (mut browser, mut engine, config) = Engine::call(&url, &listener).await;
     assert_eq!(config["type"], "session.start");
     assert_eq!(config["mode"], "delegation");
-    let instructions = config["instructions"].as_str().unwrap();
-    assert!(!instructions.contains("Which project?") && !instructions.contains("Atlas"));
+    // Replacing the trained prompt makes the model refuse work it should delegate.
+    assert!(config.get("instructions").is_none() && config.get("base_prompt").is_none());
+    let notes = config["scene_instructions"].as_str().unwrap();
+    assert!(!notes.contains("Which project?") && !notes.contains("Atlas"));
     for v in [
         json!({"type":"user.text","text":"Michael needs a call.","final":true}),
         json!({"type":"reply.done","text":"About Atlas?"}),
@@ -363,4 +365,72 @@ async fn coding_news_is_spoken_as_one_line_during_a_call() {
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn a_request_the_voice_model_refuses_still_reaches_the_agent() {
+    let replies = vec![
+        to(
+            "I can't mark",
+            json!({"content":"Complete yesterday's skincare habit"}),
+        ),
+        to(
+            "Complete yesterday's skincare habit",
+            json!({"content":"Skincare is done."}),
+        ),
+        to("You're welcome", json!({"content":"none"})),
+    ];
+    let (_dir, mut app, calls) = fixture(replies, 1).await;
+    let listener = Engine::listen(&mut app).await;
+    let url = serve(gateway::router(app.clone())).await;
+    let (mut browser, mut engine, _) = Engine::call(&url, &listener).await;
+    let turn = [
+        (
+            "Could you complete yesterday's skincare?",
+            "I can't mark habits as done.",
+        ),
+        ("Thanks.", "You're welcome."),
+    ]
+    .map(|(user, reply)| {
+        [
+            json!({"type":"user.text","text":user,"final":true}),
+            json!({"type":"reply.started"}),
+            json!({"type":"reply.done","text":reply,"reason":"eos"}),
+        ]
+    });
+    // The microphone never stops.
+    let mic = tokio::spawn(async move {
+        while browser
+            .send(Message::Binary(vec![0; 2560].into()))
+            .await
+            .is_ok()
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        for event in turn[0].clone() {
+            engine.say(event).await;
+        }
+        let result = loop {
+            if let Message::Text(frame) = engine.0.next().await.unwrap().unwrap() {
+                break serde_json::from_str::<V>(&frame).unwrap();
+            }
+        };
+        assert_eq!(result["spoken"], "Skincare is done.");
+        for event in turn[1].clone() {
+            engine.say(event).await;
+        }
+        while calls.lock().unwrap().len() < 3 {
+            engine.0.next().await.unwrap().unwrap();
+        }
+    })
+    .await
+    .unwrap();
+    mic.abort();
+    // The next check knows what the agent already got.
+    let check = calls.lock().unwrap()[2].to_string();
+    assert!(check.contains("Handed to the agent: Complete yesterday's skincare habit"));
+    let chat = app.db.history(i64::MAX, 10, 0).unwrap()["messages"].to_string();
+    assert!(chat.contains("skincare habit") && !chat.contains("Thanks"));
 }

@@ -202,6 +202,12 @@ result is spoken once, when neither of you is talking. Say "let me think" and
 results wait until you speak again. If you interrupt a result, it is not
 repeated, but you can ask about it or read it in chat.
 
+The voice model sometimes answers a request itself, or says it can't do it. So
+when you say something it doesn't delegate, the agent's model reads the end of
+the call after a two-second silence. If you asked for something, the request
+goes to the agent like any other. This check uses your transcribed words, and
+costs one short model call.
+
 ### Confirm by voice
 
 When a [coding action](#coding-sessions) needs your approval, the assistant
@@ -222,9 +228,10 @@ refer to the record they created. Ask to cancel pending work explicitly.
 Cancellation cannot undo completed changes.
 
 To find out why a call went wrong, look in `calls/` in the data directory. It
-holds one timeline for each of the last 50 calls: captions, requests, results
-and engine lag, without audio. A last line of `engine.closed` means the voice
-engine dropped the call.
+holds one timeline for each of the last 50 calls: the voice model's prompt,
+captions, requests, results and engine lag, without audio. A request that the
+voice model missed is a `request.recovered` line. A last line of
+`engine.closed` means the voice engine dropped the call.
 
 ## Memory
 
